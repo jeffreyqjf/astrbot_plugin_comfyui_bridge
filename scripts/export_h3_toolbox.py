@@ -68,11 +68,12 @@ def export(source, name, schemas):
     nodes = {node["id"]: node for node in canvas["nodes"]}
     dual = name.startswith("MiniMax")
     if dual:
+        canvas["extra"].update(VHS_MetadataImage=False, VHS_KeepIntermediate=False)
         widgets(nodes[27], text="")
         widgets(nodes[5994], references='{"version":1,"images":[],"audios":[],"videos":[]}')
         widgets(nodes[31], guides="[]")
         for key in (45, 46):
-            widgets(nodes[key], save_output=True, filename_prefix=TOOLBOX_OUTPUT_PREFIXES[name][str(key)])
+            widgets(nodes[key], save_output=False, filename_prefix=TOOLBOX_OUTPUT_PREFIXES[name][str(key)])
         for key in (45, 46, 47):
             values = nodes[key]["widgets_values"]
             if isinstance(values, dict):

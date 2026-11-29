@@ -1,4 +1,4 @@
-import { controlBranchTitle, controlTypeTitle, mountImageReviews, setTaskImagePreview } from "./image_review.js";
+import { controlBranchTitle, controlTypeTitle, mountImageReviews, setTaskImagePreview, splitGallerySource } from "./image_review.js";
 import { mountPromptLibrary } from "./prompt_library.js";
 import { mountVideos } from "./videos.js";
 import { mountH3Media } from "./h3_media.js";
@@ -3629,7 +3629,7 @@ get("export-workflows").addEventListener("click", async () => {
 get("export-gallery").addEventListener("click", async (event) => {
   const button = event.currentTarget;
   const selection = get("export-gallery-selection");
-  const [kind, state] = selection.value.split("/");
+  const [kind, state] = splitGallerySource(selection.value);
   button.disabled = selection.disabled = true;
   message("正在打包图集原图…");
   try {

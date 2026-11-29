@@ -104,6 +104,7 @@ def build(target=None):
         "_conf_schema.json",
         "requirements.txt",
         "README.md",
+        "user docs/AstrBot-ComfyUI-Workflow-Output-Guide.md",
         "user docs/COMMANDS.md",
         "user docs/CONFIGURATION.md",
         "user docs/MODEL_GUIDE.md",

@@ -172,10 +172,11 @@ async def check_h3_toolbox(instance):
                 assert "6103" not in graph and "6104" not in graph
                 assert graph["45"]["inputs"]["filename_prefix"] == "videos/h3_dual/pass_1/h3_dual_pass_1"
                 assert graph["46"]["inputs"]["filename_prefix"] == "videos/h3_dual/pass_2/h3_dual_pass_2"
+                assert not any(graph[node]["inputs"]["save_output"] for node in ("45", "46"))
                 assert graph["21"]["inputs"]["seconds"] == values.get("settings", {}).get("seconds", 6)
             else:
                 assert graph["24"]["inputs"]["value"] == positive
-                assert graph["62"]["inputs"]["filename_prefix"] == "images/ph3/ph3"
+                assert graph["62"]["inputs"]["filename_prefix"] == f"unevaluate/SFW/ph3_image_edit__{job.id}"
                 assert json.loads(graph["65"]["inputs"]["media_files"])[0]["filename"] == "fixture.png"
         assert service.workflows[dual].graph["21"]["inputs"]["seconds"] == 6
         assert service.workflows[ph3].graph["65"]["inputs"]["media_files"] == "[]"

@@ -1,5 +1,9 @@
 # API 契约
 
+v4.3.0 的图片列表、图集导出、原图读取和移动接口接受 `video_resources/characters`、`video_resources/environments`、`video_resources/other` 三个图集状态。移动复用 `POST studio/images` 的 `id/source/state` 结构，保留图片评级与生成记录。
+
+H3 双采生成从片段保存节点 #50 的 `h3_clip_v2` 取得项目与片段 ID，再用选中的一采或二采视频作为任务结果。合成节点输出临时预览。PH3 的 #62 使用普通图片归档前缀。
+
 v4.2.0 的图片新建接口 `POST studio/queue` 和 `POST studio/queue/command` 增加可选布尔值 `image_nsfw`。默认 `false`，仅图片生成任务可设为 `true`。公开图集接口继续使用 `<任务 ID>:<序号>`，文件平铺与旧资料迁移不改变此标识。
 
 v4.1.0 的 `studio/h3/toolbox/rpc` 允许转发 ComfyUI 共享扩展的 `GET /astrbot_h3_shared/prompts/{family}` 和同路径的 POST，family 限定为 `h3-dual` 与 `ph3`。GET 返回 `{entries:[{name,text}],revision}`。POST 接受 `{name,text,revision}`，text 为 null 时删除，revision 过期返回 409。两端共用此接口。

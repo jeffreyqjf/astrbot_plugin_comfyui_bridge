@@ -45,6 +45,7 @@
           <button type="button" id="open-image-gallery" class="workflow-tab" aria-controls="image-gallery">收藏图集</button>
           <button type="button" id="open-pass-gallery" class="workflow-tab" aria-controls="image-gallery">Pass 图集</button>
           <button type="button" id="open-hd-gallery" class="workflow-tab" aria-controls="image-gallery">高清图集</button>
+          <button type="button" id="open-video-resources" class="workflow-tab" aria-controls="image-gallery">视频资源图集</button>
           <button type="button" id="open-control-gallery" class="workflow-tab" aria-controls="control-gallery">控制图集</button>
           <button type="button" id="open-controlnet-profiles" class="workflow-tab" aria-controls="controlnet-profiles">ControlNet 配置</button>
           <button type="button" id="open-videos" class="workflow-tab" aria-controls="videos">生成视频</button>
@@ -463,6 +464,9 @@
                   <option value="images/favourite">收藏图集</option>
                   <option value="images/pass">Pass 图集</option>
                   <option value="images/hd">高清图集</option>
+                  <option value="images/video_resources/characters">视频资源 · 人物</option>
+                  <option value="images/video_resources/environments">视频资源 · 环境</option>
+                  <option value="images/video_resources/other">视频资源 · 其他</option>
                   <option value="images/unevaluate">待评价图片</option>
                 </optgroup>
                 <optgroup label="控制图">
@@ -518,6 +522,13 @@
         <div id="image-gallery" hidden>
           <div class="panel-heading">
             <h2 id="image-gallery-title">收藏图集</h2>
+            <label class="field" id="video-resource-category-field" hidden>素材分类
+              <select id="video-resource-category">
+                <option value="video_resources/characters">人物</option>
+                <option value="video_resources/environments">环境</option>
+                <option value="video_resources/other">其他</option>
+              </select>
+            </label>
             <label class="field">图片分类
               <select id="image-gallery-rating">
                 <option value="">全部</option>
@@ -623,6 +634,7 @@
                 <button type="button" id="image-original-pass" hidden>跳过</button>
                 <button type="button" id="image-original-move" hidden></button>
                 <button type="button" id="image-original-hd" hidden>移入高清</button>
+                <button type="button" id="image-original-video-resource" hidden>移入视频资源</button>
               </div>
             </article>
             <div id="image-original-controls" hidden></div>
@@ -646,6 +658,17 @@
             <form method="dialog"><button id="image-delete-cancel">取消</button></form>
             <button type="button" id="image-delete-confirm" class="primary">确认删除</button>
           </footer>
+        </dialog>
+        <dialog id="video-resource-move" aria-labelledby="video-resource-move-title">
+          <form id="video-resource-move-form">
+            <h2 id="video-resource-move-title">移入视频资源</h2>
+            <label class="field">素材分类<select id="video-resource-destination" required></select></label>
+            <p id="video-resource-move-status" role="status"></p>
+            <footer>
+              <button type="button" id="video-resource-move-cancel">取消</button>
+              <button type="submit" id="video-resource-move-confirm" class="primary">移动</button>
+            </footer>
+          </form>
         </dialog>
         <div id="create-task" hidden>
           <div class="panel-heading">
@@ -904,6 +927,9 @@
                     <option value="images/favourite">收藏图集</option>
                     <option value="images/pass">Pass 图集</option>
                     <option value="images/hd">高清图集</option>
+                    <option value="images/video_resources/characters">视频资源 · 人物</option>
+                    <option value="images/video_resources/environments">视频资源 · 环境</option>
+                    <option value="images/video_resources/other">视频资源 · 其他</option>
                     <option value="images/unevaluate">待评价图片</option>
                   </optgroup>
                   <optgroup label="控制图 · 直接使用" id="task-resource-control-galleries">

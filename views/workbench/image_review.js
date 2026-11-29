@@ -8,6 +8,11 @@ export const controlTypeTitle = (name) => controlTypes[name] ?? name;
 const controlAssetId = (asset) => asset.asset_id ?? asset.id;
 const controlAssetTitle = (asset) => asset.name || `${controlBranchTitle(asset.branch)} · ${controlTypeTitle(asset.type)}`;
 
+export function splitGallerySource(value) {
+  const [kind, ...state] = value.split("/");
+  return [kind, state.join("/")];
+}
+
 export function setTaskImagePreview(image, source) {
   const previous = image.getAttribute("src");
   if (previous?.startsWith("blob:")) URL.revokeObjectURL(previous);
@@ -25,6 +30,14 @@ export function mountImageReviews({
   const original = get("image-original-file");
   const originalStatus = get("image-original-status");
   const moveOriginal = get("image-original-move");
+  const moveResourceOriginal = get("image-original-video-resource");
+  const resourceCategory = get("video-resource-category");
+  const resourceMove = get("video-resource-move");
+  const resourceDestination = get("video-resource-destination");
+  const resourceMoveConfirm = get("video-resource-move-confirm");
+  const resourceMoveCancel = get("video-resource-move-cancel");
+  const resourceMoveStatus = get("video-resource-move-status");
+  const isVideoResource = (state) => [...resourceCategory.options].some(option => option.value === state);
   const hdOriginal = get("image-original-hd");
   const downloadOriginal = get("image-original-download");
   const favouriteOriginal = get("image-original-favourite");
@@ -305,7 +318,7 @@ export function mountImageReviews({
   const { query: filterQuery, load: loadFacets } = galleryFilters;
   const resourceFilters = mountFilters(pickerFilters, "picker-", () => {
     if (!resourcePicker.open || resourceRequest?.source === "input") return;
-    const [kind, state] = resourceGallery.value.split("/");
+    const [kind, state] = splitGallerySource(resourceGallery.value);
     if (kind === "images") return { state, rating: resourceRating(state), group_sources: "1" };
   }, () => loadResources());
 
@@ -602,7 +615,7 @@ export function mountImageReviews({
     const request = resourceRequest;
     const isInput = request.source === "input";
     const status = get("task-resource-status");
-    const [kind, state] = isInput ? ["input"] : resourceGallery.value.split("/");
+    const [kind, state] = isInput ? ["input"] : splitGallerySource(resourceGallery.value);
     const query = isInput ? {directory: request.path.at(-1).id} : {
       state, ...(kind === "controls" ? {type: request.type} : {rating: resourceRating(state), group_sources: "1", ...resourceFilters.query()}),
     };
@@ -798,7 +811,7 @@ export function mountImageReviews({
   }
 
   function changeResourceGallery() {
-    const [kind, state] = resourceGallery.value.split("/");
+    const [kind, state] = splitGallerySource(resourceGallery.value);
     get("task-resource-filters").hidden = resourceRequest.source === "input" || kind !== "images";
     get("task-resource-rating-field").hidden = state === "unevaluate";
     resourceFilters.resetOptions();
@@ -1025,11 +1038,14 @@ export function mountImageReviews({
     const { item, state, list, loading, reviewing, readOnly } = openedImage;
     downloadOriginal.hidden = loading || original.hidden;
     moveOriginal.hidden = readOnly || state === "unevaluate";
+    moveResourceOriginal.hidden = readOnly;
+    moveResourceOriginal.textContent = isVideoResource(state) ? "更换素材分类" : "移入视频资源";
     hdOriginal.hidden = readOnly;
     hdOriginal.textContent = state === "hd" ? "移到收藏" : "移入高清";
     favouriteOriginal.hidden = passOriginal.hidden = readOnly || state !== "unevaluate";
     const busy = reviewing || Boolean(list?.navigating);
     moveOriginal.disabled = favouriteOriginal.disabled = passOriginal.disabled = busy || loading;
+    moveResourceOriginal.disabled = busy || loading;
     hdOriginal.disabled = busy || loading;
     originalNav.hidden = !list;
     if (!list) return;
@@ -1116,7 +1132,7 @@ export function mountImageReviews({
   async function openOriginal(item, state, { readOnly = false, list = null } = {}) {
     const version = ++originalVersion;
     openedImage = { item, state, list, readOnly, loading: true, reviewing: false };
-    moveOriginal.textContent = state === "pass" ? "移到收藏" : "移到 Pass";
+    moveOriginal.textContent = state === "pass" || isVideoResource(state) ? "移到收藏" : "移到 Pass";
     renderOriginalControls();
     original.hidden = true;
     original.removeAttribute("src");
@@ -1266,7 +1282,12 @@ export function mountImageReviews({
       };
       actions.append(finish);
     }
-    if (actions.children.length) footer.append(actions);
+    const resource = document.createElement("button");
+    resource.type = "button";
+    resource.textContent = isVideoResource(state) ? "更换素材分类" : "移入视频资源";
+    resource.onclick = () => openResourceMove(item, state, resource);
+    actions.append(resource);
+    footer.append(actions);
     frame.append(preview, footer);
     cards.set(key, frame);
     previews.observe(image);
@@ -1381,6 +1402,26 @@ export function mountImageReviews({
     pendingList.snapshot = "";
     refreshList(pendingList);
   });
+  function openImageGallery(state, title, tab) {
+    if (galleryList.state !== state) {
+      get("image-gallery-grid").replaceChildren();
+      get("image-gallery-empty").hidden = true;
+      get("image-gallery-thumbnail-status").textContent = "";
+      galleryList.page = 1;
+      galleryList.last = 0;
+      galleryList.items = [];
+    }
+    galleryList.state = state;
+    galleryList.snapshot = "";
+    get("video-resource-category-field").hidden = !isVideoResource(state);
+    get("image-gallery-title").textContent = title;
+    get("image-gallery-empty").textContent = `${title}暂无图片。`;
+    showPanel("image-gallery", tab);
+    placeFilters("image-gallery-filter-slot");
+    message("");
+    refreshList(galleryList);
+  }
+
   for (const [id, state, title] of [
     ["open-image-gallery", "favourite", "收藏图集"],
     ["open-pass-gallery", "pass", "Pass 图集"],
@@ -1388,25 +1429,15 @@ export function mountImageReviews({
   ]) {
     const tab = get(id);
     tab.addEventListener("click", () => {
-      if (!canOpen()) return;
-      if (galleryList.state !== state) {
-        get("image-gallery-grid").replaceChildren();
-        get("image-gallery-empty").hidden = true;
-        get("image-gallery-thumbnail-status").textContent = "";
-        galleryList.page = 1;
-        galleryList.last = 0;
-        galleryList.items = [];
-      }
-      galleryList.state = state;
-      galleryList.snapshot = "";
-      get("image-gallery-title").textContent = title;
-      get("image-gallery-empty").textContent = `${title}暂无图片。`;
-      showPanel("image-gallery", tab);
-      placeFilters("image-gallery-filter-slot");
-      message("");
-      refreshList(galleryList);
+      if (canOpen()) openImageGallery(state, title, tab);
     });
   }
+  const videoResourceTab = get("open-video-resources");
+  function openVideoResources() {
+    openImageGallery(resourceCategory.value, "视频资源图集", videoResourceTab);
+  }
+  videoResourceTab.addEventListener("click", () => { if (canOpen()) openVideoResources(); });
+  resourceCategory.addEventListener("change", openVideoResources);
   get("image-review-refresh").addEventListener("click", () => {
     loadFacets();
     refreshList(pendingList);
@@ -1470,6 +1501,41 @@ export function mountImageReviews({
       deleteConfirm.disabled = deleteCancel.disabled = false;
     }
   });
+  let imageToMove;
+  function openResourceMove(item, state, button) {
+    imageToMove = {item, state, button};
+    resourceDestination.replaceChildren(new Option("请选择", ""), ...[...resourceCategory.options]
+      .filter(option => option.value !== state).map(option => new Option(option.text, option.value)));
+    resourceMoveStatus.textContent = "";
+    resourceMove.showModal();
+    resourceDestination.focus();
+  }
+  resourceMoveCancel.addEventListener("click", () => resourceMove.close());
+  resourceMove.addEventListener("cancel", (event) => {
+    if (resourceMoveConfirm.disabled) event.preventDefault();
+  });
+  get("video-resource-move-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const destination = resourceDestination.value;
+    if (!imageToMove || !destination || resourceMoveConfirm.disabled) return;
+    const {item, state, button} = imageToMove;
+    resourceMoveConfirm.disabled = resourceMoveCancel.disabled = resourceDestination.disabled = true;
+    try {
+      await bridge.apiPost("studio/images", {id: item.id, source: state, state: destination});
+      if (dialog.open && openedImage?.item.id === item.id && openedImage.state === state) dialog.close();
+      resourceMove.close();
+      notify("图片已移入视频资源图集。");
+      await refreshAfterRemoval(item, state);
+    } catch (error) {
+      resourceMoveStatus.textContent = error.message;
+    } finally {
+      resourceMoveConfirm.disabled = resourceMoveCancel.disabled = resourceDestination.disabled = false;
+      if (button.isConnected && !resourceMove.open) button.focus();
+    }
+  });
+  moveResourceOriginal.addEventListener("click", () => {
+    if (openedImage && !openedImage.readOnly) openResourceMove(openedImage.item, openedImage.state, moveResourceOriginal);
+  });
   async function reviewOriginal(state) {
     const preview = openedImage;
     if (!dialog.open || !preview || preview.readOnly || preview.reviewing || preview.loading || preview.list?.navigating) return;
@@ -1503,7 +1569,10 @@ export function mountImageReviews({
   favouriteOriginal.addEventListener("click", () => reviewOriginal("favourite"));
   passOriginal.addEventListener("click", () => reviewOriginal("pass"));
   hdOriginal.addEventListener("click", () => reviewOriginal(openedImage?.state === "hd" ? "favourite" : "hd"));
-  moveOriginal.addEventListener("click", () => reviewOriginal(openedImage?.state === "pass" ? "favourite" : "pass"));
+  moveOriginal.addEventListener("click", () => {
+    const state = openedImage?.state;
+    reviewOriginal(state === "pass" || isVideoResource(state) ? "favourite" : "pass");
+  });
   downloadOriginal.addEventListener("click", () => {
     if (openedImage && !original.hidden) {
       const { item } = openedImage;

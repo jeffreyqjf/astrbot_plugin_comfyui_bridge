@@ -3192,7 +3192,7 @@
         "save_metadata": false,
         "trim_to_audio": false,
         "pingpong": false,
-        "save_output": true
+        "save_output": false
       },
       "widgets_values_named": {
         "frame_rate": 24,
@@ -3204,7 +3204,7 @@
         "save_metadata": false,
         "trim_to_audio": false,
         "pingpong": false,
-        "save_output": true
+        "save_output": false
       }
     },
     {
@@ -3388,7 +3388,7 @@
         "save_metadata": false,
         "trim_to_audio": false,
         "pingpong": false,
-        "save_output": true
+        "save_output": false
       },
       "widgets_values_named": {
         "frame_rate": 24,
@@ -3400,7 +3400,7 @@
         "save_metadata": false,
         "trim_to_audio": false,
         "pingpong": false,
-        "save_output": true
+        "save_output": false
       }
     },
     {
@@ -13162,8 +13162,8 @@
     "links_added_by_ue": [],
     "VHS_latentpreview": false,
     "VHS_latentpreviewrate": 0,
-    "VHS_MetadataImage": true,
-    "VHS_KeepIntermediate": true,
+    "VHS_MetadataImage": false,
+    "VHS_KeepIntermediate": false,
     "astrbot": {
       "name": "MiniMax_H3_Dual_Continuation_AstrBot"
     }

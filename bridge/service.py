@@ -16,7 +16,7 @@ from PIL import Image
 from .client import VIDEO_MIME, ComfyCancelled, ComfyClient, ComfyError, output_refs
 from .image_archive import DEFAULT_ARCHIVE, ImageArchive, ImageFavorites, ImageReviews, folder_name
 from .studio.reverse_history import ReverseHistory
-from .video_library import VideoLibrary
+from .video_library import VideoLibrary, h3_clip_video_ref
 from .workflows.anima_aio import AIO_MAPPING, AIO_WORKFLOW
 from .workflows.controlnet import CONTROL_BRANCHES
 from .workflows.detailer import prepare_detailer_models
@@ -26,7 +26,6 @@ from .workflows.workflow import (
     ANIMA_WORKFLOW,
     DETAILER_WORKFLOW,
     H3_DUAL,
-    PH3_IMAGE,
     SDXL_WORKFLOW,
     WAI_MAPPING,
     WAI_WORKFLOW,
@@ -784,8 +783,14 @@ class ComfyService:
                     raise ComfyError("裁切任务未返回片段库结果。")
                 job.state = "completed"
                 return
+            delivery_record = record
+            if job.workflow == H3_DUAL and "50" in targets:
+                previews = output_refs(record, outputs, video=True)
+                suffix = Path(previews[0]["filename"]).suffix.lower() if previews else ".mp4"
+                ref = h3_clip_video_ref(job.toolbox_result.get("50", {}).get("h3_clip_v2"), outputs[0], suffix)
+                delivery_record = {"outputs": {outputs[0]: {"videos": [ref]}}}
             job.paths, job.image_count = await self.client.download_outputs(
-                record,
+                delivery_record,
                 outputs,
                 directory,
                 number(self.config, "max_videos", 1, 1, 4)
@@ -793,10 +798,9 @@ class ComfyService:
                 else number(self.config, "max_images", 4, 1, 16),
                 video=video,
                 existing_video=self.video_library.original if video else None,
-                **({"existing_image": self.image_reviews.shared_original} if job.workflow == PH3_IMAGE else {}),
             )
             try:
-                refs = output_refs(record, outputs, video=video, include_node=not video)
+                refs = output_refs(delivery_record, outputs, video=video, include_node=not video)
                 if video:
                     for ref in refs[len(job.paths):]:
                         try:
@@ -893,10 +897,10 @@ class ComfyService:
         originals = await asyncio.to_thread(self.image_reviews.originals, image_folder, job.id, refs)
         caches = list(job.paths)
         for index in range(len(caches), len(refs)):
-            cached = await asyncio.to_thread(self.image_reviews.shared_original, refs[index]) if job.workflow == PH3_IMAGE else None
+            cached = None
             if originals[index] is None:
                 try:
-                    cached = cached or await self.client.download_image(refs[index], directory)
+                    cached = await self.client.download_image(refs[index], directory)
                 except (ComfyError, OSError) as exc:
                     logger.warning("Could not archive image %d for %s: %s", index + 1, job.short_id, exc)
             caches.append(cached)

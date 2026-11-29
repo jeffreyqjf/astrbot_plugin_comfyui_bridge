@@ -8,6 +8,23 @@ from .image_archive import _output_relative_path
 from .workflows.workflow import H3_DUAL, TOOLBOX_OUTPUT_PREFIXES, VIDEO_FOLDER, WorkflowError
 
 PAGE_SIZE = 24
+H3_CLIP_FOLDER = "amiaomiao-h3-clips"
+
+
+def h3_clip_video_ref(rows, output, suffix):
+    if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+        raise WorkflowError("H3 未返回已保存的项目片段。")
+    project, clip = (rows[0].get(key) for key in ("project", "clip_id"))
+    if not isinstance(project, str) or not isinstance(clip, str) or not (
+        clip.startswith("clip_") and PureWindowsPath(clip).name == clip
+    ):
+        raise WorkflowError("H3 返回的项目片段标识无效。")
+    project = "".join(char for char in project if char.isalnum() or char in "_- ").strip() or "Default_Project"
+    variant = "一采" if output == "45" else "二采"
+    ref = {"filename": f"video_{variant}{suffix}", "subfolder": f"{H3_CLIP_FOLDER}/{project}/{clip}", "type": "output"}
+    if _output_relative_path(ref) is None:
+        raise WorkflowError("H3 返回的项目片段路径无效。")
+    return ref
 
 
 class VideoLibrary:
@@ -47,7 +64,7 @@ class VideoLibrary:
                     return self.file(source, path.name)
                 except (OSError, ValueError):
                     return None
-        if path.is_relative_to(self.local_output / "h3_long"):
+        if path.is_relative_to(self.local_output / "h3_long") or path.is_relative_to(self.local_output / H3_CLIP_FOLDER):
             try:
                 return self._video_file(path)
             except (OSError, ValueError):

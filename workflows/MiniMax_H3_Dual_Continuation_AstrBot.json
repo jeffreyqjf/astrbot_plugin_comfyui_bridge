@@ -556,7 +556,7 @@
         "filename_prefix": "videos/h3_dual/pass_1/h3_dual_pass_1",
         "format": "video/h264-mp4",
         "pingpong": false,
-        "save_output": true,
+        "save_output": false,
         "images": [
           "39:5900",
           0
@@ -582,7 +582,7 @@
         "filename_prefix": "videos/h3_dual/pass_2/h3_dual_pass_2",
         "format": "video/h264-mp4",
         "pingpong": false,
-        "save_output": true,
+        "save_output": false,
         "images": [
           "6012:6001",
           0

@@ -22,7 +22,7 @@ from astrbot.api.web import error_response, json_response, request, stream_respo
 from .. import PACKAGE_ROOT
 from ..client import ComfyError, image_suffix
 from ..controlnet_archive import ControlNetArchive
-from ..image_archive import GALLERY_STATES, IMAGE_FILTERS, REVIEW_RATINGS, REVIEW_STATES
+from ..image_archive import GALLERY_STATES, IMAGE_FILTERS, MANUAL_ID, REVIEW_RATINGS, REVIEW_STATES
 from ..lora_settings import LORA_SETTINGS_LIMIT, LoraSettings
 from ..service import (
     ANIMA_WORKFLOW,
@@ -211,9 +211,8 @@ def validate_presets(presets):
             ids.add(identity)
         preview = row.get("preview")
         if preview is not None:
-            if not isinstance(preview, str) or len(preview) > 2048 or not re.fullmatch(
-                r"(?:[0-9a-f]{32}:[1-9][0-9]*|manual:(?:favourite|pass|unevaluate|hd):-?[0-9a-f]+:[0-9a-f]+:[^\x00-\x1f]+)", preview,
-            ):
+            if (not isinstance(preview, str) or len(preview) > 2048 or re.search(r"[\x00-\x1f]", preview)
+                    or not (re.fullmatch(r"[0-9a-f]{32}:[1-9][0-9]*", preview) or MANUAL_ID.fullmatch(preview))):
                 raise WorkflowError(f"「{name}」的预览图标识无效。")
             normalized["preview"] = preview
         rows.append(normalized)
@@ -337,7 +336,7 @@ class StudioSettings:
                 value = data.get("selection")
                 scope = key.removeprefix("comfy-gallery-selection:")
                 controls = ("favourite", "pass", "unevaluated")
-                images = ("images/favourite", "images/pass", "images/hd", "images/unevaluate")
+                images = tuple(f"images/{state}" for state in REVIEW_STATES)
                 if scope == "control-library":
                     choices = controls
                 elif scope in ("h3-media", "reference", "regional", "controlnet-direct"):
@@ -2201,7 +2200,7 @@ class StudioSettings:
             data = json.loads(body) if body else {}
             state = data.get("state", "favourite") if isinstance(data, dict) else None
             if state not in GALLERY_STATES:
-                raise WorkflowError("请选择收藏、Pass 或高清图集。")
+                raise WorkflowError("请选择有效的图片图集。")
             result = await asyncio.to_thread(self.service.image_reviews.generate_gallery_thumbnails, state)
             return json_response(result)
         except (OSError, ValueError) as exc:

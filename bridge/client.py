@@ -190,6 +190,9 @@ class ComfyClient:
 
     async def submit(self, graph, *, metadata=None, outputs=None):
         # A submission is deliberately never retried: duplicate POSTs generate duplicate images.
+        pnginfo = {"astrbot": metadata} if metadata is not None else {}
+        if any(node["class_type"] in {"VHS_VideoCombine", "VideoCombineV2"} for node in graph.values()):
+            pnginfo["workflow"] = {"extra": {"VHS_MetadataImage": False, "VHS_KeepIntermediate": False}}
         result = await self.request(
             "POST",
             "/prompt",
@@ -197,7 +200,7 @@ class ComfyClient:
                 "prompt": graph,
                 "client_id": self.client_id,
                 **({"partial_execution_targets": list(outputs)} if outputs is not None else {}),
-                **({"extra_data": {"extra_pnginfo": {"astrbot": metadata}}} if metadata is not None else {}),
+                **({"extra_data": {"extra_pnginfo": pnginfo}} if pnginfo else {}),
             },
         )
         prompt_id = result.get("prompt_id")
@@ -260,10 +263,7 @@ class ComfyClient:
             "已经开始的 GPU 任务可能仍会在 ComfyUI 中完成。"
         )
 
-    async def download_outputs(
-        self, record, output_nodes, directory: Path, max_images=4, video=False, *, existing_video=None,
-        existing_image=None,
-    ):
+    async def download_outputs(self, record, output_nodes, directory: Path, max_images=4, video=False, *, existing_video=None):
         refs = output_refs(record, output_nodes, video=video)
         if not refs:
             raise ComfyError("任务已结束，但未找到可回传的图片或视频，请检查输出节点。")
@@ -277,12 +277,7 @@ class ComfyClient:
                     raise ComfyError("视频超过回传大小限制，原片已保存。")
                 paths.append(local)
                 continue
-            local = await asyncio.to_thread(existing_image, ref) if existing_image else None
-            if local is None:
-                local = await self.download_image(ref, directory)
-            elif local.stat().st_size > self.max_image_bytes:
-                raise ComfyError("图片超过回传大小限制，原图已保存。")
-            paths.append(local)
+            paths.append(await self.download_image(ref, directory))
         return paths, len(refs)
 
     async def download_video(self, ref, directory):

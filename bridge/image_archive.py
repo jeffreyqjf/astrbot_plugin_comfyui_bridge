@@ -18,7 +18,7 @@ from threading import Lock
 
 from PIL import Image, ImageOps
 
-from .client import ComfyError, image_suffix, output_refs, video_suffix
+from .client import image_suffix, output_refs, video_suffix
 from .controlnet_archive import ASSET_ID, CONTROL_TOKEN
 from .workflows.workflow import WorkflowError, image_loras, workflow_slug
 from .workflows.workflow_store import atomic_write, profile_bytes
@@ -211,13 +211,14 @@ class ImageFavorites:
 
 
 
-REVIEW_STATES = ("unevaluate", "favourite", "pass", "hd")
+VIDEO_RESOURCE_STATES = ("video_resources/characters", "video_resources/environments", "video_resources/other")
+GALLERY_STATES = ("favourite", "pass", "hd", *VIDEO_RESOURCE_STATES)
+REVIEW_STATES = ("unevaluate", *GALLERY_STATES)
 REVIEW_RATINGS = ("SFW", "NSFW")
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
-GALLERY_STATES = ("favourite", "pass", "hd")
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 FLAT_IMAGE = re.compile(r"[a-z0-9_]+__([0-9a-f]{32})_[0-9]{4,}_?\.(?:png|jpe?g|webp|gif)", re.I)
-MANUAL_ID = re.compile(r"manual:(unevaluate|favourite|pass|hd):-?[0-9a-f]+:[0-9a-f]+:(.+)")
+MANUAL_ID = re.compile(rf"manual:({'|'.join(REVIEW_STATES)}):-?[0-9a-f]+:[0-9a-f]+:(.+)")
 UNSAFE_MANUAL_PATH = re.compile(r'[<>:"\\|?*\x00-\x1f]')
 IMAGE_FILTERS = ("preset", "workflow", "lora")
 
@@ -392,20 +393,6 @@ class ImageReviews:
                     path = self._path(relative)
             paths.append(path if path is not None and path.is_file() else None)
         return paths
-
-    def shared_original(self, ref):
-        relative = _output_relative_path(ref)
-        if self.local_output is None or relative is None:
-            return None
-        try:
-            path = self._path(relative)
-            if path.is_file():
-                with path.open("rb") as source:
-                    image_suffix(source.read(16))
-                return path
-        except (OSError, ValueError, ComfyError):
-            return None
-        return None
 
     def _record(self, job_id):
         path = self.index / job_id[:2] / f"{job_id}.json"

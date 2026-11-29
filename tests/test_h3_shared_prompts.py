@@ -13,7 +13,10 @@ from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 
 from bridge.image_archive import ImageReviews
+from bridge.service import ComfyService
 from bridge.video_library import VideoLibrary
+from bridge.workflows.h3_toolbox import select_delivery
+from bridge.workflows.workflow import H3_DUAL
 from bridge.workflows.workflow_store import workflow_from_profile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,14 +65,14 @@ class SharedH3Tests(unittest.IsolatedAsyncioTestCase):
     def test_existing_installs_convert_only_the_old_defaults(self):
         cases = {
             "MiniMax_H3_Dual_Continuation_AstrBot": ("46", ("vedio/H3_二采", "最终版万物皆可接续/2采/2采"), "videos/h3_dual/pass_2/h3_dual_pass_2"),
-            "PH3_Image_Edit_AstrBot": ("62", ("PH3", "鸣潮画风测试/wuwa_style"), "images/ph3/ph3"),
+            "PH3_Image_Edit_AstrBot": ("62", ("PH3", "鸣潮画风测试/wuwa_style", "images/ph3/ph3"), "unevaluate/SFW/ph3_image_edit"),
         }
         for name, (node, previous, current) in cases.items():
             profile = json.loads((ROOT / "workflows" / f"{name}.json").read_bytes())
             for prefix, expected in (*((old, current) for old in previous), ("custom/prefix", "custom/prefix")):
                 profile["prompt"][node]["inputs"]["filename_prefix"] = prefix
                 workflow = workflow_from_profile(name, profile)
-                graph, _ = workflow.prepare("A test prompt", image_folder="unevaluate/SFW/test")
+                graph, _ = workflow.prepare("A test prompt")
                 self.assertEqual(graph[node]["inputs"]["filename_prefix"], expected)
                 self.assertEqual(profile["prompt"][node]["inputs"]["filename_prefix"], prefix)
 
@@ -85,19 +88,56 @@ class SharedH3Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(library.original(ref), path)
             self.assertEqual(len(library.list(1)["videos"]), 4)
 
-    def test_ph3_review_preserves_shared_source(self):
+    async def test_h3_delivers_the_project_video_without_a_download_copy(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
-            path = root / "output" / "images" / "ph3" / "ph3_00001_.png"
-            path.parent.mkdir(parents=True)
-            Image.new("RGB", (4, 4), "blue").save(path)
+            clip = root / "output" / "amiaomiao-h3-clips" / "test" / "clip_fixture"
+            clip.mkdir(parents=True)
+            service = ComfyService({"anima_workspace": str(root)}, root / "data", ROOT / "workflows")
+            try:
+                await service.initialize()
+                workflow = service.workflows[H3_DUAL]
+                for output, variant, draft in (("45", "一采", True), ("46", "二采", False)):
+                    path = clip / f"video_{variant}.mp4"
+                    path.write_bytes(b"\x00\x00\x00\x18ftypisom")
+                    workflow.graph["6108"]["inputs"]["draft_only"] = draft
+                    select_delivery(workflow)
+                    record = {"outputs": {
+                        output: {"gifs": [{"filename": "preview.mp4", "type": "temp"}]},
+                        "50": {"h3_clip_v2": [{"project": "test", "clip_id": "clip_fixture"}]},
+                    }}
+                    with patch.object(service.client, "submit", return_value="fixture") as submit, patch.object(
+                        service.client, "wait", return_value=record,
+                    ), patch.object(service.client, "download_video") as download:
+                        job = await service.start("owner", "A shot", workflow)
+                        await job.task
+                        self.assertEqual(job.state, "completed", job.error)
+                        self.assertEqual(job.paths, [path])
+                        self.assertEqual(submit.call_args.kwargs["outputs"], [output, "50"])
+                        download.assert_not_awaited()
+            finally:
+                await service.close()
+
+    def test_ph3_review_moves_the_only_saved_image(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
             reviews = ImageReviews(root / "data", root / "cache", root / "output")
             reviews.initialize()
-            ref = {"filename": path.name, "subfolder": "images/ph3", "type": "output"}
-            job = "a" * 32
-            self.assertEqual(reviews.shared_original(ref), path)
-            originals = reviews.originals("SFW", job, [ref])
-            self.assertEqual(originals, [None])
-            reviews.remember(job, "owner", "PH3_Image_Edit_AstrBot", "SFW", [path], originals)
-            review_copy = root / "output" / "unevaluate" / "SFW" / f"ph3_image_edit__{job}_0001.png"
-            self.assertEqual(path.read_bytes(), review_copy.read_bytes())
+            name = "PH3_Image_Edit_AstrBot"
+            workflow = workflow_from_profile(name, json.loads((ROOT / "workflows" / f"{name}.json").read_bytes()))
+            for rating, job in (("SFW", "a" * 32), ("NSFW", "b" * 32)):
+                directory = reviews.pending_folder(rating)
+                prefix = reviews.filename_prefix(name, job)
+                graph, _ = workflow.prepare("A prompt", image_folder=directory, image_prefix=prefix)
+                self.assertEqual(graph["62"]["inputs"]["filename_prefix"], f"{directory}/{prefix}")
+                filename = f"{prefix}_00001_.png"
+                path = reviews.root / directory / filename
+                Image.new("RGB", (4, 4), "blue").save(path)
+                data = path.read_bytes()
+                refs = [{"filename": filename, "subfolder": directory, "type": "output"}]
+                originals = reviews.originals(rating, job, refs)
+                self.assertEqual(originals, [path])
+                reviews.remember(job, "owner", name, rating, [None], originals)
+                self.assertFalse(path.exists())
+                self.assertEqual((path.parent / f"{prefix}_0001.png").read_bytes(), data)
+            self.assertFalse((reviews.root / "images" / "ph3").exists())

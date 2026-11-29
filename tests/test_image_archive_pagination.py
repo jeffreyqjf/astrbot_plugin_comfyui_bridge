@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from bridge.image_archive import ImageReviews
+from bridge.image_archive import VIDEO_RESOURCE_STATES, ImageReviews
 from bridge.workflows.workflow import WorkflowError
 
 
@@ -60,6 +60,27 @@ class ImageReviewPaginationTests(unittest.TestCase):
         return {"class_type": "LoraLoader", "inputs": {
             "lora_name": lora["name"], "strength_model": lora["model"], "strength_clip": lora["clip"], **links,
         }}
+
+    def test_video_resources_move_indexed_and_manual_images(self):
+        characters, environments, other = VIDEO_RESOURCE_STATES
+        identity = f"{self.new_id}:1"
+        record = self.review._record(self.new_id)
+        relative = f"SFW/{record['files'][0]}"
+        self.review.rate(identity, characters)
+        self.assertFalse((self.review.root / "unevaluate" / relative).exists())
+        self.assertTrue((self.review.root / characters / relative).is_file())
+        result = self.review.gallery("SFW", 1, state=characters)["images"]
+        self.assertEqual([row["id"] for row in result], [identity])
+        self.review.rate(identity, environments, source=characters)
+        self.assertFalse((self.review.root / characters / relative).exists())
+        self.assertEqual(self.review.gallery("SFW", 1, state=environments)["images"][0]["id"], identity)
+        self.review.rate(identity, "favourite", source=environments)
+        self.assertTrue((self.review.root / "favourite" / relative).is_file())
+        manual = next(job["images"][0] for job in self.review.pending(10)["jobs"] if job["workflow"] == "手动添加")
+        self.review.rate(manual["id"], other)
+        item = self.review.gallery("SFW", 1, state=other)["images"][0]
+        actual = self.review.read(item["id"], True, 1024 * 1024, state=other)[1]
+        self.assertEqual(actual, (self.review.root / other / "SFW" / "manual.png").read_bytes())
 
     def test_old_task_folders_migrate_across_states_without_changing_image_ids(self):
         job = "c" * 32

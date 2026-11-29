@@ -36,7 +36,7 @@ PH3_IMAGE = "PH3_Image_Edit_AstrBot"
 TOOLBOX_WORKFLOWS = {H3_DUAL, PH3_IMAGE}
 TOOLBOX_OUTPUT_PREFIXES = {
     H3_DUAL: {"45": "videos/h3_dual/pass_1/h3_dual_pass_1", "46": "videos/h3_dual/pass_2/h3_dual_pass_2"},
-    PH3_IMAGE: {"62": "images/ph3/ph3"},
+    PH3_IMAGE: {"62": "unevaluate/SFW/ph3_image_edit"},
 }
 VIDEO_OUTPUT_SUFFIXES = {
     H3_SEED_HUNTER: {"15": "_candidate_01", "35": "_candidate_02", "55": "_candidate_03"},
@@ -423,7 +423,7 @@ class Workflow:
                 suffixes = VIDEO_OUTPUT_SUFFIXES.get(self.name, {})
                 suffix = suffixes.get(key, f"_output_{index:02}" if len(self.outputs) > 1 else "")
                 node["inputs"]["filename_prefix"] = f"{VIDEO_FOLDER}/{workflow_slug(self.name)}{suffix}"
-            elif self.name not in TOOLBOX_WORKFLOWS and node_type == "SaveImage" and image_folder:
+            elif node_type == "SaveImage" and image_folder:
                 prefix = node["inputs"].get("filename_prefix")
                 filename = prefix.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(prefix, str) else ""
                 if filename.strip() in {"", ".", ".."}:

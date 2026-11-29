@@ -26,7 +26,7 @@ TOOLBOX_OUTPUTS = {"50": "h3_clip_v2", "6103": "h3v3_cut", "6104": "h3v3_film"}
 PREVIOUS_PREFIXES = {
     H3_DUAL: {"45": {"vedio/H3_一采", "最终版万物皆可接续/1采/1采"},
               "46": {"vedio/H3_二采", "最终版万物皆可接续/2采/2采"}},
-    PH3_IMAGE: {"62": {"PH3", "鸣潮画风测试/wuwa_style"}},
+    PH3_IMAGE: {"62": {"PH3", "鸣潮画风测试/wuwa_style", "images/ph3/ph3"}},
 }
 
 
@@ -60,7 +60,8 @@ def select_delivery(workflow):
     output = "45" if draft else "46"
     workflow.outputs = [output]
     workflow.execution_outputs = [output, "50"]
-    workflow.graph[output]["inputs"]["save_output"] = True
+    for key in ("45", "46"):
+        workflow.graph[key]["inputs"]["save_output"] = False
 
 
 def toolbox_panels(workflow):

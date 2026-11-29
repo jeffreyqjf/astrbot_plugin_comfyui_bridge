@@ -53,6 +53,18 @@ class FinalInputsTests(unittest.TestCase):
 
 
 class OutputContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_video_submission_suppresses_metadata_images_and_intermediates(self):
+        client = ComfyClient("http://localhost:18188")
+        graph = {"7": {"class_type": "VHS_VideoCombine", "inputs": {}}}
+        try:
+            with patch.object(client, "request", new=AsyncMock(return_value={"prompt_id": "fixture"})) as request:
+                await client.submit(graph, outputs=["7"], metadata={"id": "example"})
+            info = request.call_args.kwargs["payload"]["extra_data"]["extra_pnginfo"]
+            self.assertEqual(info["astrbot"], {"id": "example"})
+            self.assertEqual(info["workflow"]["extra"], {"VHS_MetadataImage": False, "VHS_KeepIntermediate": False})
+        finally:
+            await client.close()
+
     async def test_queue_rating_uses_checkbox_instead_of_legacy_tag_rules(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
