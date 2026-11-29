@@ -15,11 +15,30 @@
 .toolbox-widget > footer { display: flex; flex-wrap: wrap; padding: 0.5rem 0.75rem; }
 .toolbox-ph3-prompt { padding: 0.65rem; background: #4c3030; }
 .toolbox-ph3-prompt textarea { display: block; width: 100%; background: #101419; color: #ecdfcf; font: 0.92rem/1.42 ui-monospace, Consolas, monospace; box-sizing: border-box; resize: vertical; }
-@media (max-width: 640px) {
-  [data-h3-role="references"] .toolbox-widget-body > *,
-  [data-h3-role="images"] .toolbox-widget-body > *,
-  [data-h3-role="picker"] .toolbox-widget-body > *,
-  [data-h3-role="cut"] .toolbox-widget-body > *,
-  [data-h3-role="join"] .toolbox-widget-body > * { min-width: 510px; }
-  .toolbox-widget-body:focus-within { overflow: auto; }
+.toolbox-widget-body .ahc-picker .ahc-param-row,
+.toolbox-widget-body .ahr-hub .hub-param-row,
+.toolbox-widget-body .ahr.ahv3 :is(.ahv3-param-row, .ahv3-param-label-wrap) { flex-wrap: wrap; gap: 6px 8px; }
+.toolbox-widget-body .ahc-picker .ahc-seg,
+.toolbox-widget-body .ahr-hub :is(.hub-channels, .hub-stage-actions),
+.toolbox-widget-body .ahr.ahv3 :is(.ahv3-head, .ahv3-seg) { flex-wrap: wrap; max-width: 100%; }
+.toolbox-widget-body .ahc-picker .ahc-unit-field { flex: 0 0 88px; }
+.toolbox-widget-body .ahc-picker .ahc-param-row.is-dim:has(.ahc-unit-field) { opacity: 0.7; }
+.toolbox-widget-body .ahc-picker .ahc-unit-field.is-disabled { opacity: 0.7; }
+.toolbox-widget-body .ahc-picker .ahc-unit-field input {
+  flex: 1; width: 0; padding: 0; appearance: textfield; font-variant-numeric: tabular-nums;
+}
+.toolbox-widget-body .ahc-unit-field input::-webkit-inner-spin-button,
+.toolbox-widget-body .ahc-unit-field input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.toolbox-widget-body .ahr-hub .hub-scale-row { flex-wrap: wrap; }
+.toolbox-widget-body .ahr.ahr-hub .hub-lib-acts,
+.toolbox-widget-body .ahr.ahv3 .ahv3-lib-actions { display: flex; flex-wrap: wrap; }
+.toolbox-widget-body .ahr.ahr-hub .hub-lib-acts > :first-child,
+.toolbox-widget-body .ahr.ahv3 .ahv3-lib-actions > :first-child { flex: 1 0 auto; }
+.toolbox-widget-body .ahr.ahv3 .ahv3-ctl.is-num { flex-shrink: 0; max-width: 100%; }
+.toolbox-widget-body .ahr.ahv3 .ahv3-seg.is-full button { flex-basis: auto; }
+@container (max-width: 350px) {
+  .toolbox-widget-body .ahs .ahs-ratios { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .toolbox-widget-body .ahc-picker .ahc-mode-grid { grid-template-columns: minmax(0, 1fr); }
+  .toolbox-widget-body .ahp :is(.ahp-templates, .ahp-dialogue) { flex-wrap: wrap; height: auto; max-width: 100%; }
+  .toolbox-widget-body .ahp :is(.ahp-templates, .ahp-dialogue) > :is(button, select) { height: auto; min-height: 28px; }
 }
