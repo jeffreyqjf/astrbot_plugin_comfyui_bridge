@@ -287,7 +287,7 @@ small, #count { font-weight: 400; font-size: 12px; }
   flex: none; width: 18px; height: 18px; margin: 0;
 }
 input, select, textarea, button { font: inherit; }
-input:not([type=checkbox]), textarea, select { width: 100%; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 9px; }
+input:not([type=checkbox], :where(.ahs-unit-input)), textarea, select { width: 100%; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 9px; }
 textarea { resize: vertical; }
 input[type=checkbox] { accent-color: var(--accent); }
 button { border: 1px solid var(--line); border-radius: 9px; color: inherit; background: var(--surface); padding: 9px 13px; cursor: pointer; }
