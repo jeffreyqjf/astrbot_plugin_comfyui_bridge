@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import tempfile
 import unittest
 from copy import deepcopy
 from itertools import product
@@ -57,6 +58,7 @@ from bridge.workflows.workflow import (
     WorkflowError,
     image_loras,
 )
+from bridge.workflows.workflow_archive import install_workflows
 from bridge.workflows.workflow_store import workflow_from_profile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,6 +105,30 @@ def node(kind, **inputs):
 
 def combo(field, choices, *, group="required"):
     return {"input": {group: {field: [choices]}}}
+
+
+class V40OutputTests(unittest.TestCase):
+    def test_legacy_metadata_savers_stay_off_and_are_removed_on_import(self):
+        data = profile(ADVANCED_V40_WORKFLOW)
+        graph = data["prompt"]
+        config = data["astrbot"]["v40"]
+        graph["127"] = node("Image Saver", images=["153", 0])
+        graph["128"] = node("Image Saver", images=["154", 0])
+        config["branches"]["metadata_saver"] = {"enabled": True, "nodes": ["127", "128"]}
+        config["branches"]["upscale_post"]["nodes"].append("128")
+        config["extra_output"]["metadata_saver"] = ["127", "128"]
+        expected = profile(ADVANCED_V40_WORKFLOW)
+        for upscale in (False, True):
+            with self.subTest(upscale=upscale):
+                branches = {"upscale_post": upscale}
+                legacy = v40_workflow(ADVANCED_V40_WORKFLOW, graph, data["astrbot"], options=branches)
+                current = v40_workflow(ADVANCED_V40_WORKFLOW, expected["prompt"], expected["astrbot"], options=branches)
+                self.assertEqual(legacy.outputs, ["501"])
+                self.assertEqual(legacy.graph, current.graph)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / f"{ADVANCED_V40_WORKFLOW}.json"
+            install_workflows(path.parent, path.parent, json.dumps(data).encode(), {}, filename=path.name)
+            self.assertEqual(json.loads(path.read_bytes()), expected)
 
 
 class MiniMaxH3WorkflowsTest(unittest.TestCase):

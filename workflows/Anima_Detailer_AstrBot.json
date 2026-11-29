@@ -2170,7 +2170,7 @@
     },
     "15": {
       "inputs": {
-        "filename_prefix": "AstrBot/AnimaDetailer",
+        "filename_prefix": "unevaluate/SFW/anima_detailer",
         "images": [
           "40",
           0

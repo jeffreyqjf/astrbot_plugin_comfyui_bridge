@@ -140,7 +140,7 @@
   },
   "27": {
     "inputs": {
-      "filename_prefix": "ComfyUI",
+      "filename_prefix": "unevaluate/SFW/sdxl_turbo_t2i",
       "images": [
         "8",
         0

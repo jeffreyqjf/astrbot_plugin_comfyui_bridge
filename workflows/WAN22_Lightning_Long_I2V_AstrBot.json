@@ -996,7 +996,7 @@
       "inputs": {
         "frame_rate": 16,
         "loop_count": 0,
-        "filename_prefix": "vedio/wan22_lightning_long",
+        "filename_prefix": "videos/wan22_lightning_long_i2v",
         "format": "video/h264-mp4",
         "pingpong": false,
         "save_output": true,

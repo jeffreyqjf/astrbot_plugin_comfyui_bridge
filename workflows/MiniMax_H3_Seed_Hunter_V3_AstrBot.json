@@ -126,7 +126,7 @@
       "inputs": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "SeedHunterV3_candidate_1",
+        "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_01",
         "format": "video/h264-mp4",
         "pix_fmt": "yuv420p",
         "crf": 12,
@@ -154,7 +154,7 @@
       "inputs": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "SeedHunterV3_candidate_2",
+        "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_02",
         "format": "video/h264-mp4",
         "pix_fmt": "yuv420p",
         "crf": 12,
@@ -182,7 +182,7 @@
       "inputs": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "SeedHunterV3_candidate_3",
+        "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_03",
         "format": "video/h264-mp4",
         "pix_fmt": "yuv420p",
         "crf": 12,
@@ -1127,7 +1127,7 @@
                 0
               ],
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_final",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_final",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -1984,7 +1984,7 @@
                 0
               ],
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_final",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_final",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -3206,7 +3206,7 @@
                 0
               ],
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_final",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_final",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -4330,7 +4330,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_1",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_01",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -4358,7 +4358,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_2",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_02",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -4386,7 +4386,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_3",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_03",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -5662,7 +5662,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_1",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_01",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -5721,7 +5721,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_2",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_02",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -5749,7 +5749,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_3",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_03",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -6737,7 +6737,7 @@
                 0
               ],
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_final",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_final",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -8083,7 +8083,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_1",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_01",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -8111,7 +8111,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_2",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_02",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -8139,7 +8139,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_3",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_03",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -9150,7 +9150,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_1",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_01",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -9178,7 +9178,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_2",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_02",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -9206,7 +9206,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_3",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_03",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -10217,7 +10217,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_1",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_01",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -10245,7 +10245,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_2",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_02",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -10273,7 +10273,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_3",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_03",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -11292,7 +11292,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_1",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_01",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -11320,7 +11320,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_2",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_02",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,
@@ -11348,7 +11348,7 @@
             "inputs": {
               "frame_rate": 24,
               "loop_count": 0,
-              "filename_prefix": "SeedHunterV3_candidate_3",
+              "filename_prefix": "videos/minimax_h3_seed_hunter_v3_candidate_03",
               "format": "video/h264-mp4",
               "pix_fmt": "yuv420p",
               "crf": 12,

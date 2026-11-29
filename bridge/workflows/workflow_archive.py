@@ -9,7 +9,9 @@ from copy import deepcopy
 from .anima_aio import aio_workflow
 from .illustrious import wai_workflow
 from .parameter_layout import preserve_parameter_layout
+from .v40 import remove_metadata_savers
 from .workflow import (
+    ADVANCED_V40_WORKFLOW,
     AIO_WORKFLOW,
     ANIMA_WORKFLOW,
     WAI_WORKFLOW,
@@ -264,6 +266,7 @@ def install_workflows(directory, template_dir, data, mappings, *, filename="", r
         path = workflow_path(directory, name)
         try:
             incoming = json.loads(raw)
+            cleaned = name == ADVANCED_V40_WORKFLOW and remove_metadata_savers(incoming)
             workflow = validate_workflow_profile(name, incoming, mappings.get(name))
             previous = None
             if folded in existing:
@@ -274,7 +277,7 @@ def install_workflows(directory, template_dir, data, mappings, *, filename="", r
                 if previous is None:
                     previous = {}
             profile = preserve_parameter_layout(incoming, previous, create=folded not in builtin_names)
-            if profile is not incoming:
+            if cleaned or profile is not incoming:
                 raw = profile_bytes(profile)
                 if len(raw) > WORKFLOW_LIMIT:
                     raise WorkflowError("工作流与参数布局合计超过 4 MB。")

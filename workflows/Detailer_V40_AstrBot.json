@@ -2130,7 +2130,7 @@
     },
     "32": {
       "inputs": {
-        "filename_prefix": "Detailer_V40",
+        "filename_prefix": "unevaluate/SFW/detailer_v40",
         "images": [
           "88",
           0

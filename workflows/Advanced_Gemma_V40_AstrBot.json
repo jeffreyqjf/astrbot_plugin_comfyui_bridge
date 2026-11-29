@@ -1305,154 +1305,6 @@
         "branch": "upscale_post"
       }
     },
-    "128": {
-      "inputs": {
-        "filename": "%time_%basemodelname_%seed",
-        "path": "",
-        "extension": "png",
-        "lossless_webp": true,
-        "quality_jpeg_or_webp": 100,
-        "optimize_png": false,
-        "counter": 0,
-        "clip_skip": 2,
-        "time_format": "%Y-%m-%d-%H%M%S",
-        "save_workflow_as_json": false,
-        "embed_workflow": true,
-        "additional_hashes": "",
-        "download_civitai_data": false,
-        "easy_remix": false,
-        "show_preview": true,
-        "custom": "",
-        "label": "",
-        "images": [
-          "154",
-          0
-        ],
-        "steps": [
-          "63",
-          1
-        ],
-        "cfg": [
-          "63",
-          2
-        ],
-        "modelname": [
-          "115",
-          0
-        ],
-        "sampler_name": [
-          "83",
-          0
-        ],
-        "scheduler_name": [
-          "84",
-          0
-        ],
-        "positive": [
-          "105",
-          0
-        ],
-        "negative": [
-          "62",
-          1
-        ],
-        "seed_value": [
-          "63",
-          0
-        ],
-        "width": [
-          "73",
-          0
-        ],
-        "height": [
-          "77",
-          0
-        ],
-        "denoise": [
-          "63",
-          5
-        ]
-      },
-      "class_type": "Image Saver",
-      "_meta": {
-        "title": "Image Saver",
-        "branch": "metadata_saver"
-      }
-    },
-    "127": {
-      "inputs": {
-        "filename": "%time_%basemodelname_%seed",
-        "path": "",
-        "extension": "png",
-        "lossless_webp": true,
-        "quality_jpeg_or_webp": 100,
-        "optimize_png": false,
-        "counter": 0,
-        "clip_skip": 2,
-        "time_format": "%Y-%m-%d-%H%M%S",
-        "save_workflow_as_json": false,
-        "embed_workflow": true,
-        "additional_hashes": "",
-        "download_civitai_data": false,
-        "easy_remix": false,
-        "show_preview": true,
-        "custom": "",
-        "label": "",
-        "images": [
-          "153",
-          0
-        ],
-        "steps": [
-          "63",
-          1
-        ],
-        "cfg": [
-          "63",
-          2
-        ],
-        "modelname": [
-          "115",
-          0
-        ],
-        "sampler_name": [
-          "83",
-          0
-        ],
-        "scheduler_name": [
-          "84",
-          0
-        ],
-        "positive": [
-          "105",
-          0
-        ],
-        "negative": [
-          "62",
-          1
-        ],
-        "seed_value": [
-          "63",
-          0
-        ],
-        "width": [
-          "73",
-          0
-        ],
-        "height": [
-          "77",
-          0
-        ],
-        "denoise": [
-          "63",
-          5
-        ]
-      },
-      "class_type": "Image Saver",
-      "_meta": {
-        "title": "Image Saver",
-        "branch": "metadata_saver"
-      }
-    },
     "126": {
       "inputs": {
         "steps": 18,
@@ -3920,7 +3772,7 @@
           "153",
           0
         ],
-        "filename_prefix": "Advanced_Gemma_V40"
+        "filename_prefix": "unevaluate/SFW/advanced_gemma_v40"
       },
       "_meta": {
         "title": "保存 AstrBot 结果",
@@ -4083,8 +3935,7 @@
             "147",
             "140",
             "130",
-            "129",
-            "128"
+            "129"
           ],
           "enabled": false
         },
@@ -4476,15 +4327,6 @@
             "499"
           ],
           "enabled": false
-        },
-        "metadata_saver": {
-          "title": "额外保存带参数的图像",
-          "category": "输出",
-          "nodes": [
-            "127",
-            "128"
-          ],
-          "enabled": false
         }
       },
       "bypass": {
@@ -4777,12 +4619,7 @@
         "154",
         0
       ],
-      "extra_output": {
-        "metadata_saver": [
-          "127",
-          "128"
-        ]
-      },
+      "extra_output": {},
       "dynamic_inputs": {
         "GLSLShader": {
           "size_mode": {

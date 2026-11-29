@@ -250,7 +250,7 @@
   },
   "14": {
     "inputs": {
-      "filename_prefix": "vedio/wan22_i2v",
+      "filename_prefix": "videos/wan22_i2v",
       "format": "mp4",
       "format.codec": "h264",
       "format.codec.encoding": "auto",

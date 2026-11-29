@@ -11,7 +11,7 @@ from .lightning import lightning_workflow
 from .minimax_h3 import h3_v3_workflow
 from .parameter_layout import preserve_parameter_layout
 from .svi import svi_workflow
-from .v40 import V40_WORKFLOWS, upgrade_detailer, v40_workflow
+from .v40 import V40_WORKFLOWS, remove_metadata_savers, upgrade_detailer, v40_workflow
 from .workflow import (
     ADVANCED_V40_WORKFLOW,
     AIO_WORKFLOW,
@@ -164,6 +164,21 @@ def initialize_workflows(directory, bundled):
         target = workflow_path(directory, source.stem)
         if not target.exists():
             atomic_write(target, read_profile(source))
+        elif source.stem == ADVANCED_V40_WORKFLOW:
+            try:
+                original = read_profile(target)
+                profile = json.loads(original)
+                updated = remove_metadata_savers(profile)
+            except (ValueError, OSError, TypeError, KeyError, AttributeError, RecursionError):
+                continue
+            if updated and read_profile(target) == original:
+                if backup.is_symlink():
+                    raise WorkflowError("旧工作流备份目录无效。")
+                backup.mkdir(exist_ok=True)
+                legacy = workflow_path(backup, f"{source.stem}.before-output-cleanup")
+                if not legacy.exists():
+                    atomic_write(legacy, original)
+                atomic_write(target, profile_bytes(profile))
         elif source.stem == DETAILER_WORKFLOW:
             try:
                 profile = json.loads(read_profile(target))

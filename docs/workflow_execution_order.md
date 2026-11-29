@@ -307,7 +307,7 @@ Could not map widget_values for unknown node type 'easy showAnything' (node 68)
 - free_detailer 默认关，关联 #38, #23, #17。加入 #17 UltralyticsDetectorProvider, #23 EditDetailerPipe, #38 FaceDetailerPipe，连线 #499.image #37:0 → #38:0。
 - 121 默认关，关联 #44, #42, #32, #8。加入 #32 PrimitiveStringMultiline, #42 CLIPLoader, #44 CLIPTextEncode, #8 TextGenerate，移出 #107，连线 #114.positive #107:0 → #44:0, #31.positive #107:0 → #44:0。
 - feet 默认开，关联 #497, #498, #499。移出 #497, #498, #499，连线 #501.images #499:0 → #37:0。
-- metadata_saver 默认开，关联 #127, #128。可达节点和连线不变。
+- 最终图统一由 #501 保存，开启后置放大时仍由 #501 保存放大后的结果。
 
 ## Anima_I2I_AIO_AstrBot
 

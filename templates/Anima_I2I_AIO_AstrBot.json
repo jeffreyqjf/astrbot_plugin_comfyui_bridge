@@ -1198,10 +1198,10 @@
         }
       },
       "widgets_values": [
-        "AstrBot/Anima_I2I_AIO_AstrBot"
+        "unevaluate/SFW/anima_i2i_aio"
       ],
       "widgets_values_named": {
-        "filename_prefix": "test %date:yyyyMMdd% Anima "
+        "filename_prefix": "unevaluate/SFW/anima_i2i_aio"
       }
     },
     {

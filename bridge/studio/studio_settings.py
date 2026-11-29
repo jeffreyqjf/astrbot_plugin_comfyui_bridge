@@ -112,6 +112,7 @@ from ..workflows.v40 import (
     V40_WORKFLOWS,
     advanced_v40_loras,
     branch_title,
+    remove_metadata_savers,
     v40_branches,
     v40_workflow,
 )
@@ -1054,6 +1055,8 @@ class StudioSettings:
         self._config_directory(name)
         self._config_name(data["name"])
         profile = data["profile"]
+        if name == ADVANCED_V40_WORKFLOW:
+            remove_metadata_savers(profile)
         raw = profile_bytes(profile)
         if len(raw) > WORKFLOW_LIMIT:
             raise WorkflowError("配置中的工作流超过 4 MB。")

@@ -30,6 +30,32 @@ V40_FBCNN_SCHEMA = {
 }
 
 
+def remove_metadata_savers(profile):
+    graph, settings = profile_parts(profile)
+    if not isinstance(graph, dict) or not isinstance(settings, dict):
+        return False
+    config = settings.get("v40", {})
+    extras = config.get("extra_output", {})
+    if extras.get("metadata_saver") != ["127", "128"]:
+        return False
+    nodes = {"127", "128"}
+    if any(graph.get(key, {}).get("class_type") != "Image Saver" for key in nodes):
+        return False
+    if any(
+        is_link(value) and str(value[0]) in nodes
+        for key, node in graph.items() if key not in nodes
+        for value in node["inputs"].values()
+    ):
+        return False
+    for key in nodes:
+        del graph[key]
+    for branch in config["branches"].values():
+        branch["nodes"] = [key for key in branch["nodes"] if key not in nodes]
+    del config["branches"]["metadata_saver"]
+    del extras["metadata_saver"]
+    return True
+
+
 def v40_branches(config, changes=None):
     branches = {key: row["enabled"] for key, row in config["branches"].items()}
     if changes is not None:
@@ -133,7 +159,7 @@ def v40_workflow(name, graph, settings, mapping=None, options=None, *, controlne
 
     emit(output)
     for branch, outputs in config.get("extra_output", {}).items():
-        if enabled[branch]:
+        if enabled[branch] and not (name == ADVANCED_V40_WORKFLOW and branch == "metadata_saver"):
             for key in outputs if upscale else outputs[:1]:
                 emit(key)
     reference = "0" if name == ADVANCED_V40_WORKFLOW else "2"
@@ -272,7 +298,7 @@ def branch_title(name, key, fallback):
               "eyes": "Eyes ADetailer", "feet": "Feet ADetailer", "mask": "Mask Detailer",
               "full_detailer": "Detailer", "sam_detailer": "Any Detailer (SAM 3.1)",
               "free_detailer": "Free ADetailer", "second_sampler": "2ndSampler",
-              "img2img": "Load Image", "metadata_saver": "Image Saver"}
+              "img2img": "Load Image"}
     labels = {ADVANCED_V40_WORKFLOW: {"21": "Seperate VAE", "22": "Compression Removal", "28": "Use SAMLoader", "121": "Prompt Enhancer"},
               DETAILER_WORKFLOW: {"18": "Seperate VAE", "19": "Compression Removal", "26": "Image Compare", "31": "Use SAMLoader"}}
     return labels.get(name, {}).get(key, common.get(key, fallback))

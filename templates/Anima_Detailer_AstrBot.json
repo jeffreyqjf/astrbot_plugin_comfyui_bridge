@@ -10908,10 +10908,10 @@
         "Node name for S&R": "SaveImage"
       },
       "widgets_values": [
-        "AstrBot/AnimaDetailer"
+        "unevaluate/SFW/anima_detailer"
       ],
       "widgets_values_named": {
-        "filename_prefix": "AstrBot/AnimaDetailer"
+        "filename_prefix": "unevaluate/SFW/anima_detailer"
       },
       "title": "Save Image · AstrBot"
     },
