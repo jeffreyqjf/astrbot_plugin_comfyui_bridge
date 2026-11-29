@@ -1,12 +1,92 @@
 import json
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from astrbot.api.web import PluginRequest, bind_request_context
+from starlette.requests import Request
+
+from bridge.client import ComfyClient
 from bridge.studio.h3_media import H3Media, media_view
+from bridge.studio.h3_toolbox import CLIPS, ToolboxStudio
 from bridge.workflows.minimax_h3 import h3_with_media
 from bridge.workflows.workflow import H3_SEED_FULL, WorkflowError
 from bridge.workflows.workflow_store import workflow_from_profile
+
+
+class ToolboxClipDeletionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_authenticated_deletion_uses_the_configured_comfyui_origin(self):
+        with TemporaryDirectory() as folder:
+            files = {key: Path(folder) / key for key in ("one", "two", "locked")}
+            for file in files.values():
+                file.touch()
+            upstream_calls = []
+
+            async def delete(incoming):
+                origin = incoming.headers.get("Origin", "")
+                if urlsplit(origin).netloc != incoming.host:
+                    return web.json_response({"error": "Only same-origin requests are allowed"}, status=403)
+                data = await incoming.json()
+                upstream_calls.append((incoming.path, origin, data))
+                if incoming.path == CLIPS + "delete":
+                    files[data["clip_id"]].unlink()
+                    return web.json_response({"deleted": data["clip_id"]})
+                ids = [key for key in data["clip_ids"] if key != "locked"]
+                for key in ids:
+                    files[key].unlink()
+                return web.json_response({"deleted": ids, "locked": ["locked"], "missing": []})
+
+            app = web.Application()
+            app.router.add_post(CLIPS + "delete", delete)
+            app.router.add_post(CLIPS + "delete_many", delete)
+            async with TestServer(app) as server:
+                client = ComfyClient(str(server.make_url("/")))
+                self.addAsyncCleanup(client.close)
+                gateway = ToolboxStudio(SimpleNamespace(service=SimpleNamespace(client=client)))
+
+                async def call(route, body, *, username="tester", origin="http://workbench.test",
+                               site="same-origin", content_type="application/json"):
+                    payload = json.dumps({"method": "POST", "path": CLIPS + route, "body": body}).encode()
+
+                    async def receive():
+                        return {"type": "http.request", "body": payload}
+
+                    headers = [(b"host", b"workbench.test"), (b"origin", origin.encode()),
+                               (b"sec-fetch-site", site.encode()), (b"content-type", content_type.encode())]
+                    incoming = Request({"type": "http", "method": "POST", "path": "/studio/h3/toolbox/rpc",
+                                        "headers": headers, "query_string": b""}, receive)
+                    with bind_request_context(PluginRequest(incoming, username=username)):
+                        return await gateway.rpc()
+
+                single = {"project": "test", "clip_id": "one"}
+                for options, status in (
+                    ({"username": None}, 401),
+                    ({"origin": "http://another.test"}, 403),
+                    ({"site": "cross-site"}, 403),
+                    ({"content_type": "text/plain"}, 415),
+                ):
+                    self.assertEqual((await call("delete", single, **options)).status_code, status)
+                self.assertEqual(upstream_calls, [])
+                self.assertTrue(files["one"].exists())
+
+                result = await call("delete", single)
+                self.assertEqual(result.status_code, 200, result.body)
+                self.assertEqual(json.loads(result.body), {"deleted": "one"})
+                self.assertFalse(files["one"].exists())
+
+                batch = {"project": "test", "clip_ids": ["two", "locked"]}
+                result = await call("delete_many", batch)
+                self.assertEqual(result.status_code, 200, result.body)
+                self.assertEqual(json.loads(result.body), {"deleted": ["two"], "locked": ["locked"], "missing": []})
+                self.assertFalse(files["two"].exists())
+                self.assertTrue(files["locked"].exists())
+                origin = str(server.make_url("/").origin())
+                self.assertEqual(upstream_calls, [(CLIPS + "delete", origin, single),
+                                                  (CLIPS + "delete_many", origin, batch)])
 
 
 class H3MediaTests(unittest.TestCase):

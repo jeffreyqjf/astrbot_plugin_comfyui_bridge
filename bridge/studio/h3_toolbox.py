@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import aiohttp
 from astrbot.api.web import json_response, request
+from yarl import URL
 
 from ..client import VIDEO_MIME, ComfyError
 from ..workflows.h3_toolbox import cutter_source, valid_file
@@ -17,6 +18,7 @@ from .h3_media import H3_JSON_LIMIT, MEDIA_EXTENSIONS
 
 LVM = "/amiaomiao_h3/lvm/"
 CLIPS = "/amiaomiao_h3/clip_bin/"
+CLIP_DELETE_ROUTES = {CLIPS + "delete", CLIPS + "delete_many"}
 READ = {LVM + path for path in (
     "projects", "ref_presets", "image_metadata", "uploads", "segments", "video_files",
     "video_file_info", "ref_plan",
@@ -25,8 +27,8 @@ WRITE = {LVM + path for path in (
     "project", "project/rename", "project/delete", "project/open", "ref_presets", "uploads/delete",
     "uploads/reorder", "uploads/preview", "source_preview", "source_preview_proxy", "delete", "merge",
 )} | {CLIPS + path for path in (
-    "project", "project/rename", "project/delete", "project/open", "rename", "delete", "delete_many", "lock",
-)}
+    "project", "project/rename", "project/delete", "project/open", "rename", "lock",
+)} | CLIP_DELETE_ROUTES
 THUMBNAIL = LVM + "image_thumbnail"
 SOURCE_PREVIEW = LVM + "source_preview"
 PREVIEW = {"/view", THUMBNAIL, SOURCE_PREVIEW}
@@ -93,7 +95,22 @@ class ToolboxStudio:
                     raise WorkflowError("H3 素材项目内容过大或无效。")
                 for entry in entries:
                     file_query(entry)
-            result = await self.service.client.request("POST", route, params=params, payload=body)
+            client = self.service.client
+            options = {}
+            if route in CLIP_DELETE_ROUTES:
+                headers = request.headers
+                origin = urlsplit(headers.get("origin", ""))
+                if headers.get("sec-fetch-site") in {"cross-site", "same-site"} or (
+                    "origin" in headers and (
+                        origin.scheme not in {"http", "https"}
+                        or origin.netloc.casefold() != headers.get("host", "").casefold()
+                    )
+                ):
+                    return json_response({"error": "请从当前工作台页面删除片段。"}, status_code=403)
+                if headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+                    return json_response({"error": "删除片段接口只接受 JSON。"}, status_code=415)
+                options["headers"] = {"Origin": str(URL(client.url).origin())}
+            result = await client.request("POST", route, params=params, payload=body, **options)
             return json_response(result)
         except ComfyError as exc:
             if route in PROMPT_LIBRARIES and str(exc).startswith("ComfyUI HTTP 404"):
