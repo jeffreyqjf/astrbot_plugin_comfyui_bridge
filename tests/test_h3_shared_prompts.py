@@ -61,12 +61,12 @@ class SharedH3Tests(unittest.IsolatedAsyncioTestCase):
 
     def test_existing_installs_convert_only_the_old_defaults(self):
         cases = {
-            "MiniMax_H3_Dual_Continuation_AstrBot": ("46", "vedio/H3_二采", "最终版万物皆可接续/2采/2采"),
-            "PH3_Image_Edit_AstrBot": ("62", "PH3", "鸣潮画风测试/wuwa_style"),
+            "MiniMax_H3_Dual_Continuation_AstrBot": ("46", ("vedio/H3_二采", "最终版万物皆可接续/2采/2采"), "videos/h3_dual/pass_2/h3_dual_pass_2"),
+            "PH3_Image_Edit_AstrBot": ("62", ("PH3", "鸣潮画风测试/wuwa_style"), "images/ph3/ph3"),
         }
         for name, (node, previous, current) in cases.items():
             profile = json.loads((ROOT / "workflows" / f"{name}.json").read_bytes())
-            for prefix, expected in ((previous, current), ("custom/prefix", "custom/prefix")):
+            for prefix, expected in (*((old, current) for old in previous), ("custom/prefix", "custom/prefix")):
                 profile["prompt"][node]["inputs"]["filename_prefix"] = prefix
                 workflow = workflow_from_profile(name, profile)
                 graph, _ = workflow.prepare("A test prompt", image_folder="unevaluate/SFW/test")
@@ -76,27 +76,28 @@ class SharedH3Tests(unittest.IsolatedAsyncioTestCase):
     def test_video_library_reuses_the_comfyui_original(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
-            path = root / "output" / "最终版万物皆可接续" / "2采" / "test.mp4"
-            path.parent.mkdir(parents=True)
-            path.write_bytes(b"\x00\x00\x00\x18ftypisom")
             library = VideoLibrary(root / "cache", root / "output")
-            ref = {"filename": path.name, "subfolder": "最终版万物皆可接续/2采", "type": "output"}
-            self.assertEqual(library.original(ref), path)
-            self.assertEqual(library.list(1)["videos"][0]["name"], path.name)
+            for directory in ("videos/h3_dual/pass_2", "最终版万物皆可接续/2采", "vedio", "videos"):
+                path = root / "output" / directory / "test.mp4"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"\x00\x00\x00\x18ftypisom")
+                ref = {"filename": path.name, "subfolder": directory, "type": "output"}
+                self.assertEqual(library.original(ref), path)
+            self.assertEqual(len(library.list(1)["videos"]), 4)
 
     def test_ph3_review_preserves_shared_source(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
-            path = root / "output" / "鸣潮画风测试" / "test.png"
+            path = root / "output" / "images" / "ph3" / "ph3_00001_.png"
             path.parent.mkdir(parents=True)
             Image.new("RGB", (4, 4), "blue").save(path)
             reviews = ImageReviews(root / "data", root / "cache", root / "output")
             reviews.initialize()
-            ref = {"filename": path.name, "subfolder": path.parent.name, "type": "output"}
+            ref = {"filename": path.name, "subfolder": "images/ph3", "type": "output"}
             job = "a" * 32
             self.assertEqual(reviews.shared_original(ref), path)
             originals = reviews.originals("SFW", job, [ref])
             self.assertEqual(originals, [None])
             reviews.remember(job, "owner", "PH3_Image_Edit_AstrBot", "SFW", [path], originals)
-            review_copy = root / "output" / "unevaluate" / "SFW" / job / "0001.png"
+            review_copy = root / "output" / "unevaluate" / "SFW" / f"ph3_image_edit__{job}_0001.png"
             self.assertEqual(path.read_bytes(), review_copy.read_bytes())

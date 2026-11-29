@@ -59,7 +59,7 @@ class RefinementPairsTests(unittest.TestCase):
         with ZipFile(self.root / "hd.zip", "w") as archive:
             self.review.write_gallery_zip("hd", archive)
         with ZipFile(self.root / "hd.zip") as archive:
-            self.assertEqual(set(archive.namelist()), {f"SFW/{self.output_id}/0001.png", f"SFW/{self.output_id}/input/original.png"})
+            self.assertEqual(set(archive.namelist()), {f"SFW/anima_detailer__{self.output_id}_0001.png", f"SFW/{self.output_id}/input/original.png"})
             self.assertEqual(archive.read(f"SFW/{self.output_id}/input/original.png"), self.source.read_bytes())
         mime, thumbnail = self.review.refinement_input(output, False, 1000000)
         self.assertEqual(mime, "image/webp")
@@ -85,6 +85,22 @@ class RefinementPairsTests(unittest.TestCase):
         for output in (first, second):
             self.assertEqual(self.review.refinement_input(output, True, 1000000)[1], self.source.read_bytes())
 
+    def test_migrated_original_is_still_linked_by_its_stable_image_id(self):
+        record = self.review._record(self.source_id)
+        name = record["files"][0]
+        directory = self.review.root / "favourite" / "SFW" / self.source_id
+        directory.mkdir()
+        (directory.parent / name).rename(directory / "0001.png")
+        record.pop("layout")
+        record.update(directory=f"SFW/{self.source_id}", files=["0001.png"], digests={"0001.png": record["digests"][name]})
+        self.review._write_record(self.source_id, record)
+        output = self.remember_result()
+        self.assertEqual(self.review.migrate_legacy_layout(), [])
+        self.review.rate(output, "hd")
+        self.assertEqual(self.review.gallery("", 1, state="hd")["total"], 1)
+        self.assertEqual(self.review.refinement_input(output, True, 4096)[1], self.source.read_bytes())
+        self.assertEqual(self.review.read(f"{self.source_id}:1", True, 4096, state="hd")[1], self.source.read_bytes())
+
     def test_auto_match_is_unique_and_owner_scoped_but_explicit_pick_disambiguates(self):
         image = self.source.read_bytes()
         self.assertEqual(self.review.capture_refinement(image, "owner")["source"]["id"], f"{self.source_id}:1")
@@ -100,21 +116,21 @@ class RefinementPairsTests(unittest.TestCase):
         self.review.rate(output, "hd")
         self.assertEqual(self.review.gallery("", 1)["total"], 1)
         second = self.remember_result(identity="c" * 32)
-        (self.review.root / "favourite" / "SFW" / self.source_id / "0001.png").unlink()
+        (self.review.root / "favourite" / "SFW" / f"generator__{self.source_id}_0001.png").unlink()
         self.review.rate(second, "hd")
         self.assertEqual(self.review.refinement_input(second, True, 1000000)[1], self.source.read_bytes())
 
     def test_changed_source_or_collision_never_moves_either_file(self):
         output = self.remember_result()
-        original = self.review.root / "favourite" / "SFW" / self.source_id / "0001.png"
+        original = self.review.root / "favourite" / "SFW" / f"generator__{self.source_id}_0001.png"
         # Replace rather than mutate the source hardlink shared with the fixture.
         original.unlink()
         original.write_bytes(self.result.read_bytes())
         with self.assertRaisesRegex(WorkflowError, "已变更"):
             self.review.rate(output, "hd")
         original.write_bytes(self.source.read_bytes())
-        target = self.review.root / "hd" / "SFW" / self.source_id / "0001.png"
-        target.parent.mkdir(parents=True)
+        target = self.review.root / "hd" / "SFW" / f"generator__{self.source_id}_0001.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(self.result.read_bytes())
         with self.assertRaisesRegex(WorkflowError, "同名"):
             self.review.rate(output, "hd")
@@ -123,7 +139,7 @@ class RefinementPairsTests(unittest.TestCase):
 
     def test_copy_failure_and_unlink_failure_roll_back_pair(self):
         output = self.remember_result()
-        original = self.review.root / "favourite" / "SFW" / self.source_id / "0001.png"
+        original = self.review.root / "favourite" / "SFW" / f"generator__{self.source_id}_0001.png"
         def fail_second(source, target, digest):
             if self.source_id in str(target):
                 raise WorkflowError("copy failed")
@@ -222,7 +238,7 @@ class RefinementPairsTests(unittest.TestCase):
             self.review.write_gallery_zip("hd", archive)
         with ZipFile(self.root / "detached.zip") as archive:
             self.assertFalse(any("/input/" in name for name in archive.namelist()))
-            self.assertIn(f"SFW/{self.source_id}/0001.png", archive.namelist())
+            self.assertIn(f"SFW/generator__{self.source_id}_0001.png", archive.namelist())
 
     def test_detach_before_hd_never_relocates_source(self):
         output = self.remember_result()
@@ -237,7 +253,7 @@ class RefinementPairsTests(unittest.TestCase):
                 output = self.remember_result({"image": self.source.read_bytes(), "source": None} if external else None,
                                               "c" * 32 if external else self.output_id)
                 if not external:
-                    source = self.review.root / "favourite" / "SFW" / self.source_id / "0001.png"
+                    source = self.review.root / "favourite" / "SFW" / f"generator__{self.source_id}_0001.png"
                     source.unlink()
                 self.review.rate(output, "hd")
                 if external:

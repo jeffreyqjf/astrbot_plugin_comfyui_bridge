@@ -1,6 +1,6 @@
 # ComfyUI 工作台
 
-AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。插件 v4.1.5。
+AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。插件 v4.2.0。
 
 v3 新建任务按工作流选择本次启用的功能，支持 Advanced Gemma V40 的 RGB 区域遮罩与整套区域提示词预设。见[使用教程](user%20docs/REGIONAL_PROMPT.md)。
 
@@ -128,7 +128,7 @@ Detailer V40 和 Anima Detailer 的新任务保存输入原图与结果的关联
 
 新产生的控制图保存到 `input/my_input/unevaluated`。对应生成图在待评价列表标出新控制图，打开预览可分别评价生成图与控制图。控制图集可在待评价、收藏和通过之间切换，也可选为后续任务的已处理图。同机 ComfyUI 默认读取工作目录的 `input`，自定义输入根可在插件设置填写实际绝对路径。
 
-「管理 → 生成视频」可播放和删除视频。插件提交的视频工作流统一输出到 ComfyUI 的 `output/vedio/`。原有 `output/video/` 下的本机视频也可浏览。AstrBot 无法直接读取原片时，将视频保存到插件数据目录的 `outputs/vedio/`。
+「管理 → 生成视频」可播放和删除视频。普通视频工作流输出到 ComfyUI 的 `output/videos/`，H3 双采使用其 `h3_dual/pass_1` 和 `h3_dual/pass_2` 子目录。旧的 `output/video/`、`output/vedio/` 和双采目录也可浏览。AstrBot 无法直接读取原片时，将视频保存到插件数据目录的 `outputs/videos/`。
 
 | 位置 | 内容 |
 | --- | --- |
@@ -156,7 +156,7 @@ Detailer V40 和 Anima Detailer 的新任务保存输入原图与结果的关联
 ## 预设、归档与回传
 
 - 私聊用 `/comfy prompt preset` 管理个人预设。工作台用户预设库可导入 JSON，同名预设可选择保留哪一份。生成时用 `--preset`，并可追加本次描述。
-- 生成图进入 ComfyUI 输出目录的 `unevaluate/SFW` 或 `unevaluate/NSFW`。工作台「待评价图片」默认显示最早的 5 个待评价任务，收藏或跳过后移入 `favourite` 或 `pass`，下一项任务自动补位。
+- 生成图直接存入 `unevaluate/SFW` 或 `unevaluate/NSFW`，文件名包含工作流英文名、完整任务 ID 和图序号。新建图片任务勾选「存入 NSFW 图集」才使用 NSFW 分类。工作台继续按任务分组，收藏或跳过后移入 `favourite` 或 `pass`。升级后会迁移旧任务目录中的图片并保留评价和细化关联。
 - 手动放入 `unevaluate` 的 PNG、JPEG、WebP 和 GIF 也可在工作台评价。放在 `NSFW` 子目录的图片归为 NSFW，其余默认 SFW。
 - 「收藏图集」和「Pass 图集」按分类分页显示 WebP 缩略图。点开原图可在两个图集之间移动图片。生成图和控制图预览右上方的向下箭头可下载原图。「生成缺失缩略图」会扫描当前生成图集，包括手动放入的图片，并跳过已有缩略图。在 QQ 回复生成图并发送 `/comfy archive fav`，会收藏该图，并跳过同一用户在本会话中排在它前面的待评价图片。
 - 「待评价图片」「收藏图集」和「Pass 图集」共用筛选入口。预设、工作流和 LoRA 可多选，跨类取交集。筛选项使用圆角标签，选中以紫色显示；预设不显示所属用户，同名项只附短编号区分，选图弹窗沿用相同样式。勾选「匹配所有已选 LoRA」可要求同一张图含全部所选 LoRA。原图预览提供前后箭头和页码跳转。点开图片可查看生成信息，再点击预设名可打开当前预设，改名或调整编号后仍可定位。

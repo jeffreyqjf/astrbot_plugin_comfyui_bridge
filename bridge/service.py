@@ -156,6 +156,8 @@ class ComfyService:
         initialize_workflows(self.workflow_dir, self.bundled_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.image_reviews.initialize()
+        for identity, error in self.image_reviews.migrate_legacy_layout():
+            logger.warning("Image archive migration kept the old files for %s: %s", identity, error)
         if self.archive_path.is_file():
             self.archive = ImageArchive(json.loads(self.archive_path.read_bytes()))
         aliases_path = self.data_dir / "workflow_aliases.json"
@@ -192,7 +194,7 @@ class ComfyService:
             except (OSError, RuntimeError):
                 continue
             for path in directory.glob("comfy_*"):
-                if directory == self.video_library.cache_dir and path.suffix.lower() in VIDEO_MIME:
+                if directory in self.video_library.cache_roots and path.suffix.lower() in VIDEO_MIME:
                     continue
                 try:
                     if (
@@ -452,6 +454,7 @@ class ComfyService:
         timeout_seconds=None,
         preset=None,
         allow_nsfw=True,
+        image_nsfw=False,
         control_sources=None,
         control_archive=None,
         reference_origin=None,
@@ -460,7 +463,7 @@ class ComfyService:
         wf = workflow if isinstance(workflow, Workflow) else self.resolve(owner, workflow)
         jobs = self._enqueue(
             owner, [(wf, prompt, negative, seed, image_folder, preset)], image_data,
-            timeout_seconds=timeout_seconds, allow_nsfw=allow_nsfw,
+            timeout_seconds=timeout_seconds, allow_nsfw=allow_nsfw, image_nsfw=image_nsfw,
             control_sources=control_sources, control_archive=control_archive,
             reference_origin=reference_origin,
         )
@@ -542,7 +545,7 @@ class ComfyService:
 
     async def start_batch(
         self, owner, prompt, workflow, negative, count, *, timeout_seconds=None, preset=None,
-        image_data=None, control_sources=None, control_archive=None, seed=None, reference_origin=None,
+        image_data=None, control_sources=None, control_archive=None, seed=None, reference_origin=None, image_nsfw=False,
     ):
         await self.initialize()
         if type(count) is not int or not 1 <= count <= self.queue_limit:
@@ -552,12 +555,12 @@ class ComfyService:
         return self._enqueue(
             owner, [request] * count, image_data, timeout_seconds=timeout_seconds,
             control_sources=control_sources, control_archive=control_archive,
-            reference_origin=reference_origin,
+            reference_origin=reference_origin, image_nsfw=image_nsfw,
         )
 
     async def start_preset_sweep(
         self, owner, workflow, presets, seed, *, timeout_seconds=None, allow_nsfw=True, account="",
-        control_sources=None, control_archive=None,
+        control_sources=None, control_archive=None, image_nsfw=False,
     ):
         await self.initialize()
         if not presets:
@@ -571,13 +574,13 @@ class ComfyService:
             for index, row in enumerate(presets, 1)
         ]
         return self._enqueue(
-            owner, requests, None, timeout_seconds=timeout_seconds, allow_nsfw=allow_nsfw,
+            owner, requests, None, timeout_seconds=timeout_seconds, allow_nsfw=allow_nsfw, image_nsfw=image_nsfw,
             control_sources=control_sources, control_archive=control_archive,
         )
 
     async def start_lora_sweep(
         self, owner, workflows, prompts, seed, *, image_folder, timeout_seconds, allow_nsfw, image_data=None,
-        repeat_seeds=(), control_sources=None, control_archive=None, reference_origin=None,
+        repeat_seeds=(), control_sources=None, control_archive=None, reference_origin=None, image_nsfw=False,
     ):
         await self.initialize()
         requests = [
@@ -587,7 +590,7 @@ class ComfyService:
             for wf in workflows
         ]
         return self._enqueue(
-            owner, requests, image_data, timeout_seconds=timeout_seconds, allow_nsfw=allow_nsfw,
+            owner, requests, image_data, timeout_seconds=timeout_seconds, allow_nsfw=allow_nsfw, image_nsfw=image_nsfw,
             control_sources=control_sources, control_archive=control_archive,
             reference_origin=reference_origin,
         )
@@ -630,12 +633,14 @@ class ComfyService:
             raise ComfyError("近期任务较多，请稍后重试。")
 
     def _enqueue(
-        self, owner, requests, image_data, *, timeout_seconds=None, allow_nsfw=True,
+        self, owner, requests, image_data, *, timeout_seconds=None, allow_nsfw=True, image_nsfw=False,
         control_sources=None, control_archive=None, reference_origin=None,
     ):
         # Each batch consists of variants of the same workflow.
         wf = requests[0][0]
         self.check_queue_capacity(wf.name, len(requests))
+        if type(image_nsfw) is not bool or (image_nsfw and (not allow_nsfw or wf.is_video)):
+            raise WorkflowError("NSFW 归档开关仅适用于已授权的图片任务。")
         if wf.kind == "image_to_text":
             raise WorkflowError("请附图或回复图片并发送 /comfy prompt 进行反推。")
         if timeout_seconds is None:
@@ -657,16 +662,21 @@ class ComfyService:
             if wf.is_video:
                 image_folder = None
             else:
-                prompt, detected_folder = self.archive.split(prompt, allow_nsfw=allow_nsfw)
+                prompt, detected_folder = self.archive.split(prompt)
                 if wf.positive and not prompt.strip():
                     raise WorkflowError("请填写画面描述，归档标签只用来指定保存目录。")
-                image_folder = folder_name(image_folder or detected_folder or self.archive.default_folder)
+                image_folder = "NSFW" if image_nsfw else folder_name(
+                    image_folder or detected_folder or self.archive.default_folder,
+                )
+                if not image_nsfw and image_folder.casefold() == "nsfw":
+                    image_folder = "SFW"
             job_id = uuid.uuid4().hex
             actual_prompt = f"{prefix}, {prompt}" if prefix else prompt
             graph, actual_seed = wf.prepare(
                 actual_prompt, negative, seed,
                 "__astrbot_upload_pending__.png" if image_data else None,
-                image_folder=self.image_reviews.pending_folder(image_folder, job_id) if image_folder else None,
+                image_folder=self.image_reviews.pending_folder(image_folder) if image_folder else None,
+                image_prefix=self.image_reviews.filename_prefix(wf.name, job_id) if image_folder else None,
             )
             prepared.append((job_id, wf, graph, actual_seed, image_folder, preset))
         jobs = []

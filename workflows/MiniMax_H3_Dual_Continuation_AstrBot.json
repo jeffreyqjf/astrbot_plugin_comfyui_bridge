@@ -553,7 +553,7 @@
       "inputs": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "最终版万物皆可接续/1采/1采",
+        "filename_prefix": "videos/h3_dual/pass_1/h3_dual_pass_1",
         "format": "video/h264-mp4",
         "pingpong": false,
         "save_output": true,
@@ -579,7 +579,7 @@
       "inputs": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "最终版万物皆可接续/2采/2采",
+        "filename_prefix": "videos/h3_dual/pass_2/h3_dual_pass_2",
         "format": "video/h264-mp4",
         "pingpong": false,
         "save_output": true,

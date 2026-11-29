@@ -307,7 +307,7 @@ def _requested_workflow(tokens):
     return ""
 
 
-NSFW_HELP = "管理员私聊可用 --nsfw-repair on/off，或用 /comfy set 7=on 保存会话设置。归档可用 [NSFW]。"
+NSFW_HELP = "管理员私聊可用 --nsfw-repair on/off，或用 /comfy set 7=on 保存会话设置。图片归入 NSFW 请用工作台新建任务的归档开关。"
 
 
 def command_help(argument, resolve_workflow=None, *, allow_nsfw=False):

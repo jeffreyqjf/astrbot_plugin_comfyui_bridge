@@ -138,7 +138,7 @@ Anima 和 WAI 各自在模型目录内为人物（C）、风格（S）、其他�
 - `/comfy set 修脚=on 修脸=off 降噪=0.55` 保存会话覆盖。
 - `/comfy set 修脚=default` 让指定项目沿用工作台。
 - `/comfy set reset` 清除会话覆盖和 Anima 待用 LoRA。
-- `/comfy set 7=on` 和 `[NSFW]` 图片归档标签仅管理员私聊可用。
+- `/comfy set 7=on` 的局部修复开关仅管理员私聊可用。QQ 生成图使用 SFW 归档规则。若需存入 NSFW 图集，请在工作台新建图片任务时勾选对应开关。
 
 ## 任务 · job
 

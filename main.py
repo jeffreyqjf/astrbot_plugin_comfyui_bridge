@@ -647,6 +647,7 @@ class ComfyUIBridge(Star):
                 command, account, image, owner=f"studio:{request.username}", allow_nsfw=True,
                 controlnets=data.get("controlnets"),
                 reference_origin=data.get("_reference_origin"),
+                image_nsfw=data.get("image_nsfw", False),
                 h3_media=data.get("h3_media"),
                 h3_prompt=data.get("h3_prompt"),
                 regional={"regional": data["regional"]} if "regional" in data else None,
@@ -716,6 +717,7 @@ class ComfyUIBridge(Star):
     async def run_remote_command(
         self, command, account, image_data, *, owner="studio:remote", allow_nsfw=False, controlnets=None,
         reference_origin=None,
+        image_nsfw=False,
         h3_media=None,
         h3_prompt=None,
         regional=None,
@@ -730,6 +732,8 @@ class ComfyUIBridge(Star):
         if not command.strip() or len(command) > 16000:
             raise WorkflowError("请填写不超过 16000 字符的任务命令。")
         action, argument = route_command(command)
+        if type(image_nsfw) is not bool or (image_nsfw and not allow_nsfw):
+            raise WorkflowError("NSFW 归档开关仅适用于已授权的图片任务。")
         await self.service.initialize()
         if (detailer is not None or anima_detailer is not None) and action in {"help", "lora", "sweep"}:
             raise WorkflowError("Detailer 可选功能请使用普通生成命令或简易添加。")
@@ -757,6 +761,7 @@ class ComfyUIBridge(Star):
                     None, owner, argument, account=account, allow_nsfw=allow_nsfw, image_data=image_data,
                     controlnets=controlnets,
                     reference_origin=reference_origin,
+                    image_nsfw=image_nsfw,
                 ),
             }
         if image_data is not None:
@@ -801,7 +806,7 @@ class ComfyUIBridge(Star):
         )
         image_folder = None
         if not workflow.is_video:
-            prompt, image_folder = self.service.archive.split(prompt, allow_nsfw=allow_nsfw)
+            prompt, image_folder = self.service.archive.split(prompt)
             if not prompt.strip() and preset is None:
                 raise WorkflowError("请填写画面描述，归档标签只用来指定保存目录。")
         preset_details = None
@@ -817,13 +822,14 @@ class ComfyUIBridge(Star):
             preset_details=preset_details, owner=owner, image_data=image_data, allow_nsfw=allow_nsfw,
             controlnets=bindings, control_sources=sources, control_archive=control_archive,
             reference_origin=reference_origin,
+            image_nsfw=image_nsfw,
         )
         return {"queued": True, "message": f"已加入 1 项生成任务。\n{qq_job_summary(job)}"}
 
     async def _start_generation(
         self, event, wf, prompt, negative, seed, image_index, options, image_folder,
         images=None, *, preset_details=None, owner=None, image_data=QQ_REFERENCE, allow_nsfw=None,
-        controlnets=None, control_sources=None, control_archive=None, reference_origin=None,
+        controlnets=None, control_sources=None, control_archive=None, reference_origin=None, image_nsfw=False,
     ):
         if wf.kind == "image_to_text":
             raise WorkflowError("请附图或回复图片并发送 /comfy prompt 进行反推。")
@@ -852,6 +858,7 @@ class ComfyUIBridge(Star):
                 timeout_seconds=self.service.qq_timeout_for(wf), preset=preset_details,
                 allow_nsfw=allow_nsfw, control_sources=control_sources, control_archive=control_archive,
                 reference_origin=reference_origin,
+                image_nsfw=image_nsfw,
             )
             if pending is not None and catalog.pending_loras.get(reservation) is pending:
                 catalog.pending_loras.pop(reservation)
@@ -1125,7 +1132,7 @@ class ComfyUIBridge(Star):
 
     async def _command_sweep(
         self, event, owner, argument, *, account="", allow_nsfw=None, image_data=QQ_REFERENCE, controlnets=None,
-        reference_origin=None,
+        reference_origin=None, image_nsfw=False,
     ):
         parts = argument.split(maxsplit=1)
         mode = parts[0].casefold() if parts else ""
@@ -1133,18 +1140,21 @@ class ComfyUIBridge(Star):
         if mode in {"preset", "presets"}:
             if image_data is not QQ_REFERENCE and image_data is not None:
                 raise WorkflowError("预设扫图请清除参考图后提交。")
-            return await self._sweep_presets(event, owner, rest, account=account, controlnets=controlnets)
+            return await self._sweep_presets(event, owner, rest, account=account, controlnets=controlnets,
+                                             image_nsfw=image_nsfw, allow_nsfw=allow_nsfw)
         if mode == "lora":
             return await self._sweep_loras(
                 event, owner, rest, account=account, allow_nsfw=allow_nsfw, image_data=image_data,
                 reference_origin=reference_origin,
+                image_nsfw=image_nsfw,
                 controlnets=controlnets,
             )
         if controlnets not in (None, {}):
             raise WorkflowError("独立 ControlNet 仅用于创建生成任务。")
         return command_help("sweep")
 
-    async def _sweep_presets(self, event, owner, argument, *, account="", controlnets=None):
+    async def _sweep_presets(self, event, owner, argument, *, account="", controlnets=None,
+                             image_nsfw=False, allow_nsfw=None):
         prompt, name, negative, seed, preset, raw, image_index, options = parse_generation(
             argument, require_prompt=False,
         )
@@ -1167,7 +1177,8 @@ class ComfyUIBridge(Star):
         seed = secrets.randbelow(2**63) if seed is None or seed == -1 else seed
         jobs = await self.service.start_preset_sweep(
             owner, workflow, presets, seed, timeout_seconds=self.service.qq_timeout_for(workflow),
-            allow_nsfw=can_use_nsfw(event), account=account, control_sources=sources, control_archive=archive,
+            allow_nsfw=can_use_nsfw(event) if allow_nsfw is None else allow_nsfw,
+            account=account, control_sources=sources, control_archive=archive, image_nsfw=image_nsfw,
         )
         parameters = qq_generation_parameters(workflow)
         for job in jobs:
@@ -1178,7 +1189,7 @@ class ComfyUIBridge(Star):
 
     async def _sweep_loras(
         self, event, owner, argument, *, account="", allow_nsfw=None, image_data=QQ_REFERENCE, controlnets=None,
-        reference_origin=None,
+        reference_origin=None, image_nsfw=False,
     ):
         prompt, name, negative, seed, preset, raw, image_index, options = parse_generation(
             argument, require_prompt=False,
@@ -1206,7 +1217,7 @@ class ComfyUIBridge(Star):
         self.service.check_queue_capacity(workflow.name, len(characters) * (len(selected_presets) or 1))
 
         allow_nsfw = can_use_nsfw(event) if allow_nsfw is None else allow_nsfw
-        prompt, image_folder = self.service.archive.split(prompt, allow_nsfw=allow_nsfw)
+        prompt, image_folder = self.service.archive.split(prompt)
         if not prompt and preset is None:
             raise WorkflowError("请填写画面描述，归档标签只用来指定保存目录。")
         if event is not None and prompt and not raw:
@@ -1255,7 +1266,7 @@ class ComfyUIBridge(Star):
             owner, workflows, prompts, seed, image_folder=image_folder,
             timeout_seconds=self.service.qq_timeout_for(workflow), allow_nsfw=allow_nsfw,
             image_data=reference, control_sources=sources, control_archive=archive,
-            reference_origin=reference_origin,
+            reference_origin=reference_origin, image_nsfw=image_nsfw,
         )
         for job, parameters in zip(jobs, cycle(workflow_parameters)):
             job.qq_parameters = (*parameters, f"预设 {job.preset['name']}") if job.preset else parameters
@@ -1420,7 +1431,7 @@ class ComfyUIBridge(Star):
                 )
                 image_folder = None
                 if not wf.is_video:
-                    prompt, image_folder = self.service.archive.split(prompt, allow_nsfw=allow_nsfw)
+                    prompt, image_folder = self.service.archive.split(prompt)
                     if not prompt.strip() and preset is None:
                         raise WorkflowError("请填写画面描述，归档标签只用来指定保存目录。")
                 preset_details = None
@@ -1670,7 +1681,7 @@ class ComfyUIBridge(Star):
             if not wf.is_video and original_text and original_text.strip():
                 if self._anima_settings(wf.name):
                     original_text = NSFW_REPAIR_MENTION.sub("", original_text)
-                _, image_folder = self.service.archive.split(original_text, allow_nsfw=can_use_nsfw(event))
+                _, image_folder = self.service.archive.split(original_text)
             job, wf = await self._start_generation(
                 event, wf, positive_prompt, negative,
                 seed, image_index, anima_options, image_folder, images, preset_details=preset_details,

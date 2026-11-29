@@ -3,12 +3,17 @@ import tempfile
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from astrbot.api.web import PluginRequest, bind_request_context
 from PIL import Image
+from starlette.requests import Request
 
 from bridge.client import ComfyClient, ComfyError
+from bridge.image_archive import ImageArchive
 from bridge.service import ComfyService
+from bridge.studio.studio_settings import StudioSettings
 from bridge.workflows.detailer import prepare_detailer_models
 from bridge.workflows.minimax_h3 import h3_final_defaults, h3_final_inputs, h3_with_reference
 from bridge.workflows.workflow import H3_SEED_FINAL, Workflow, WorkflowError
@@ -48,6 +53,48 @@ class FinalInputsTests(unittest.TestCase):
 
 
 class OutputContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_queue_rating_uses_checkbox_instead_of_legacy_tag_rules(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            service = ComfyService({"anima_workspace": directory}, root / "data", ROOT / "workflows")
+            try:
+                await service.initialize()
+                service.archive = ImageArchive({"default_folder": "NSFW", "rules": [
+                    {"tag": "NSFW", "folder": "NSFW"}, {"tag": "scene", "folder": "landscapes"},
+                ]})
+                workflow = service.workflows["SDXL_Turbo_T2I_AstrBot"]
+                studio = StudioSettings(service, SimpleNamespace(workspace=root))
+
+                async def create(workflow, selected):
+                    async def receive():
+                        body = json.dumps({"workflow": workflow, "positive": "street [NSFW] [scene]",
+                                           "count": 2, "image_nsfw": selected}).encode()
+                        return {"type": "http.request", "body": body}
+
+                    incoming = Request({"type": "http", "method": "POST", "path": "/studio/queue",
+                                        "headers": [], "query_string": b""}, receive)
+                    with bind_request_context(PluginRequest(incoming, username="test")):
+                        return await studio.add_jobs()
+
+                with patch.object(service, "_run", new=AsyncMock()) as run:
+                    for selected, target in ((False, "SFW/landscapes"), (True, "NSFW")):
+                        response = await create(workflow.name, selected)
+                        self.assertEqual(response.status_code, 200, response.body)
+                        for row in json.loads(response.body)["jobs"]:
+                            job = service.jobs[row["id"]]
+                            await job.task
+                            prefix = f"unevaluate/{target}/sdxl_turbo_t2i__{job.id}"
+                            self.assertEqual(job.configuration["graph"]["27"]["inputs"]["filename_prefix"], prefix)
+                            for node, field in job.configuration["positive"]:
+                                self.assertEqual(job.configuration["graph"][node]["inputs"][field], "street [NSFW]")
+                    with self.assertRaises(WorkflowError):
+                        await service.start("qq", "street", workflow, image_nsfw=True, allow_nsfw=False)
+                    self.assertEqual((await create(workflow.name, "true")).status_code, 400)
+                    self.assertEqual((await create("WAN22_T2V_AstrBot", True)).status_code, 400)
+                    self.assertEqual(run.await_count, 4)
+            finally:
+                await service.close()
+
     async def test_partial_validation_error_is_not_accepted_as_a_completed_task(self):
         client = ComfyClient("http://localhost:18188")
         errors = {"18": {"errors": [{"message": "missing model", "details": "canny.safetensors"}]}}

@@ -1644,6 +1644,9 @@ class StudioSettings:
             workflow = self.service.workflows.get(name)
             if workflow is None:
                 raise WorkflowError("请选择可直接生成的工作流。需要参考图时可用命令表单上传。")
+            image_nsfw = data.get("image_nsfw", False)
+            if type(image_nsfw) is not bool or (image_nsfw and (workflow.is_video or workflow.kind == "image_to_text")):
+                raise WorkflowError("NSFW 归档开关仅适用于图片任务。")
             inputs = self.task_inputs(workflow)
             if "h3_toolbox" in data or "h3_toolbox_action" in data:
                 if not inputs["h3_toolbox"]:
@@ -1762,6 +1765,7 @@ class StudioSettings:
                     "timeout_seconds": self.service.qq_timeout_for(workflow), "image_data": image,
                     "control_sources": sources, "control_archive": control_archive,
                     "reference_origin": data.get("_reference_origin"),
+                    "image_nsfw": image_nsfw,
                 }
                 if sweep:
                     seed, *repeat_seeds = [secrets.randbelow(2**63) for _ in range(count)]
@@ -1804,6 +1808,7 @@ class StudioSettings:
                     owner, prompt, workflow, negative, count,
                     timeout_seconds=self.service.qq_timeout_for(workflow), preset=preset_details, image_data=image,
                     seed=final_seed,
+                    image_nsfw=image_nsfw,
                     reference_origin=data.get("_reference_origin"),
                     control_sources=sources, control_archive=control_archive,
                 )

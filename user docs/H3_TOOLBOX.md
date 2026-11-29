@@ -13,13 +13,13 @@
 
 | 内容 | 相对于 ComfyUI `output/` 的路径 |
 | --- | --- |
-| H3 一采视频 | `最终版万物皆可接续/1采/` |
-| H3 二采视频 | `最终版万物皆可接续/2采/` |
+| H3 一采视频 | `videos/h3_dual/pass_1/h3_dual_pass_1…mp4` |
+| H3 二采视频 | `videos/h3_dual/pass_2/h3_dual_pass_2…mp4` |
 | H3 接续片段 | `amiaomiao-h3-clips/<项目>/` |
 | H3 拼接成片 | `h3_long/` |
-| PH3 图片 | `鸣潮画风测试/` |
+| PH3 图片 | `images/ph3/ph3…png` |
 
-AstrBot 会兼容已安装的 v4.0.0 默认输出值，并保留自行设置的输出前缀。ComfyUI WebUI 可直接打开随包 AstrBot 画布。PH3 在评价图集中保存可独立整理的副本，原图继续留在共享输出目录。
+AstrBot 自动识别旧版默认前缀并使用新目录，自定义前缀仍可沿用。ComfyUI WebUI 打开包内 `templates/` 的新版 AstrBot 画布即可用相同路径。旧中文路径内的媒体可继续从原位置读取。PH3 的共享原图在 `images/ph3/`，评价副本依据本次分类进入 `unevaluate/SFW/` 或 `unevaluate/NSFW/`。
 
 从安装 ZIP 中，将 `comfyui/ComfyUI-AstrBot-H3-Shared` 整个文件夹复制到 ComfyUI 的 `custom_nodes/`，重启 ComfyUI 并刷新页面。在两端的提示词框旁都可使用「共享提示词库」按名称保存、载入、刷新和删除。H3 双采和 PH3 各有自己的库，保存到同一个 ComfyUI 用户目录下的 `astrbot_h3_shared/`。默认单用户实例两端均使用 `default` 用户。
 

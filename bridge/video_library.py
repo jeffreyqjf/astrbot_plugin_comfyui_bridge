@@ -13,7 +13,8 @@ PAGE_SIZE = 24
 class VideoLibrary:
     def __init__(self, output_dir, local_output):
         self.cache_dir = output_dir.resolve() / VIDEO_FOLDER
-        self.directories = {"cache": self.cache_dir}
+        self.cache_roots = {self.cache_dir, output_dir.resolve() / "vedio"}
+        self.directories = {"cache": self.cache_dir, "cache_legacy": output_dir.resolve() / "vedio"}
         self.local_output = local_output.resolve() if local_output is not None else None
         if local_output is not None:
             output = self.local_output
@@ -21,8 +22,11 @@ class VideoLibrary:
             self.directories.update({
                 "comfyui": output / VIDEO_FOLDER,
                 "legacy": output / "video",
+                "legacy_vedio": output / "vedio",
                 "h3_first": output / prefixes["45"].rsplit("/", 1)[0],
                 "h3_second": output / prefixes["46"].rsplit("/", 1)[0],
+                "h3_first_legacy": output / "最终版万物皆可接续" / "1采",
+                "h3_second_legacy": output / "最终版万物皆可接续" / "2采",
                 "h3_long": output / "h3_long",
             })
 
@@ -38,7 +42,7 @@ class VideoLibrary:
             return None
         path = self.local_output / relative
         for source, root in self.directories.items():
-            if source != "cache" and path.parent == root:
+            if root not in self.cache_roots and path.parent == root:
                 try:
                     return self.file(source, path.name)
                 except (OSError, ValueError):

@@ -23,7 +23,11 @@ DECIMAL_FIELDS = {"seconds", "megapixels", "target_megapixels", "upscale", "segm
                   "scale_percent", "fps", "playback_speed_custom"}
 TOOLBOX_CUT = "AmiaomiaoH3_H3VideoCutterV3"
 TOOLBOX_OUTPUTS = {"50": "h3_clip_v2", "6103": "h3v3_cut", "6104": "h3v3_film"}
-PREVIOUS_PREFIXES = {H3_DUAL: {"45": "vedio/H3_一采", "46": "vedio/H3_二采"}, PH3_IMAGE: {"62": "PH3"}}
+PREVIOUS_PREFIXES = {
+    H3_DUAL: {"45": {"vedio/H3_一采", "最终版万物皆可接续/1采/1采"},
+              "46": {"vedio/H3_二采", "最终版万物皆可接续/2采/2采"}},
+    PH3_IMAGE: {"62": {"PH3", "鸣潮画风测试/wuwa_style"}},
+}
 
 
 def toolbox_workflow(name, graph, settings, mapping=None):
@@ -32,7 +36,7 @@ def toolbox_workflow(name, graph, settings, mapping=None):
     for key, old in PREVIOUS_PREFIXES[name].items():
         node = selected.get(key, {})
         inputs = node.get("inputs", {})
-        if inputs.get("filename_prefix") == old:
+        if isinstance(inputs.get("filename_prefix"), str) and inputs["filename_prefix"] in old:
             selected[key] = {**node, "inputs": {**inputs, "filename_prefix": TOOLBOX_OUTPUT_PREFIXES[name][key]}}
     if name == PH3_IMAGE and "32" in selected and selected["44"]["inputs"]["boolean"] is False:
         # Keep the optional rewriter editable in the saved profile, but detach it from

@@ -3185,7 +3185,7 @@
       "widgets_values": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "最终版万物皆可接续/1采/1采",
+        "filename_prefix": "videos/h3_dual/pass_1/h3_dual_pass_1",
         "format": "video/h264-mp4",
         "pix_fmt": "yuv420p",
         "crf": 19,
@@ -3197,34 +3197,14 @@
       "widgets_values_named": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "最终版万物皆可接续/1采/1采",
+        "filename_prefix": "videos/h3_dual/pass_1/h3_dual_pass_1",
         "format": "video/h264-mp4",
         "pix_fmt": "yuv420p",
         "crf": 19,
         "save_metadata": false,
         "trim_to_audio": false,
         "pingpong": false,
-        "save_output": true,
-        "videopreview": {
-          "hidden": false,
-          "paused": false,
-          "params": {
-            "filename": "1采_00004-audio.mp4",
-            "subfolder": "最终版万物皆可接续\\1采",
-            "type": "temp",
-            "format": "video/h264-mp4",
-            "frame_rate": 24,
-            "fullpath": "G:\\ComfyUI\\temp\\最终版万物皆可接续\\1采\\1采_00004-audio.mp4",
-            "metadata": {
-              "kind": "video",
-              "width": 864,
-              "height": 480,
-              "duration": 5.666666666666667,
-              "fps": 24,
-              "frame_count": 136
-            }
-          }
-        }
+        "save_output": true
       }
     },
     {
@@ -3401,7 +3381,7 @@
       "widgets_values": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "最终版万物皆可接续/2采/2采",
+        "filename_prefix": "videos/h3_dual/pass_2/h3_dual_pass_2",
         "format": "video/h264-mp4",
         "pix_fmt": "yuv420p",
         "crf": 19,
@@ -3413,34 +3393,14 @@
       "widgets_values_named": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "最终版万物皆可接续/2采/2采",
+        "filename_prefix": "videos/h3_dual/pass_2/h3_dual_pass_2",
         "format": "video/h264-mp4",
         "pix_fmt": "yuv420p",
         "crf": 19,
         "save_metadata": false,
         "trim_to_audio": false,
         "pingpong": false,
-        "save_output": true,
-        "videopreview": {
-          "hidden": false,
-          "paused": false,
-          "params": {
-            "filename": "2采_00004-audio.mp4",
-            "subfolder": "最终版万物皆可接续\\2采",
-            "type": "output",
-            "format": "video/h264-mp4",
-            "frame_rate": 24,
-            "fullpath": "G:\\ComfyUI\\output\\最终版万物皆可接续\\2采\\2采_00004-audio.mp4",
-            "metadata": {
-              "kind": "video",
-              "width": 1088,
-              "height": 608,
-              "duration": 5.666666666666667,
-              "fps": 24,
-              "frame_count": 136
-            }
-          }
-        }
+        "save_output": true
       }
     },
     {

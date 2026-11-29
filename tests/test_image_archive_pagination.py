@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import os
@@ -59,6 +60,67 @@ class ImageReviewPaginationTests(unittest.TestCase):
         return {"class_type": "LoraLoader", "inputs": {
             "lora_name": lora["name"], "strength_model": lora["model"], "strength_clip": lora["clip"], **links,
         }}
+
+    def test_old_task_folders_migrate_across_states_without_changing_image_ids(self):
+        job = "c" * 32
+        old_dir = f"NSFW/scene/{job}"
+        pixels = (self.review.root / "unevaluate" / "SFW" / "manual.png").read_bytes()
+        digest = hashlib.sha256(pixels).hexdigest()
+        for state, name in (("favourite", "0001.png"), ("unevaluate", "0002.png")):
+            folder = self.review.root / state / old_dir
+            folder.mkdir(parents=True)
+            (folder / name).write_bytes(pixels)
+        self.review._write_record(job, {
+            "id": job, "directory": old_dir, "files": ["0001.png", "0002.png"],
+            "digests": {"0001.png": digest, "0002.png": digest},
+            "owner": "owner", "workflow": "Anima_T2I_AstrBot", "created": 20,
+            "generation": {"seed": 42, "loras": [[self.lora_a], []]},
+        })
+        orphan = self.review.root / "pass" / "SFW" / ("d" * 32) / "incomplete.png"
+        orphan.parent.mkdir()
+        orphan.write_bytes(pixels)
+        self.assertEqual(self.review.migrate_legacy_layout(), [])
+        self.assertEqual(self.review.migrate_legacy_layout(), [])
+        self.assertFalse(orphan.exists())
+        self.assertEqual([p.read_bytes() for p in orphan.parent.parent.glob("legacy_*.png")], [pixels])
+        for state, index in (("favourite", 1), ("unevaluate", 2)):
+            self.assertFalse((self.review.root / state / old_dir).exists())
+            path = self.review.root / state / "NSFW" / "scene" / f"anima_t2i__{job}_{index:04}.png"
+            self.assertEqual(path.read_bytes(), pixels)
+            self.assertEqual(self.review.read(f"{job}:{index}", True, 4096, state=state)[1], pixels)
+        row = self.review.gallery("NSFW", 1)["images"][0]
+        self.assertEqual(row["id"], f"{job}:1")
+        self.assertEqual(row["generation"]["seed"], "42")
+        with self.assertRaisesRegex(WorkflowError, "管理员私聊"):
+            self.review.favorite_qq(job[:8], 2, "owner", False, False)
+        self.review.rate(f"{job}:2", "pass")
+        self.assertTrue((self.review.root / "pass" / "NSFW" / "scene" / f"anima_t2i__{job}_0002.png").is_file())
+
+    def test_migration_conflict_keeps_entire_legacy_task_and_retries(self):
+        job = "e" * 32
+        root = self.review.root / "favourite" / "SFW"
+        original = root / job
+        original.mkdir()
+        pixels = (self.review.root / "unevaluate" / "SFW" / "manual.png").read_bytes()
+        digest = hashlib.sha256(pixels).hexdigest()
+        names = ["0001.png", "0002.png"]
+        for name in names:
+            (original / name).write_bytes(pixels)
+        self.review._write_record(job, {
+            "id": job, "directory": f"SFW/{job}", "files": names, "digests": dict.fromkeys(names, digest),
+            "owner": "owner", "workflow": "legacy", "created": 20,
+        })
+        conflict = root / f"legacy__{job}_0002.png"
+        conflict.write_bytes(b"conflict")
+        self.assertEqual(len(self.review.migrate_legacy_layout()), 1)
+        self.assertEqual(conflict.read_bytes(), b"conflict")
+        self.assertTrue(all((original / name).is_file() for name in names))
+        self.assertFalse((root / f"legacy__{job}_0001.png").exists())
+        self.assertEqual(self.review._record(job)["directory"], f"SFW/{job}")
+        conflict.unlink()
+        self.assertEqual(self.review.migrate_legacy_layout(), [])
+        self.assertEqual(conflict.read_bytes(), pixels)
+        self.assertFalse(original.exists())
 
     def test_pending_pages_count_tasks_and_match_loras_per_image(self):
         old_result = self.review.pending(1, filters=self.filters)

@@ -1,6 +1,7 @@
 """Export the two H3 Toolbox canvases using the installed comfy-cli converter."""
 
 import json
+import sys
 from argparse import ArgumentParser
 from copy import deepcopy
 from pathlib import Path
@@ -8,6 +9,9 @@ from urllib.parse import quote
 from urllib.request import urlopen
 
 from comfy_cli.workflow_to_api import convert_ui_to_api
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bridge.workflows.workflow import TOOLBOX_OUTPUT_PREFIXES
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = {
@@ -68,7 +72,7 @@ def export(source, name, schemas):
         widgets(nodes[5994], references='{"version":1,"images":[],"audios":[],"videos":[]}')
         widgets(nodes[31], guides="[]")
         for key in (45, 46):
-            widgets(nodes[key], save_output=True)
+            widgets(nodes[key], save_output=True, filename_prefix=TOOLBOX_OUTPUT_PREFIXES[name][str(key)])
         for key in (45, 46, 47):
             values = nodes[key]["widgets_values"]
             if isinstance(values, dict):
@@ -81,6 +85,7 @@ def export(source, name, schemas):
     else:
         widgets(nodes[24], value="")
         widgets(nodes[65], media_files="[]")
+        widgets(nodes[62], filename_prefix=TOOLBOX_OUTPUT_PREFIXES[name]["62"])
         positive, seed = "24.value", "12.noise_seed"
     executable = deepcopy(canvas)
     materialize_variables(executable)

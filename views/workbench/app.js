@@ -2588,6 +2588,10 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
   showQueueReference();
   const reference = get("queue-reference");
   const submitFooter = get(isCommand ? "remote-command-send" : "queue-add").closest("footer");
+  const archiveRating = get("queue-image-nsfw");
+  submitFooter.before(archiveRating.closest("label"));
+  field("queue-image-nsfw", workflow?.output_type === "image");
+  if (archiveRating.disabled) archiveRating.checked = false;
   const position = form.contains(reference) && !reference.hidden ? reference : submitFooter;
   position.before(get("queue-h3-media"));
   const promptAnchor = get(isCommand ? "queue-command-text" : "queue-positive").closest("label");
@@ -3112,6 +3116,7 @@ get("queue-form").addEventListener("submit", async (event) => {
     ...(taskInputs.negative && (!queueConfig.value || get("queue-negative").value.trim()) ? {negative: get("queue-negative").value} : {}),
     count: studio.workflows.find(item => item.name === workflow)?.kind === "image_to_text" ? 1 : get("queue-count").valueAsNumber,
   };
+  if (get("queue-image-nsfw").checked) data.image_nsfw = true;
   if (taskInputs.video_duration && queueVideoDuration.value) {
     if (!queueVideoDuration.reportValidity()) return;
     data.video_duration = queueVideoDuration.valueAsNumber;
@@ -3147,6 +3152,7 @@ get("queue-form").addEventListener("submit", async (event) => {
     }
     return payload;
   }, get("queue-add"), (result) => {
+    get("queue-image-nsfw").checked = false;
     if (toolboxPayload.h3_toolbox) void h3Toolbox.watch(result.jobs);
     return `已加入 ${result.jobs.length} 项任务，可在任务队列查看进度。`;
   }, { create: true, opensQueue: (result) => !toolboxPayload.h3_toolbox && result.jobs.length > 0 });
@@ -3195,10 +3201,11 @@ get("remote-command-form").addEventListener("submit", async (event) => {
   }
   const button = get("remote-command-send");
   const form = new FormData(target);
+  const imageNsfw = get("queue-image-nsfw").checked;
   const file = get("queue-reference-file").files[0];
   const options = { create: true, opensQueue: ({ queued }) => queued === true };
   const hasControls = [...taskControlnets.values()].some(({ enabled }) => enabled.value);
-  if (remote && taskInputs.reference && file?.size && (!taskInputs.mask || !queueMask()) && !hasControls && !taskInputs.features?.length) {
+  if (remote && !imageNsfw && taskInputs.reference && file?.size && (!taskInputs.mask || !queueMask()) && !hasControls && !taskInputs.features?.length) {
     form.set("image", file);
     changeQueue("command", form, button, (result) => result.message, options);
     return;
@@ -3208,8 +3215,12 @@ get("remote-command-form").addEventListener("submit", async (event) => {
       taskInputs.reference ? queueReferencePayload(taskInputs.mask) : {}, queueControlnetPayload(), h3Media.payload(),
       h3Prompt.payload(),
     ]);
-    return { command: form.get("command"), account: form.get("account") ?? "", ...reference, ...controlnets, ...media, ...prompt, ...taskFeatures.payload() };
-  }, button, (result) => result.message, options);
+    return { command: form.get("command"), account: form.get("account") ?? "",
+      ...(imageNsfw ? {image_nsfw: true} : {}), ...reference, ...controlnets, ...media, ...prompt, ...taskFeatures.payload() };
+  }, button, (result) => {
+    if (result.queued) get("queue-image-nsfw").checked = false;
+    return result.message;
+  }, options);
 });
 
 function workflowEdited(event) {

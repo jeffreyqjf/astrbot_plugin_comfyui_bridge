@@ -178,7 +178,7 @@
             </label>
             <div id="archive-rows"></div>
             <button type="button" id="archive-add">＋ 添加规则</button>
-            <small class="section-note">只填单层文件夹名称，例如 SFW 或 风景。规则用于 ComfyUI 原图和 AstrBot 回传缓存。</small>
+            <small class="section-note">可按标签整理 SFW 子目录，例如「风景」。NSFW 分类由新建任务的开关决定。</small>
           </section>
           <footer><button class="primary" type="submit" id="archive-save">保存归档规则</button></footer>
         </form>
@@ -801,6 +801,7 @@
               </details>
               <p id="h3-prompt-status" role="status"></p>
             </section>
+            <label class="task-feature-choice" hidden><input type="checkbox" id="queue-image-nsfw" disabled> 存入 NSFW 图集</label>
             <section id="queue-h3-toolbox" hidden aria-label="H3 工具箱">
               <p id="queue-h3-toolbox-status" role="status" aria-live="polite" hidden></p>
               <div data-toolbox-panels></div>

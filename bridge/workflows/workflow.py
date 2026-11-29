@@ -26,7 +26,7 @@ SWEEP_LORA_DEFAULTS = {
 }
 
 
-VIDEO_FOLDER = "vedio"
+VIDEO_FOLDER = "videos"
 H3_SEED_HUNTER = "MiniMax_H3_Seed_Hunter_AstrBot"
 H3_SEED_FINAL = "MiniMax_H3_Seed_Final_AstrBot"
 H3_SEED_FULL = "MiniMax_H3_Seed_Hunter_V3_AstrBot"
@@ -35,8 +35,12 @@ H3_DUAL = "MiniMax_H3_Dual_Continuation_AstrBot"
 PH3_IMAGE = "PH3_Image_Edit_AstrBot"
 TOOLBOX_WORKFLOWS = {H3_DUAL, PH3_IMAGE}
 TOOLBOX_OUTPUT_PREFIXES = {
-    H3_DUAL: {"45": "最终版万物皆可接续/1采/1采", "46": "最终版万物皆可接续/2采/2采"},
-    PH3_IMAGE: {"62": "鸣潮画风测试/wuwa_style"},
+    H3_DUAL: {"45": "videos/h3_dual/pass_1/h3_dual_pass_1", "46": "videos/h3_dual/pass_2/h3_dual_pass_2"},
+    PH3_IMAGE: {"62": "images/ph3/ph3"},
+}
+VIDEO_OUTPUT_SUFFIXES = {
+    H3_SEED_HUNTER: {"15": "_candidate_01", "35": "_candidate_02", "55": "_candidate_03"},
+    H3_SEED_FULL: {"18": "_candidate_01", "134": "_candidate_02", "144": "_candidate_03", "34": "_final"},
 }
 TOOLBOX_PROMPT_LIMIT = 32000
 VIDEO_OUTPUT_NODES = frozenset({"SaveVideo", "SaveWEBM", "VHS_VideoCombine", "VideoCombineV2"})
@@ -46,6 +50,10 @@ SEED_FIELD_MAX = {("Seed (rgthree)", "seed"): 2**50}
 
 class WorkflowError(ValueError):
     pass
+
+
+def workflow_slug(name):
+    return re.sub(r"[^a-z0-9]+", "_", name.casefold().removesuffix("_astrbot")).strip("_")[:48] or "workflow"
 
 
 def sweep_lora_family(name, settings):
@@ -368,7 +376,7 @@ class Workflow:
     def _seed_max(self, field):
         return SEED_FIELD_MAX.get((self.graph[field.node]["class_type"], field.name), DEFAULT_SEED_MAX)
 
-    def prepare(self, prompt, negative=None, seed=None, image_filename=None, *, image_folder=None):
+    def prepare(self, prompt, negative=None, seed=None, image_filename=None, *, image_folder=None, image_prefix=None):
         if not isinstance(prompt, str) or (self.positive and not prompt.strip()):
             raise WorkflowError("正向提示词不能为空。")
         if self.positive_prefix:
@@ -408,20 +416,19 @@ class Workflow:
         if image_filename:
             for field in self.image_inputs:
                 graph[field.node]["inputs"][field.name] = image_filename
-        for key in self.outputs:
+        for index, key in enumerate(self.outputs, 1):
             node = graph[key]
             node_type = node["class_type"]
-            folder = image_folder if node_type == "SaveImage" else None
-            if node_type in VIDEO_OUTPUT_NODES:
-                folder = VIDEO_FOLDER
-            if self.name in TOOLBOX_WORKFLOWS:
-                folder = None
-            if folder:
+            if self.name not in TOOLBOX_WORKFLOWS and node_type in VIDEO_OUTPUT_NODES:
+                suffixes = VIDEO_OUTPUT_SUFFIXES.get(self.name, {})
+                suffix = suffixes.get(key, f"_output_{index:02}" if len(self.outputs) > 1 else "")
+                node["inputs"]["filename_prefix"] = f"{VIDEO_FOLDER}/{workflow_slug(self.name)}{suffix}"
+            elif self.name not in TOOLBOX_WORKFLOWS and node_type == "SaveImage" and image_folder:
                 prefix = node["inputs"].get("filename_prefix")
                 filename = prefix.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(prefix, str) else ""
                 if filename.strip() in {"", ".", ".."}:
                     filename = self.name
-                node["inputs"]["filename_prefix"] = f"{folder}/{filename}"
+                node["inputs"]["filename_prefix"] = f"{image_folder}/{image_prefix or filename}"
             if node_type == "VHS_VideoCombine" and self.name != H3_SEED_FULL:
                 node["inputs"].update(save_output=True, save_metadata=True)
         return graph, actual_seed if self.seeds else None

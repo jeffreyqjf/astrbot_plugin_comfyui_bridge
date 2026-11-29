@@ -170,12 +170,12 @@ async def check_h3_toolbox(instance):
                 assert graph["6005:5995"]["inputs"]["noise_seed"] == ["38", 0]
                 assert graph["6011:6007"]["inputs"]["noise_seed"] == ["38", 0]
                 assert "6103" not in graph and "6104" not in graph
-                assert graph["45"]["inputs"]["filename_prefix"] == "最终版万物皆可接续/1采/1采"
-                assert graph["46"]["inputs"]["filename_prefix"] == "最终版万物皆可接续/2采/2采"
+                assert graph["45"]["inputs"]["filename_prefix"] == "videos/h3_dual/pass_1/h3_dual_pass_1"
+                assert graph["46"]["inputs"]["filename_prefix"] == "videos/h3_dual/pass_2/h3_dual_pass_2"
                 assert graph["21"]["inputs"]["seconds"] == values.get("settings", {}).get("seconds", 6)
             else:
                 assert graph["24"]["inputs"]["value"] == positive
-                assert graph["62"]["inputs"]["filename_prefix"] == "鸣潮画风测试/wuwa_style"
+                assert graph["62"]["inputs"]["filename_prefix"] == "images/ph3/ph3"
                 assert json.loads(graph["65"]["inputs"]["media_files"])[0]["filename"] == "fixture.png"
         assert service.workflows[dual].graph["21"]["inputs"]["seconds"] == 6
         assert service.workflows[ph3].graph["65"]["inputs"]["media_files"] == "[]"
@@ -668,7 +668,7 @@ async def check_gallery_export(instance, root):
             assert response.headers["content-disposition"] == f'attachment; filename="astrbot-{kind}-{state}.zip"'
             expected = {control_files[state]} if kind == "controls" else {"NSFW/自定义/原图.png"}
             if kind == "images" and state == "favourite":
-                expected.add(f"SFW/{job}/0001.png")
+                expected.add(f"SFW/test__{job}_0001.png")
             with ZipFile(io.BytesIO(payload)) as archive:
                 assert set(archive.namelist()) == expected
                 assert all(archive.read(name) == pixels for name in expected)
