@@ -61,6 +61,8 @@ async function bindNode(spec, role, host, onChange) {
       if (role === "picker") this.widgets.push({name:"stage_plan", value:"", options:{}});
     }
     addDOMWidget(_name, _type, element, _options) {
+      // Video tools use the workbench's available height instead of the canvas widget height.
+      if (role === "cut" || role === "join") element.style.removeProperty("height");
       host.append(element);
       const widget = {};
       (this.domWidgets ??= []).push(widget);
