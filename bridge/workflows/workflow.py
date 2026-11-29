@@ -27,6 +27,7 @@ SWEEP_LORA_DEFAULTS = {
 
 
 VIDEO_FOLDER = "videos"
+H3_CLIP_FOLDER = "amiaomiao-h3-clips"
 H3_SEED_HUNTER = "MiniMax_H3_Seed_Hunter_AstrBot"
 H3_SEED_FINAL = "MiniMax_H3_Seed_Final_AstrBot"
 H3_SEED_FULL = "MiniMax_H3_Seed_Hunter_V3_AstrBot"

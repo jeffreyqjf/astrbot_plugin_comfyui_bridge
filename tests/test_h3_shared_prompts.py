@@ -16,7 +16,7 @@ from bridge.image_archive import ImageReviews
 from bridge.service import ComfyService
 from bridge.video_library import VideoLibrary
 from bridge.workflows.h3_toolbox import select_delivery
-from bridge.workflows.workflow import H3_DUAL
+from bridge.workflows.workflow import H3_CLIP_FOLDER, H3_DUAL, WorkflowError
 from bridge.workflows.workflow_store import workflow_from_profile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,6 +88,50 @@ class SharedH3Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(library.original(ref), path)
             self.assertEqual(len(library.list(1)["videos"]), 4)
 
+    def test_video_library_lists_the_saved_project_variants_separately(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            output = root / "output"
+            library = VideoLibrary(root / "cache", output)
+            video = b"\x00\x00\x00\x18ftypisom"
+            for subfolder, shot, names, metadata in (
+                ("clip_dual", "Shot 15", ("video_一采.mp4", "video_二采.mp4", "unlisted.mp4"), {"variants": {
+                    "一采": {"video_file": "video_一采.mp4"}, "二采": {"video_file": "video_二采.mp4"},
+                    "missing": {"video_file": "missing.mp4"},
+                }}),
+                ("clip_single", "Shot 16", ("video.mp4",), {"video_file": "video.mp4"}),
+                ("clip_invalid", "Shot 17", (), {"video_file": "../clip_single/video.mp4"}),
+            ):
+                path = output / H3_CLIP_FOLDER / "测试项目" / subfolder
+                path.mkdir(parents=True)
+                (path / "meta.json").write_text(json.dumps({"shot_tag": shot, **metadata}), encoding="utf-8")
+                for name in names:
+                    (path / name).write_bytes(video)
+            generated = output / "videos" / "output.mp4"
+            generated.parent.mkdir()
+            generated.write_bytes(video)
+
+            self.assertEqual([row["name"] for row in library.list(1)["videos"]], [generated.name])
+            project = library.list(1, "project")["videos"]
+            self.assertCountEqual([(row["project"], row["shot"], row["stage"]) for row in project], [
+                ("测试项目", "Shot 15", "一采"), ("测试项目", "Shot 15", "二采"), ("测试项目", "Shot 16", ""),
+            ])
+            for row in project:
+                source, name, version = (row[key] for key in ("source", "name", "version"))
+                self.assertEqual(library.file(source, name, version).read_bytes(), video)
+                with self.assertRaises(WorkflowError):
+                    library.file(source, name, "old-version")
+                with self.assertRaises(WorkflowError):
+                    library.delete(source, name, version)
+            with self.assertRaises(WorkflowError):
+                library.file("h3_project/../clip_single", "video.mp4")
+            with self.assertRaises(WorkflowError):
+                library.list(1, "unknown")
+            self.assertEqual(VideoLibrary(root / "cache", None).list(1, "project")["videos"], [])
+            ordinary = library.list(1)["videos"][0]
+            library.delete(ordinary["source"], ordinary["name"], ordinary["version"])
+            self.assertFalse(generated.exists())
+
     async def test_h3_delivers_the_project_video_without_a_download_copy(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
@@ -115,6 +159,9 @@ class SharedH3Tests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(job.paths, [path])
                         self.assertEqual(submit.call_args.kwargs["outputs"], [output, "50"])
                         download.assert_not_awaited()
+                        result = service.favorites.move_original(job.id[:8], 1, "owner", False, video=True)
+                        self.assertIn("接续项目库", result)
+                        self.assertTrue(path.is_file())
             finally:
                 await service.close()
 

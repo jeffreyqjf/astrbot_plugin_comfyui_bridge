@@ -439,6 +439,8 @@ button.order-name { border-color: transparent; background: transparent; text-ali
 .video-dialog::backdrop { background: #181a2a99; }
 #video-delete-dialog { width: min(92vw, 420px); }
 #video-player, #video-animation { display: block; width: 100%; max-height: 68vh; object-fit: contain; background: #181a2a; border-radius: 8px; }
+#videos-scope { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+#videos-scope [aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--tint); }
 .video-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 .video-row div:first-child { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .video-row small { display: block; }

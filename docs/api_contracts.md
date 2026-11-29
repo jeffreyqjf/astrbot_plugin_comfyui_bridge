@@ -1,5 +1,7 @@
 # API 契约
 
+`GET studio/videos` 接受 `scope=generated`（默认）或 `scope=project`，分页结构保持为 `videos/page/pages`。项目列表读取本机接续库的片段元数据，返回 `project`、`shot`、`stage` 和原有视频字段。`POST studio/videos/play` 用来源标识、文件名和版本播放原片。`POST studio/videos/delete` 拒绝项目库条目。片段的修改和删除由接续控制台处理。
+
 v4.3.0 的图片列表、图集导出、原图读取和移动接口接受 `video_resources/characters`、`video_resources/environments`、`video_resources/other` 三个图集状态。移动复用 `POST studio/images` 的 `id/source/state` 结构，保留图片评级与生成记录。
 
 H3 双采生成从片段保存节点 #50 的 `h3_clip_v2` 取得项目与片段 ID，再用选中的一采或二采视频作为任务结果。合成节点输出临时预览。PH3 的 #62 使用普通图片归档前缀。

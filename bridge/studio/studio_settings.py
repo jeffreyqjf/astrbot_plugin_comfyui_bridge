@@ -2302,7 +2302,8 @@ class StudioSettings:
             return error_response("请登录 AstrBot 面板。", status_code=401)
         try:
             page = max(1, int(request.query.get("page", "1")))
-            return json_response(await asyncio.to_thread(self.service.video_library.list, page))
+            scope = request.query.get("scope", "generated")
+            return json_response(await asyncio.to_thread(self.service.video_library.list, page, scope))
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
 

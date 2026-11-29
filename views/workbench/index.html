@@ -526,8 +526,12 @@
                 <h2>生成视频</h2>
                 <button type="button" id="videos-refresh">刷新</button>
               </div>
+              <div id="videos-scope" role="group" aria-label="选择视频来源">
+                <button type="button" data-video-scope="generated" aria-pressed="true">普通视频</button>
+                <button type="button" data-video-scope="project" aria-pressed="false">接续项目库</button>
+              </div>
               <div id="videos-list"></div>
-              <p id="videos-empty" hidden>暂无生成的视频。</p>
+              <p id="videos-empty" role="status" hidden></p>
               <footer>
                 <button type="button" id="videos-prev" disabled>上一页</button>
                 <small id="videos-page"></small>

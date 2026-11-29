@@ -20,7 +20,7 @@ from PIL import Image, ImageOps
 
 from .client import image_suffix, output_refs, video_suffix
 from .controlnet_archive import ASSET_ID, CONTROL_TOKEN
-from .workflows.workflow import WorkflowError, image_loras, workflow_slug
+from .workflows.workflow import H3_CLIP_FOLDER, WorkflowError, image_loras, workflow_slug
 from .workflows.workflow_store import atomic_write, profile_bytes
 
 DEFAULT_ARCHIVE = {
@@ -150,6 +150,8 @@ class ImageFavorites:
         cached = self._contained_file(self.cache_dir.resolve(), cache[0]) if cache and cache[0] else None
         if source is None and cached is None:
             return None
+        if record_video and relative and relative.startswith(f"{H3_CLIP_FOLDER}/"):
+            return "这段 H3 视频已保存在接续项目库，可从「图集 → 生成视频 → 接续项目库」查看。"
         media = "原视频" if record_video else "原图"
         with self.lock:
             directory = self._directory()

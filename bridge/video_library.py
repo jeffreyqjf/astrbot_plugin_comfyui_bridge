@@ -1,14 +1,21 @@
-"""List and resolve generated videos from the ComfyUI and AstrBot output folders."""
+"""List generated videos and playable H3 project clips."""
 
+import json
 from pathlib import PureWindowsPath
 from stat import S_ISREG
 
 from .client import VIDEO_MIME, video_suffix
 from .image_archive import _output_relative_path
-from .workflows.workflow import H3_DUAL, TOOLBOX_OUTPUT_PREFIXES, VIDEO_FOLDER, WorkflowError
+from .workflows.workflow import (
+    H3_CLIP_FOLDER,
+    H3_DUAL,
+    TOOLBOX_OUTPUT_PREFIXES,
+    VIDEO_FOLDER,
+    WorkflowError,
+)
 
 PAGE_SIZE = 24
-H3_CLIP_FOLDER = "amiaomiao-h3-clips"
+PROJECT_SOURCE = "h3_project/"
 
 
 def h3_clip_video_ref(rows, output, suffix):
@@ -72,14 +79,24 @@ class VideoLibrary:
         return None
 
     def file(self, source, filename, version=None):
+        if not isinstance(source, str):
+            raise WorkflowError("视频路径无效。")
+        root = self.directories.get(source)
+        if source.startswith(PROJECT_SOURCE) and self.local_output is not None:
+            parts = source.removeprefix(PROJECT_SOURCE).split("/")
+            if (len(parts) == 2 and parts[1].startswith("clip_") and all(
+                part and part not in {".", ".."} and PureWindowsPath(part).name == part
+                and _output_relative_path({"filename": part}) is not None for part in parts
+            )):
+                root = self.local_output.joinpath(H3_CLIP_FOLDER, *parts)
         if (
-            not isinstance(source, str) or source not in self.directories
+            root is None
             or not isinstance(filename, str) or len(filename) > 255
             or PureWindowsPath(filename).name != filename or PureWindowsPath(filename).is_reserved()
             or any(ord(char) < 32 or char in '<>:"/\\|?*' for char in filename)
         ):
             raise WorkflowError("视频路径无效。")
-        return self._video_file(self.directories[source] / filename, version)
+        return self._video_file(root / filename, version)
 
     @staticmethod
     def _video_file(path, version=None):
@@ -98,8 +115,7 @@ class VideoLibrary:
     def _version(stat):
         return f"{stat.st_mtime_ns:x}-{stat.st_size:x}-{stat.st_ino:x}"
 
-    def list(self, page):
-        rows = []
+    def _generated(self):
         for source, root in self.directories.items():
             if root.resolve() != root or not root.is_dir():
                 continue
@@ -112,14 +128,64 @@ class VideoLibrary:
                     continue
                 if not S_ISREG(stat.st_mode) or not stat.st_size:
                     continue
-                rows.append({
+                yield {
                     "source": source, "name": path.name, "size": stat.st_size,
                     "modified": stat.st_mtime, "version": self._version(stat),
-                })
+                }
+
+    def _project_videos(self):
+        if self.local_output is None:
+            return
+        root = self.local_output / H3_CLIP_FOLDER
+        if root.resolve() != root:
+            return
+        for metadata in root.glob("*/clip_*/meta.json"):
+            if metadata.resolve() != metadata:
+                continue
+            try:
+                with metadata.open("rb") as stream:
+                    raw = stream.read(2 * 1024 * 1024 + 1)
+                if len(raw) > 2 * 1024 * 1024:
+                    continue
+                clip = json.loads(raw)
+            except (OSError, ValueError, RecursionError):
+                continue
+            if not isinstance(clip, dict):
+                continue
+            folder = metadata.parent
+            project = folder.parent.name
+            source = f"{PROJECT_SOURCE}{project}/{folder.name}"
+            shot = clip.get("shot_tag")
+            shot = shot if isinstance(shot, str) and shot else folder.name
+            variants = clip.get("variants")
+            entries = variants.items() if isinstance(variants, dict) and variants else (("", clip),)
+            seen = set()
+            for stage, entry in entries:
+                name = entry.get("video_file") if isinstance(entry, dict) else None
+                if not isinstance(name, str) or name in seen:
+                    continue
+                try:
+                    path = self.file(source, name)
+                    stat = path.stat()
+                except (OSError, ValueError):
+                    continue
+                seen.add(name)
+                yield {
+                    "source": source, "name": name, "size": stat.st_size,
+                    "modified": stat.st_mtime, "version": self._version(stat),
+                    "project": project, "shot": shot, "stage": stage,
+                }
+
+    def list(self, page, scope="generated"):
+        if scope not in {"generated", "project"}:
+            raise WorkflowError("视频列表来源无效。")
+        rows = list(self._project_videos() if scope == "project" else self._generated())
         rows.sort(key=lambda row: (-row["modified"], row["name"], row["source"]))
         pages = max(1, (len(rows) + PAGE_SIZE - 1) // PAGE_SIZE)
         page = min(page, pages)
         return {"videos": rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE], "page": page, "pages": pages}
 
     def delete(self, source, filename, version):
+        if isinstance(source, str) and source.startswith(PROJECT_SOURCE):
+            raise WorkflowError("接续项目的视频须在接续控制台中管理。")
         self.file(source, filename, version).unlink()

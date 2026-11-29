@@ -3,6 +3,9 @@ import { pageKey, readPage, savePage } from "./page_memory.js";
 export function mountVideos({ get, bridge, showPanel, message, notify, canOpen }) {
   const panel = get("videos");
   const list = get("videos-list");
+  const scopes = get("videos-scope").querySelectorAll("[data-video-scope]");
+  const empty = get("videos-empty");
+  const pageLabel = get("videos-page");
   const refreshButton = get("videos-refresh");
   const previous = get("videos-prev");
   const next = get("videos-next");
@@ -15,8 +18,16 @@ export function mountVideos({ get, bridge, showPanel, message, notify, canOpen }
   const deleteCancel = get("video-delete-cancel");
   const deleteStatus = get("video-delete-status");
   const date = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-  const memoryKey = pageKey("videos");
-  let page = readPage(memoryKey);
+  const sourceLabels = {
+    comfyui: "videos/",
+    h3_first: "videos/h3_dual/pass_1/",
+    h3_second: "videos/h3_dual/pass_2/",
+    cache: "回传缓存",
+    cache_legacy: "回传缓存",
+  };
+  const memoryKeys = { generated: pageKey("videos"), project: pageKey("videos", { scope: "project" }) };
+  let scope = "generated";
+  let page = readPage(memoryKeys[scope]);
   let pages = 1;
   let loading = false;
   let playing = 0;
@@ -27,13 +38,14 @@ export function mountVideos({ get, bridge, showPanel, message, notify, canOpen }
     status.hidden = !text;
   }
 
-  async function play(item) {
+  async function play(item, title) {
     const current = ++playing;
-    get("video-title").textContent = item.name;
+    get("video-title").textContent = title;
     mediaStatus("正在打开视频…");
     dialog.showModal();
     try {
-      const { src } = await bridge.apiPost("studio/videos/play", item);
+      const { source, name, version } = item;
+      const { src } = await bridge.apiPost("studio/videos/play", { source, name, version });
       if (current !== playing || !dialog.open) return;
       const media = item.name.toLowerCase().endsWith(".gif") ? animation : player;
       media.hidden = false;
@@ -67,47 +79,56 @@ export function mountVideos({ get, bridge, showPanel, message, notify, canOpen }
     article.className = "video-row";
     const details = document.createElement("div");
     const title = document.createElement("strong");
-    title.textContent = item.name;
+    const project = scope === "project";
+    title.textContent = project ? `${item.shot} · ${item.stage || "单采"}` : item.name;
     const info = document.createElement("small");
-    info.textContent = `${date.format(item.modified * 1000)} · ${(item.size / 1048576).toFixed(1)} MB`;
+    const source = project ? item.project : (sourceLabels[item.source] || "旧版输出目录");
+    info.textContent = `${source} · ${date.format(item.modified * 1000)} · ${(item.size / 1048576).toFixed(1)} MB`;
     details.append(title, info);
     const actions = document.createElement("div");
     actions.className = "row-actions";
     const open = document.createElement("button");
     open.type = "button";
     open.textContent = "播放";
-    open.addEventListener("click", () => play(item));
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.textContent = "删除";
-    remove.addEventListener("click", () => {
-      pendingDelete = item;
-      get("video-delete-name").textContent = `确定从输出目录删除「${item.name}」？`;
-      deleteStatus.textContent = "";
-      deleteDialog.showModal();
-    });
-    actions.append(open, remove);
+    open.addEventListener("click", () => play(item, title.textContent));
+    actions.append(open);
+    if (!project) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "删除";
+      remove.addEventListener("click", () => {
+        pendingDelete = item;
+        get("video-delete-name").textContent = `确定删除「${item.name}」？`;
+        deleteStatus.textContent = "";
+        deleteDialog.showModal();
+      });
+      actions.append(remove);
+    }
     article.append(details, actions);
     return article;
   }
 
   async function refresh(target) {
+    const memoryKey = memoryKeys[scope];
     target ??= readPage(memoryKey);
     if (loading) return;
     loading = refreshButton.disabled = previous.disabled = next.disabled = true;
+    for (const button of scopes) button.disabled = true;
     list.inert = true;
     try {
-      const data = await bridge.apiGet("studio/videos", { page: target });
+      const data = await bridge.apiGet("studio/videos", { page: target, scope });
       page = data.page;
       savePage(memoryKey, page);
       pages = data.pages;
       list.replaceChildren(...data.videos.map(row));
-      get("videos-empty").hidden = data.videos.length > 0;
-      get("videos-page").textContent = data.videos.length ? `第 ${page} / ${pages} 页` : "";
+      empty.textContent = scope === "project" ? "暂无可查看的接续项目视频。" : "暂无普通视频。";
+      empty.hidden = data.videos.length > 0;
+      pageLabel.textContent = data.videos.length ? `第 ${page} / ${pages} 页` : "";
     } catch (error) {
       if (!panel.hidden) message(error.message, true);
     } finally {
       loading = refreshButton.disabled = false;
+      for (const button of scopes) button.disabled = false;
       list.inert = false;
       previous.disabled = page <= 1;
       next.disabled = page >= pages;
@@ -120,6 +141,19 @@ export function mountVideos({ get, bridge, showPanel, message, notify, canOpen }
     message("");
     refresh();
   });
+  for (const button of scopes) {
+    button.addEventListener("click", () => {
+      if (loading || scope === button.dataset.videoScope) return;
+      scope = button.dataset.videoScope;
+      for (const option of scopes) option.setAttribute("aria-pressed", String(option === button));
+      list.replaceChildren();
+      empty.hidden = true;
+      pageLabel.textContent = "";
+      page = pages = 1;
+      message("");
+      refresh();
+    });
+  }
   refreshButton.addEventListener("click", () => refresh());
   previous.addEventListener("click", () => refresh(page - 1));
   next.addEventListener("click", () => refresh(page + 1));
