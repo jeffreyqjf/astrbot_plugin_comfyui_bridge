@@ -501,6 +501,50 @@ button.order-name { border-color: transparent; background: transparent; text-ali
 }
 .lora-parameter-group .field:first-child { align-self: center; }
 
+#gallery-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-areas: "gallery menu";
+  align-items: start;
+  gap: 16px;
+}
+.gallery-content { grid-area: gallery; min-width: 0; }
+.gallery-menu {
+  grid-area: menu; position: sticky; top: 12px;
+  margin: 0; padding: 0;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+}
+.gallery-menu[open] { width: 152px; }
+.gallery-menu > summary { padding: 10px 12px; color: var(--accent); white-space: nowrap; }
+#gallery-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  padding: 5px;
+  border-top: 1px solid var(--line);
+  max-height: calc(100dvh - 76px); overflow-y: auto;
+}
+#gallery-list button { width: 100%; text-align: start; padding: 7px 9px; border-color: transparent; }
+#gallery-list button[aria-current=true] { color: var(--accent); background: var(--tint); font-weight: 700; }
+.gallery-resource-group { margin: 0; padding: 0; border: 0; }
+.gallery-resource-group > summary { padding: 7px 9px; font-size: 13px; }
+.gallery-resource-options { display: grid; gap: 3px; padding-inline-start: 12px; }
+
+@media (max-width: 1000px) {
+  #gallery-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "menu" "gallery";
+    gap: 10px;
+  }
+  .gallery-menu { position: static; justify-self: end; }
+  .gallery-menu[open] { width: 100%; }
+  .gallery-menu > summary { text-align: end; }
+  #gallery-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); }
+  .gallery-resource-group { grid-column: 1 / -1; }
+  .gallery-resource-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); padding-inline-start: 0;
+  }
+}
+
 .review-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 155px), 1fr)); gap: 12px; }
 .review-card { min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
 .review-preview { display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 0; background: var(--soft); }

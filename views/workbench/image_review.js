@@ -31,13 +31,13 @@ export function mountImageReviews({
   const originalStatus = get("image-original-status");
   const moveOriginal = get("image-original-move");
   const moveResourceOriginal = get("image-original-video-resource");
-  const resourceCategory = get("video-resource-category");
+  const resourceTabs = [...get("gallery-list").querySelectorAll("[data-video-resource]")];
   const resourceMove = get("video-resource-move");
   const resourceDestination = get("video-resource-destination");
   const resourceMoveConfirm = get("video-resource-move-confirm");
   const resourceMoveCancel = get("video-resource-move-cancel");
   const resourceMoveStatus = get("video-resource-move-status");
-  const isVideoResource = (state) => [...resourceCategory.options].some(option => option.value === state);
+  const isVideoResource = (state) => resourceTabs.some(tab => tab.dataset.videoResource === state);
   const hdOriginal = get("image-original-hd");
   const downloadOriginal = get("image-original-download");
   const favouriteOriginal = get("image-original-favourite");
@@ -1413,7 +1413,6 @@ export function mountImageReviews({
     }
     galleryList.state = state;
     galleryList.snapshot = "";
-    get("video-resource-category-field").hidden = !isVideoResource(state);
     get("image-gallery-title").textContent = title;
     get("image-gallery-empty").textContent = `${title}暂无图片。`;
     showPanel("image-gallery", tab);
@@ -1432,12 +1431,11 @@ export function mountImageReviews({
       if (canOpen()) openImageGallery(state, title, tab);
     });
   }
-  const videoResourceTab = get("open-video-resources");
-  function openVideoResources() {
-    openImageGallery(resourceCategory.value, "视频资源图集", videoResourceTab);
+  for (const tab of resourceTabs) {
+    tab.addEventListener("click", () => {
+      if (canOpen()) openImageGallery(tab.dataset.videoResource, `视频资源 · ${tab.textContent}`, tab);
+    });
   }
-  videoResourceTab.addEventListener("click", () => { if (canOpen()) openVideoResources(); });
-  resourceCategory.addEventListener("change", openVideoResources);
   get("image-review-refresh").addEventListener("click", () => {
     loadFacets();
     refreshList(pendingList);
@@ -1504,8 +1502,8 @@ export function mountImageReviews({
   let imageToMove;
   function openResourceMove(item, state, button) {
     imageToMove = {item, state, button};
-    resourceDestination.replaceChildren(new Option("请选择", ""), ...[...resourceCategory.options]
-      .filter(option => option.value !== state).map(option => new Option(option.text, option.value)));
+    resourceDestination.replaceChildren(new Option("请选择", ""), ...resourceTabs
+      .filter(tab => tab.dataset.videoResource !== state).map(tab => new Option(tab.textContent, tab.dataset.videoResource)));
     resourceMoveStatus.textContent = "";
     resourceMove.showModal();
     resourceDestination.focus();

@@ -41,14 +41,8 @@
           <button type="button" id="open-presets" class="workflow-tab" aria-controls="presets">提示词预设</button>
           <button type="button" id="open-reverse-history" class="workflow-tab" aria-controls="reverse-history">反推记录</button>
           <button type="button" id="open-model-catalog" class="workflow-tab" aria-controls="model-catalog">模型配置指南</button>
-          <button type="button" id="open-image-review" class="workflow-tab" aria-controls="image-review">待评价图片</button>
-          <button type="button" id="open-image-gallery" class="workflow-tab" aria-controls="image-gallery">收藏图集</button>
-          <button type="button" id="open-pass-gallery" class="workflow-tab" aria-controls="image-gallery">Pass 图集</button>
-          <button type="button" id="open-hd-gallery" class="workflow-tab" aria-controls="image-gallery">高清图集</button>
-          <button type="button" id="open-video-resources" class="workflow-tab" aria-controls="image-gallery">视频资源图集</button>
-          <button type="button" id="open-control-gallery" class="workflow-tab" aria-controls="control-gallery">控制图集</button>
+          <button type="button" id="open-galleries" class="workflow-tab" aria-controls="gallery-workspace">图集</button>
           <button type="button" id="open-controlnet-profiles" class="workflow-tab" aria-controls="controlnet-profiles">ControlNet 配置</button>
-          <button type="button" id="open-videos" class="workflow-tab" aria-controls="videos">生成视频</button>
           <button type="button" id="open-create-task" class="workflow-tab" aria-controls="create-task">新建任务</button>
           <button type="button" id="open-queue" class="workflow-tab" aria-controls="queue">任务队列</button>
           <button type="button" id="remote-logout" class="workflow-tab" hidden>退出远程工作台</button>
@@ -479,73 +473,103 @@
             <footer><button type="button" id="export-gallery">导出原图 ZIP</button></footer>
           </section>
         </div>
-        <div id="image-review" hidden>
-          <div class="panel-heading">
-            <div><h2>待评价图片</h2><small id="image-review-count"></small></div>
-            <button type="button" id="image-review-refresh">刷新</button>
-          </div>
-          <div id="image-review-filter-slot">
-            <details id="image-filters" class="image-filters">
-              <summary aria-label="筛选图片" title="筛选图片">
-                <span class="filter-icon" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span id="image-filter-count" class="image-filter-count" hidden></span>
-              </summary>
-              <div class="image-filter-panel">
-                <div class="row-actions">
-                  <label class="field">搜索筛选项 <input type="search" id="image-filter-search" autocomplete="off"></label>
-                  <button type="button" id="image-filter-clear" disabled>清除筛选</button>
+        <section id="gallery-workspace" aria-label="图集" hidden>
+          <details id="gallery-menu" class="gallery-menu">
+            <summary>图集列表</summary>
+            <nav id="gallery-list" aria-label="选择图集">
+              <button type="button" id="open-image-review" aria-controls="image-review">待评价图片</button>
+              <button type="button" id="open-image-gallery" aria-controls="image-gallery">收藏图集</button>
+              <button type="button" id="open-pass-gallery" aria-controls="image-gallery">Pass 图集</button>
+              <button type="button" id="open-hd-gallery" aria-controls="image-gallery">高清图集</button>
+              <details class="gallery-resource-group" open>
+                <summary>视频资源图集</summary>
+                <div class="gallery-resource-options">
+                  <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/characters">人物</button>
+                  <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/environments">环境</button>
+                  <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/other">其他</button>
                 </div>
-                <small>跨类同时匹配，同类默认任选。</small>
-                <label class="image-lora-match"><input type="checkbox" id="image-lora-match"> 匹配全部所选 LoRA</label>
-                <p id="image-filter-status" role="status" hidden></p>
-                <div id="image-filter-options"></div>
+              </details>
+              <button type="button" id="open-control-gallery" aria-controls="control-gallery">控制图集</button>
+              <button type="button" id="open-videos" aria-controls="videos">生成视频</button>
+            </nav>
+          </details>
+          <div class="gallery-content">
+            <div id="image-review" hidden>
+              <div class="panel-heading">
+                <div><h2>待评价图片</h2><small id="image-review-count"></small></div>
+                <button type="button" id="image-review-refresh">刷新</button>
               </div>
-            </details>
+              <div id="image-review-filter-slot">
+                <details id="image-filters" class="image-filters">
+                  <summary aria-label="筛选图片" title="筛选图片">
+                    <span class="filter-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span id="image-filter-count" class="image-filter-count" hidden></span>
+                  </summary>
+                  <div class="image-filter-panel">
+                    <div class="row-actions">
+                      <label class="field">搜索筛选项 <input type="search" id="image-filter-search" autocomplete="off"></label>
+                      <button type="button" id="image-filter-clear" disabled>清除筛选</button>
+                    </div>
+                    <small>跨类同时匹配，同类默认任选。</small>
+                    <label class="image-lora-match"><input type="checkbox" id="image-lora-match"> 匹配全部所选 LoRA</label>
+                    <p id="image-filter-status" role="status" hidden></p>
+                    <div id="image-filter-options"></div>
+                  </div>
+                </details>
+              </div>
+              <p id="image-review-empty" hidden>暂无待评价图片。</p>
+              <div id="image-review-jobs"></div>
+              <nav id="image-review-pages" class="image-pages" aria-label="待评价任务分页" hidden></nav>
+            </div>
+            <div id="videos" hidden>
+              <div class="panel-heading">
+                <h2>生成视频</h2>
+                <button type="button" id="videos-refresh">刷新</button>
+              </div>
+              <div id="videos-list"></div>
+              <p id="videos-empty" hidden>暂无生成的视频。</p>
+              <footer>
+                <button type="button" id="videos-prev" disabled>上一页</button>
+                <small id="videos-page"></small>
+                <button type="button" id="videos-next" disabled>下一页</button>
+              </footer>
+            </div>
+            <div id="image-gallery" hidden>
+              <div class="panel-heading">
+                <h2 id="image-gallery-title">收藏图集</h2>
+                <label class="field">图片分类
+                  <select id="image-gallery-rating">
+                    <option value="">全部</option>
+                    <option value="SFW">SFW</option>
+                    <option value="NSFW">NSFW</option>
+                  </select>
+                </label>
+              </div>
+              <div class="row-actions">
+                <div id="image-gallery-filter-slot"></div>
+                <button type="button" id="image-gallery-thumbnails">生成缺失缩略图</button>
+              </div>
+              <p id="image-gallery-thumbnail-status" role="status"></p>
+              <div id="image-gallery-grid" class="review-grid"></div>
+              <p id="image-gallery-empty" hidden>暂无收藏图片。</p>
+              <nav id="image-gallery-pages" class="image-pages" aria-label="图集分页" hidden></nav>
+            </div>
+            <div id="control-gallery" hidden>
+              <div class="panel-heading">
+                <h2>控制图集</h2>
+                <button type="button" id="control-gallery-refresh">刷新</button>
+              </div>
+              <label class="field queue-mode">状态
+                <select id="control-gallery-state">
+                  <option value="unevaluated">待评价</option><option value="favourite">收藏</option><option value="pass">Pass</option>
+                </select>
+              </label>
+              <p id="control-gallery-status" role="status"></p>
+              <div id="control-gallery-grid" class="review-grid"></div>
+              <nav id="control-gallery-pages" class="image-pages" aria-label="控制图集分页" hidden></nav>
+            </div>
           </div>
-          <p id="image-review-empty" hidden>暂无待评价图片。</p>
-          <div id="image-review-jobs"></div>
-          <nav id="image-review-pages" class="image-pages" aria-label="待评价任务分页" hidden></nav>
-        </div>
-        <div id="videos" hidden>
-          <div class="panel-heading">
-            <h2>生成视频</h2>
-            <button type="button" id="videos-refresh">刷新</button>
-          </div>
-          <div id="videos-list"></div>
-          <p id="videos-empty" hidden>暂无生成的视频。</p>
-          <footer>
-            <button type="button" id="videos-prev" disabled>上一页</button>
-            <small id="videos-page"></small>
-            <button type="button" id="videos-next" disabled>下一页</button>
-          </footer>
-        </div>
-        <div id="image-gallery" hidden>
-          <div class="panel-heading">
-            <h2 id="image-gallery-title">收藏图集</h2>
-            <label class="field" id="video-resource-category-field" hidden>素材分类
-              <select id="video-resource-category">
-                <option value="video_resources/characters">人物</option>
-                <option value="video_resources/environments">环境</option>
-                <option value="video_resources/other">其他</option>
-              </select>
-            </label>
-            <label class="field">图片分类
-              <select id="image-gallery-rating">
-                <option value="">全部</option>
-                <option value="SFW">SFW</option>
-                <option value="NSFW">NSFW</option>
-              </select>
-            </label>
-          </div>
-          <div class="row-actions">
-            <div id="image-gallery-filter-slot"></div>
-            <button type="button" id="image-gallery-thumbnails">生成缺失缩略图</button>
-          </div>
-          <p id="image-gallery-thumbnail-status" role="status"></p>
-          <div id="image-gallery-grid" class="review-grid"></div>
-          <p id="image-gallery-empty" hidden>暂无收藏图片。</p>
-          <nav id="image-gallery-pages" class="image-pages" aria-label="图集分页" hidden></nav>
-        </div>
+        </section>
         <template id="image-page-controls">
           <button type="button" data-page-step="-1" disabled>上一页</button>
           <div class="image-page-numbers" data-page-numbers></div>
@@ -593,20 +617,6 @@
               <small id="controlnet-profile-path" class="section-note"></small>
             </form>
           </section>
-        </div>
-        <div id="control-gallery" hidden>
-          <div class="panel-heading">
-            <h2>控制图集</h2>
-            <button type="button" id="control-gallery-refresh">刷新</button>
-          </div>
-          <label class="field queue-mode">状态
-            <select id="control-gallery-state">
-              <option value="unevaluated">待评价</option><option value="favourite">收藏</option><option value="pass">Pass</option>
-            </select>
-          </label>
-          <p id="control-gallery-status" role="status"></p>
-          <div id="control-gallery-grid" class="review-grid"></div>
-          <nav id="control-gallery-pages" class="image-pages" aria-label="控制图集分页" hidden></nav>
         </div>
         <dialog id="control-preview" class="image-resource-dialog" aria-labelledby="control-preview-title">
           <div class="panel-heading">

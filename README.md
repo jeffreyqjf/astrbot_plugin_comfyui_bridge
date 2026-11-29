@@ -128,7 +128,9 @@ Detailer V40 和 Anima Detailer 的新任务保存输入原图与结果的关联
 
 新产生的控制图保存到 `input/my_input/unevaluated`。对应生成图在待评价列表标出新控制图，打开预览可分别评价生成图与控制图。控制图集可在待评价、收藏和通过之间切换，也可选为后续任务的已处理图。同机 ComfyUI 默认读取工作目录的 `input`，自定义输入根可在插件设置填写实际绝对路径。
 
-「管理 → 生成视频」可播放和删除普通视频。普通视频保存到 ComfyUI 的 `output/videos/`。H3 双采的正式成片在 `output/amiaomiao-h3-clips/<项目>/<片段ID>/`，可在「接续控制台」查看。旧的 `output/video/`、`output/vedio/` 和双采目录仍可浏览。AstrBot 无法直接读取原片时，会下载到插件的回传缓存。
+进入「管理 → 图集」，展开右侧「图集列表」即可切换待评价、收藏、Pass、高清、视频资源、控制图和生成视频。窄屏上列表位于内容右上方。
+
+「图集 → 生成视频」可播放和删除普通视频。普通视频保存到 ComfyUI 的 `output/videos/`。H3 双采的正式成片在 `output/amiaomiao-h3-clips/<项目>/<片段ID>/`，可在「接续控制台」查看。旧的 `output/video/`、`output/vedio/` 和双采目录仍可浏览。AstrBot 无法直接读取原片时，会下载到插件的回传缓存。
 
 | 位置 | 内容 |
 | --- | --- |

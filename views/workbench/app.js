@@ -987,9 +987,31 @@ function activate(tab) {
   }
 }
 
+const galleryWorkspace = get("gallery-workspace");
+const galleryMenu = get("gallery-menu");
+const galleryEntry = get("open-galleries");
+const narrowGallery = matchMedia("(max-width: 1000px)");
+galleryMenu.open = !narrowGallery.matches;
+
+galleryEntry.addEventListener("click", () => {
+  const current = galleryMenu.querySelector('[aria-current="true"]:not(:disabled)');
+  (current ?? get("open-image-review")).click();
+});
+
 function showPanel(id, tab) {
-  activate(tab);
+  const gallery = galleryMenu.contains(tab);
+  activate(gallery ? galleryEntry : tab);
+  galleryWorkspace.hidden = !gallery;
   for (const panel of ["settings", "archive", "persona", "lora-order", "presets", "queue", "create-task", "exports", "image-review", "image-gallery", "control-gallery", "controlnet-profiles", "videos", "reverse-history", "model-catalog"]) get(panel).hidden = panel !== id;
+  if (gallery) {
+    galleryMenu.querySelector("[aria-current]")?.removeAttribute("aria-current");
+    tab.setAttribute("aria-current", "true");
+    if (narrowGallery.matches && galleryMenu.open) {
+      const moveFocus = galleryMenu.contains(document.activeElement);
+      galleryMenu.open = false;
+      if (moveFocus) galleryMenu.querySelector("summary").focus();
+    }
+  }
   if (remote) get("remote-workflow").value = id === "settings" ? selected.name : "";
 }
 
@@ -3364,6 +3386,11 @@ function mountNavigationOrder(list, section, key, anchor = null) {
   const tabs = [...list.children].filter((tab) => tab !== anchor);
   const saved = studio.navigation_order?.[section];
   const ranks = new Map((Array.isArray(saved) ? saved : []).map((name, index) => [name, index]));
+  if (section === "management" && !ranks.has(galleryEntry.id)) {
+    const formerEntries = ["open-video-resources", ...Array.from(galleryMenu.querySelectorAll("button[id]"), button => button.id)];
+    const galleryRanks = formerEntries.map(id => ranks.get(id)).filter(Number.isInteger);
+    if (galleryRanks.length) ranks.set(galleryEntry.id, Math.min(...galleryRanks));
+  }
   const rank = (tab) => ranks.get(key(tab)) ?? ranks.size;
   for (const tab of tabs.sort((a, b) => rank(a) - rank(b))) {
     list.insertBefore(tab, anchor);
