@@ -40,6 +40,8 @@ TOOLBOX_OUTPUT_PREFIXES = {
 }
 TOOLBOX_PROMPT_LIMIT = 32000
 VIDEO_OUTPUT_NODES = frozenset({"SaveVideo", "SaveWEBM", "VHS_VideoCombine", "VideoCombineV2"})
+DEFAULT_SEED_MAX = 2**63 - 1
+SEED_FIELD_MAX = {("Seed (rgthree)", "seed"): 2**50}
 
 
 class WorkflowError(ValueError):
@@ -363,6 +365,9 @@ class Workflow:
             fields.append(Field(key, name))
         return fields
 
+    def _seed_max(self, field):
+        return SEED_FIELD_MAX.get((self.graph[field.node]["class_type"], field.name), DEFAULT_SEED_MAX)
+
     def prepare(self, prompt, negative=None, seed=None, image_filename=None, *, image_folder=None):
         if not isinstance(prompt, str) or (self.positive and not prompt.strip()):
             raise WorkflowError("正向提示词不能为空。")
@@ -374,8 +379,10 @@ class Workflow:
         prompt_limit = TOOLBOX_PROMPT_LIMIT if self.name in TOOLBOX_WORKFLOWS else 8000
         if len(prompt) > prompt_limit or (negative is not None and len(negative) > 8000):
             raise WorkflowError(f"单项提示词不能超过 {prompt_limit} 字符。")
-        if isinstance(seed, bool) or not isinstance(seed, int) or not -1 <= seed <= 2**63 - 1:
-            raise WorkflowError("种子应为 -1（随机）或 0 到 9223372036854775807 的整数。")
+        seed_fields = self.seeds[:1] if use_stage_seeds else self.seeds
+        seed_max = min((self._seed_max(field) for field in seed_fields), default=DEFAULT_SEED_MAX)
+        if isinstance(seed, bool) or not isinstance(seed, int) or not -1 <= seed <= seed_max:
+            raise WorkflowError(f"种子应为 -1（随机）或 0 到 {seed_max} 的整数。")
         if seed != -1 and not self.seeds:
             raise WorkflowError("工作流未识别到 seed/noise_seed，请手动设置 seed 映射。")
         if self.image_required and not image_filename:
@@ -386,7 +393,7 @@ class Workflow:
             raise WorkflowError(
                 "存在多个图片输入，请通过 node_mappings 的 image 映射指定本次使用的一个字段。"
             )
-        actual_seed = secrets.randbelow(2**63) if seed == -1 else seed
+        actual_seed = secrets.randbelow(seed_max + 1) if seed == -1 else seed
         graph = copy.deepcopy(self.graph)
         for field in self.positive:
             graph[field.node]["inputs"][field.name] = prompt.strip()
@@ -423,7 +430,7 @@ class Workflow:
         graph = copy.deepcopy({key: node for key, node in self.graph.items() if key in self.active})
         if self.seeds and self.default_seed == -1:
             for field in self.seeds:
-                graph[field.node]["inputs"][field.name] = secrets.randbelow(2**63)
+                graph[field.node]["inputs"][field.name] = secrets.randbelow(self._seed_max(field) + 1)
         return graph
 
     def describe(self):

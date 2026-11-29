@@ -7,6 +7,7 @@ import unittest
 from copy import deepcopy
 from itertools import product
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -46,9 +47,11 @@ from bridge.workflows.workflow import (
     ANIMA_DETAILER_WORKFLOW,
     ANIMA_WORKFLOW,
     DETAILER_WORKFLOW,
+    H3_DUAL,
     H3_SEED_FINAL,
     H3_SEED_FULL,
     H3_SEED_HUNTER,
+    PH3_IMAGE,
     WAI_WORKFLOW,
     Workflow,
     WorkflowError,
@@ -57,6 +60,37 @@ from bridge.workflows.workflow import (
 from bridge.workflows.workflow_store import workflow_from_profile
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class SeedRangeTests(unittest.TestCase):
+    def test_h3_dual_random_and_fixed_use_the_rgthree_limit(self):
+        maximum = 1125899906842624
+        profile = json.loads((ROOT / "workflows" / f"{H3_DUAL}.json").read_bytes())
+        workflow = workflow_from_profile(H3_DUAL, profile)
+        with patch("secrets.randbelow", side_effect=lambda bound: bound - 1) as random_seed:
+            graph, actual_seed = workflow.prepare("A shot")
+        random_seed.assert_called_once_with(maximum + 1)
+        self.assertEqual(actual_seed, maximum)
+        self.assertEqual(graph["38"]["inputs"]["seed"], actual_seed)
+        self.assertEqual(workflow.graph["38"]["inputs"]["seed"], -1)
+        for seed in (0, maximum):
+            graph, actual_seed = workflow.prepare("A shot", seed=seed)
+            self.assertEqual(graph["38"]["inputs"]["seed"], seed)
+            self.assertEqual(actual_seed, seed)
+        with self.assertRaisesRegex(WorkflowError, str(maximum)):
+            workflow.prepare("A shot", seed=3308211826352987150)
+        profile["astrbot"]["use_canvas_seed"] = True
+        profile["prompt"]["38"]["inputs"]["seed"] = maximum + 1
+        with self.assertRaisesRegex(WorkflowError, str(maximum)):
+            workflow_from_profile(H3_DUAL, profile).prepare("A shot")
+
+    def test_ph3_keeps_its_existing_seed_range(self):
+        profile = json.loads((ROOT / "workflows" / f"{PH3_IMAGE}.json").read_bytes())
+        workflow = workflow_from_profile(PH3_IMAGE, profile)
+        seed = 3308211826352987150
+        graph, actual_seed = workflow.prepare("An image", seed=seed)
+        self.assertEqual(actual_seed, seed)
+        self.assertEqual(graph["12"]["inputs"]["noise_seed"], seed)
 
 
 def profile(name):

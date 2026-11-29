@@ -158,7 +158,7 @@ async def check_h3_toolbox(instance):
             response = await call("POST", "studio/queue", payload)
             assert response.status_code == 200, response.body
             await asyncio.sleep(0)
-            _, graph, outputs = run.call_args.args[:3]
+            job, graph, outputs = run.call_args.args[:3]
             assert outputs == [delivery]
             if action:
                 assert set(graph) == {delivery}
@@ -166,6 +166,9 @@ async def check_h3_toolbox(instance):
                 assert run.call_args.kwargs["execution_outputs"] == [delivery, "50"]
                 assert graph["50"]["inputs"]["link"] == ["6108", 2]
                 assert graph["41"]["inputs"]["template"] == ["40", 0]
+                assert 0 <= graph["38"]["inputs"]["seed"] == job.seed <= 1125899906842624
+                assert graph["6005:5995"]["inputs"]["noise_seed"] == ["38", 0]
+                assert graph["6011:6007"]["inputs"]["noise_seed"] == ["38", 0]
                 assert "6103" not in graph and "6104" not in graph
                 assert graph["45"]["inputs"]["filename_prefix"] == "最终版万物皆可接续/1采/1采"
                 assert graph["46"]["inputs"]["filename_prefix"] == "最终版万物皆可接续/2采/2采"
