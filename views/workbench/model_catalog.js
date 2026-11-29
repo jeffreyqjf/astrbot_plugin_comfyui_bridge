@@ -1,4 +1,4 @@
-export function mountModelCatalog({get, bridge, showPanel, workflowTitle, canOpen}) {
+export function mountModelCatalog({get, bridge, showPanel, workflowTitle, orderWorkflows, canOpen}) {
   const panel = get("model-catalog"), list = panel.querySelector(".model-catalog-list");
   const choice = panel.querySelector("[data-model-workflow]"), search = panel.querySelector("[data-model-search]");
   const scope = panel.querySelector("[data-model-scope]"), status = panel.querySelector("[data-model-status]");
@@ -234,7 +234,7 @@ export function mountModelCatalog({get, bridge, showPanel, workflowTitle, canOpe
       const data = await bridge.apiGet("studio/model-catalog");
       if (token !== version) return;
       catalog = data; const previous = choice.value;
-      choice.replaceChildren(...data.workflows.map(row => new Option(workflowTitle(row.name), row.name)));
+      choice.replaceChildren(...orderWorkflows(data.workflows).map(row => new Option(workflowTitle(row.name), row.name)));
       if (data.workflows.some(row => row.name === previous)) choice.value = previous;
       render();
     } catch (error) { if (token === version) status.textContent = error.message; }

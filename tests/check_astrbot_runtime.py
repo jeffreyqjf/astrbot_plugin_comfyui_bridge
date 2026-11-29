@@ -973,6 +973,7 @@ async def check_h3_media(instance, root):
         inputs = row["task_inputs"]
         assert inputs["positive"] == bool(workflow.positive)
         assert inputs["negative"] == bool(workflow.negative)
+        assert inputs["presets"] == (inputs["positive"] and row["output_type"] == "image" and not inputs["h3_toolbox"])
         if inputs["reference"]:
             assert workflow.image_inputs or workflow.name == "Anima_I2I_AIO_AstrBot" or (
                 workflow.name.startswith("MiniMax_H3") and "5" in workflow.active)
@@ -1083,11 +1084,23 @@ async def check_h3_media(instance, root):
             assert args[3] == buffer.getvalue() and args[4], name
         with patch.object(instance.studio, "get_preset", return_value={
             "id": "test", "name": "Preset", "positive": "A fox", "negative": "Avoid blur",
-        }):
+        }) as get_preset:
+            before = run.call_count
+            for row in descriptions:
+                if not row["task_inputs"]["presets"]:
+                    response = await call("studio/queue", {
+                        "workflow": row["name"], "preset": "1", "preset_account": "test", "count": 1,
+                    })
+                    assert response.status_code == 400 and run.call_count == before, (row["name"], response.body)
+            get_preset.assert_not_awaited()
             response = await call("studio/queue", {
-                "workflow": "MiniMax_H3_Seed_Final_AstrBot", "preset": "1", "preset_account": "test", "count": 1,
+                "workflow": "SDXL_Turbo_T2I_AstrBot", "preset": "1", "preset_account": "test", "count": 1,
             })
             assert response.status_code == 200, response.body
+            get_preset.assert_awaited_once_with("test", "1")
+            graph = run.call_args.args[1]
+            assert graph["29"]["inputs"]["string"] == "A fox"
+            assert graph["7"]["inputs"]["text"] == "Avoid blur"
     assert service.workflows["MiniMax_H3_Seed_Hunter_V3_AstrBot"].graph["416"]["inputs"]["media_state"] == source
     calls = []
 

@@ -795,10 +795,12 @@ class StudioSettings:
             for field in image_workflow.image_inputs
         )
         prompt_workflow = image_workflow if workflow.name in DETAILER_WORKFLOWS else workflow
+        positive = bool(prompt_workflow.positive) and workflow.kind != "image_to_text"
         timing = video_timing(workflow) if simple else None
         return {
-            "simple": simple, "positive": bool(prompt_workflow.positive) and workflow.kind != "image_to_text", "negative": bool(prompt_workflow.negative) and workflow.kind != "image_to_text",
-            "presets": bool(prompt_workflow.positive) and not full_h3 and workflow.kind != "image_to_text",
+            "simple": simple, "positive": positive,
+            "negative": bool(prompt_workflow.negative) and workflow.kind != "image_to_text",
+            "presets": positive and not workflow.is_video and workflow.name not in TOOLBOX_WORKFLOWS,
             "reference": reference and not full_h3, "mask": reference and mask and not full_h3,
             "h3_prompt": full_h3 and bool(workflow.positive),
             "h3_media": full_h3 and "416" in workflow.active,
@@ -1651,6 +1653,8 @@ class StudioSettings:
             if type(image_nsfw) is not bool or (image_nsfw and (workflow.is_video or workflow.kind == "image_to_text")):
                 raise WorkflowError("NSFW 归档开关仅适用于图片任务。")
             inputs = self.task_inputs(workflow)
+            if preset and not inputs.get("presets"):
+                raise WorkflowError("当前工作流不支持通用生图提示词预设。")
             if "h3_toolbox" in data or "h3_toolbox_action" in data:
                 if not inputs["h3_toolbox"]:
                     raise WorkflowError("当前工作流不支持 H3 工具箱任务。")
@@ -1723,8 +1727,6 @@ class StudioSettings:
                 raise WorkflowError("当前工作流不能用生成任务表单执行。")
             if (prompt.strip() and not inputs["positive"]) or (negative.strip() and not inputs["negative"]):
                 raise WorkflowError("当前工作流没有对应的提示词输入。")
-            if preset and not inputs["presets"]:
-                raise WorkflowError("当前工作流不支持普通提示词预设，请使用 H3 提示词模板。")
             if any(data.get(key) for key in ("image", "reference_id", "mask")) and not inputs["reference"]:
                 raise WorkflowError("当前工作流没有对应的单张参考图输入。")
             if data.get("mask") and not inputs["mask"]:

@@ -2005,7 +2005,8 @@ get("preset-form").addEventListener("submit", async (event) => {
 
 mountPromptLibrary({ get, bridge, message, notify });
 mountReverseHistory({get, bridge, showPanel, notify, canOpen: () => studio && !loading && !get("save").disabled});
-mountModelCatalog({get, bridge, showPanel, workflowTitle, canOpen: () => studio && !loading && !get("save").disabled});
+mountModelCatalog({get, bridge, showPanel, workflowTitle, orderWorkflows: orderByWorkflowTabs,
+  canOpen: () => studio && !loading && !get("save").disabled});
 
 const queueStates = { queued: "等待中", running: "处理中", completed: "已完成", failed: "失败", cancelled: "已取消" };
 const taskPresets = mountTaskPresets({bridge, select: get("queue-preset"), button: get("queue-preset-picker")});
@@ -2170,22 +2171,25 @@ async function changeQueue(endpoint, data, button, successMessage, { create = fa
   }
 }
 
+let queuePresetRequest = 0;
 async function loadQueuePresets(keep = false) {
   const scope = get("queue-preset-account");
   const account = scope.value;
   const select = get("queue-preset");
+  const version = ++queuePresetRequest;
+  const current = () => version === queuePresetRequest && !select.disabled && scope.value === account;
   const selectedPreset = keep ? select.value : "";
   select.replaceChildren(new Option("不使用预设", ""));
   taskPresets.setRows([]);
-  if (!account) return;
+  if (!account || !current()) return;
   try {
     const data = await bridge.apiGet("studio/presets", { account });
-    if (scope.value !== account) return;
+    if (!current()) return;
     for (const [index, row] of data.presets.entries()) select.add(new Option(`${index + 1}. ${row.name}`, row.name));
     if (data.presets.some((row) => row.name === selectedPreset)) select.value = selectedPreset;
     taskPresets.setRows(data.presets);
   } catch (error) {
-    if (!get("create-task").hidden && scope.value === account) createTaskMessage(error.message, true);
+    if (!get("create-task").hidden && current()) createTaskMessage(error.message, true);
   }
 }
 
@@ -2279,7 +2283,8 @@ const queueConfigKey = name => `comfy-task-config:${name}`;
 const taskMemory = createTaskMemory(bridge, text => notify(text, true));
 let taskMemoryWorkflow, restoringTaskMemory = false, taskMemoryVersion = 0;
 const queueVideoDuration = get("queue-video-duration");
-const rememberedFields = ["queue-positive", "queue-negative", "queue-count", "queue-preset-account", "queue-preset", "queue-lora-mode", "queue-command-text", "remote-command-account", "queue-video-duration"];
+const queuePresetFields = ["queue-preset-account", "queue-preset"];
+const rememberedFields = ["queue-positive", "queue-negative", "queue-count", ...queuePresetFields, "queue-lora-mode", "queue-command-text", "remote-command-account", "queue-video-duration"];
 const taskFieldDefaults = Object.fromEntries(rememberedFields.map(id => [id, get(id).value]));
 function rememberedQueueConfig(name) {
   const saved = taskMemory.read(`workflow:${name}`);
@@ -2306,8 +2311,10 @@ async function applyQueueConfig() {
       // Re-read the settings page next time it opens instead of displaying stale values.
       if (current?.workflow === workflow) current = null;
       taskControlWorkflow = undefined;
+      const hadPresets = taskInputs.presets;
       renderTaskControlnets();
       renderQueueLoras();
+      if (!hadPresets && taskInputs.presets && queueMode.value === "simple") await loadCreatePresetAccounts("simple");
     }
     if (!name) { taskControlWorkflow = undefined; renderTaskControlnets(); }
     rememberQueueConfig(workflow, name);
@@ -2583,7 +2590,11 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
     queueVideoDuration.placeholder = `默认约 ${Number(duration.default.toFixed(2))} 秒`;
     get("queue-video-duration-title").textContent = duration.continuation ? "续写片段时长（秒）" : "视频时长（秒）";
   }
-  for (const id of ["queue-preset", "queue-preset-account"]) field(id, taskInputs.presets);
+  const presets = !isCommand && taskInputs.presets;
+  for (const id of queuePresetFields) field(id, presets);
+  taskPresets.updateButton();
+  get("queue-positive-title").textContent = presets ? "正向提示词或本次补充" : "正向提示词";
+  get("queue-negative").placeholder = presets ? "留空沿用预设或工作流" : "留空沿用工作流";
   field("remote-command-account", isCommand);
   showQueueReference();
   const reference = get("queue-reference");
@@ -2885,15 +2896,12 @@ queueWorkflow.addEventListener("change", () => {
   saveTaskDraft();
   taskMemoryWorkflow = queueWorkflow.value;
   queueVideoDuration.value = "";
-  if (studio.workflows.find(item => item.name === queueWorkflow.value)?.task_inputs?.h3_toolbox) {
-    get("queue-positive").value = "";
-  }
+  for (const id of ["queue-positive", "queue-negative", "queue-preset-account"]) get(id).value = "";
+  loadQueuePresets();
   taskMemory.save("global", {workflow: queueWorkflow.value, mode: queueMode.value});
-  renderQueueLoras();
-  renderTaskControlnets();
-  queueConfigReady = loadQueueConfigs().then(restoreTaskDraft);
+  queueConfigReady = Promise.all([showCreateMode(), loadQueueConfigs()]).then(restoreTaskDraft);
 });
-async function showCreateMode() {
+function showCreateMode() {
   const mode = queueMode.value;
   get("remote-command-form").hidden = mode !== "command";
   get("queue-form").hidden = mode !== "simple";
@@ -2905,6 +2913,9 @@ async function showCreateMode() {
   else renderTaskControlnets();
   if (!mode) return;
   if (mode === "command") refreshCommandTemplates();
+  if (mode === "command" || taskInputs.presets) return loadCreatePresetAccounts(mode);
+}
+async function loadCreatePresetAccounts(mode) {
   const accounts = get(mode === "command" ? "remote-command-account" : "queue-preset-account");
   if (queueAccountLoads.has(accounts)) return;
   queueAccountLoads.add(accounts);
@@ -2913,21 +2924,23 @@ async function showCreateMode() {
     await loadPresetAccounts(accounts, "不使用预设", accounts.value);
     if (mode === "simple") await loadQueuePresets(true);
   } catch (error) {
-    if (!get("create-task").hidden && queueMode.value === mode) createTaskMessage(error.message, true);
+    if (!get("create-task").hidden && queueMode.value === mode && (mode === "command" || taskInputs.presets)) {
+      createTaskMessage(error.message, true);
+    }
   } finally {
     queueAccountLoads.delete(accounts);
-    accounts.disabled = mode === "command" ? queueMode.value !== "command" : !taskInputs.presets;
+    accounts.disabled = queueMode.value !== mode || (mode === "simple" && !taskInputs.presets);
   }
 }
 queueMode.addEventListener("change", () => {
-  saveTaskDraft();
+  saveTaskDraft(get("remote-command-form").hidden ? "simple" : "command");
   taskMemory.save("global", {workflow: queueWorkflow.value, mode: queueMode.value});
   queueConfigReady = Promise.all([queueConfigReady, showCreateMode()]).then(restoreTaskDraft);
 });
 
-function saveTaskDraft() {
+function saveTaskDraft(mode = queueMode.value) {
   if (restoringTaskMemory || !taskMemoryWorkflow || queueConfigError || queueConfig.disabled) return;
-  if (queueMode.value === "command") {
+  if (mode === "command") {
     taskMemory.save(`workflow:${taskMemoryWorkflow}`, {
       ...taskMemory.read(`workflow:${taskMemoryWorkflow}`),
       "field:queue-command-text": get("queue-command-text").value,
@@ -2936,7 +2949,10 @@ function saveTaskDraft() {
     return;
   }
   const value = {config: rememberedQueueConfig(taskMemoryWorkflow)};
-  for (const id of rememberedFields) value[`field:${id}`] = get(id).value;
+  for (const id of rememberedFields) {
+    if (!taskInputs.presets && queuePresetFields.includes(id)) continue;
+    value[`field:${id}`] = get(id).value;
+  }
   for (const [id, input] of queueLoras) if (Number.isFinite(input.valueAsNumber)) value[`lora:${id}`] = input.valueAsNumber;
   for (const input of get("queue-features").querySelectorAll("[data-feature]")) value[`feature:${input.dataset.feature}`] = input.checked;
   for (const [branch, settings] of taskControlnets) for (const field of ["type", "profile", "mode"]) value[`control:${branch}:${field}`] = settings[field].value;
@@ -2958,7 +2974,8 @@ async function restoreTaskDraft() {
   try {
     const account = get("queue-preset-account");
     const savedAccount = value["field:queue-preset-account"] ?? "";
-    if (taskInputs.presets && account.value !== savedAccount) {
+    const presets = queueMode.value === "simple" && taskInputs.presets;
+    if (presets && account.value !== savedAccount) {
       if (![...account.options].some(option => option.value === savedAccount)) {
         await loadPresetAccounts(account, "不使用预设", savedAccount);
         if (!current()) return;
@@ -2967,7 +2984,11 @@ async function restoreTaskDraft() {
       await loadQueuePresets();
       if (!current()) return;
     }
-    for (const id of rememberedFields) restore(get(id), value[`field:${id}`] ?? taskFieldDefaults[id]);
+    for (const id of rememberedFields) {
+      if (!presets && queuePresetFields.includes(id)) continue;
+      restore(get(id), value[`field:${id}`] ?? taskFieldDefaults[id]);
+    }
+    taskPresets.updateButton();
     await h3Toolbox.restorePrompt();
     if (!current()) return;
     for (const input of get("queue-features").querySelectorAll("[data-feature]")) {
@@ -3100,7 +3121,7 @@ get("queue-form").addEventListener("submit", async (event) => {
   const workflow = queueWorkflow.value;
   if (taskInputs.positive && !preset && !positive.trim() && !toolboxPayload.h3_toolbox?.picker?.refine_clip &&
       ![advancedV40, detailerWorkflow, animaDetailerWorkflow].includes(workflow)) {
-    createTaskMessage("请填写正向提示词或选择预设。", true);
+    createTaskMessage(taskInputs.presets ? "请填写正向提示词或选择预设。" : "请填写正向提示词。", true);
     return;
   }
   const requiresImage = studio.workflows.find((item) => item.name === workflow)?.requires_image;
@@ -3240,12 +3261,27 @@ get("show-dormant").addEventListener("change", filterFields);
 get("settings").addEventListener("submit", (event) => { event.preventDefault(); save(false); });
 get("sync").addEventListener("click", () => save(true));
 
-function syncRemoteWorkflowList() {
+function orderByWorkflowTabs(rows, name = (row) => row.name) {
+  const ranks = new Map(Array.from(get("workflow-list").children, (tab, index) => [tab.dataset.name, index]));
+  const rank = (row) => ranks.get(name(row)) ?? ranks.size;
+  return [...rows].sort((a, b) => rank(a) - rank(b));
+}
+
+function syncWorkflowLists() {
+  studio.workflows = orderByWorkflowTabs(studio.workflows);
+  for (const select of [queueWorkflow, get("queue-qq-workflow"), get("export-workflow-name"),
+    get("transfer-config-workflow"), get("transfer-model-workflow"), controlProfileWorkflow,
+    document.querySelector("[data-model-workflow]")]) {
+    if (select.options.length < 2) continue;
+    const value = select.value;
+    select.append(...orderByWorkflowTabs(select.options, (option) => option.value));
+    select.value = value;
+  }
   if (!remote) return;
   const select = get("remote-workflow");
   const value = select.value;
   select.replaceChildren(new Option("选择工作流参数", ""));
-  for (const { dataset: { name } } of get("workflow-list").children) {
+  for (const { name } of studio.workflows) {
     select.add(new Option(workflowTitle(name), name));
   }
   select.value = [...select.options].some((option) => option.value === value) ? value : "";
@@ -3351,7 +3387,7 @@ function mountNavigationOrder(list, section, key, anchor = null) {
       (studio.navigation_order ??= {})[section] = order;
       if (moved.parentElement !== list) return;
       list.insertBefore(moved, next[to + 1] ?? anchor);
-      if (section === "workflows") syncRemoteWorkflowList();
+      if (section === "workflows") syncWorkflowLists();
       notify("导航顺序已保存。");
     } catch (error) {
       message(`保存导航顺序失败：${error.message}`, true);
@@ -3387,7 +3423,6 @@ function renderWorkflowTabs() {
   controlGallery.title = studio.input_available ? "" : "当前无法访问 ComfyUI input。";
   const list = get("workflow-list");
   list.replaceChildren();
-  let first;
   for (const workflow of studio.workflows) {
     const tab = document.createElement("button");
     tab.type = "button";
@@ -3402,12 +3437,12 @@ function renderWorkflowTabs() {
     tab.append(title, type);
     tab.addEventListener("click", () => openWorkflow(workflow, tab));
     list.append(tab);
-    if (!first || workflow.name === studio.default) first = [workflow, tab];
   }
   mountNavigationOrder(list, "workflows", (tab) => tab.dataset.name);
-  syncRemoteWorkflowList();
+  syncWorkflowLists();
   fitWorkflowNav();
-  return first;
+  const first = [...list.children].find((tab) => tab.dataset.name === studio.default) ?? list.firstElementChild;
+  if (first) return [studio.workflows.find(({ name }) => name === first.dataset.name), first];
 }
 
 function renderTransferWorkflows(preferred) {

@@ -687,12 +687,12 @@
                   <input type="number" id="queue-video-duration" step="any" inputmode="decimal" aria-describedby="queue-video-duration-note" disabled>
                   <small id="queue-video-duration-note">留空沿用工作流默认值。实际时长按模型支持的帧数对齐。</small>
                 </label>
-                <label class="field">预设所属用户<select id="queue-preset-account"></select></label>
-                <label class="field">提示词预设
-                  <select id="queue-preset" hidden></select>
+                <label class="field" hidden>预设所属用户<select id="queue-preset-account" disabled></select></label>
+                <label class="field" hidden>提示词预设
+                  <select id="queue-preset" hidden disabled></select>
                   <button type="button" id="queue-preset-picker" aria-haspopup="dialog" aria-expanded="false" disabled>不使用预设</button>
                 </label>
-                <label class="field wide">正向提示词或本次补充
+                <label class="field wide"><span id="queue-positive-title">正向提示词</span>
                   <textarea id="queue-positive" rows="4" maxlength="8000" spellcheck="false"></textarea>
                 </label>
                 <label class="field wide">负向提示词

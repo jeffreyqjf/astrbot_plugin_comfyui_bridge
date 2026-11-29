@@ -100,7 +100,8 @@ export function mountTaskPresets({bridge, select, button}) {
   }
   function updateButton() {
     button.textContent = select.selectedOptions[0]?.textContent || "不使用预设";
-    button.disabled = !rows.length;
+    button.disabled = select.disabled || !rows.length;
+    if (select.disabled && dialog.open) dialog.close();
   }
   select.addEventListener("change", updateButton);
   button.addEventListener("click", () => {
@@ -112,7 +113,7 @@ export function mountTaskPresets({bridge, select, button}) {
   dialog.querySelector("[data-prev]").onclick = () => { page--; render(); };
   dialog.querySelector("[data-next]").onclick = () => { page++; render(); };
   dialog.addEventListener("close", () => { stopPress(); hidePreview(); button.setAttribute("aria-expanded", "false"); });
-  return {setRows(values) { rows = values; stopPress(); hidePreview(); updateButton(); if (dialog.open) render(); }};
+  return {updateButton, setRows(values) { rows = values; stopPress(); hidePreview(); updateButton(); if (dialog.open) render(); }};
 }
 
 export function mountJobDetails({bridge, workflowTitle, states}) {
