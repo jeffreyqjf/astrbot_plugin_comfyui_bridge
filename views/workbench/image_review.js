@@ -43,6 +43,10 @@ export function mountImageReviews({
   const originalNav = get("image-original-navigation");
   const originalPrev = get("image-original-prev");
   const originalNext = get("image-original-next");
+  const originalPageToggle = get("image-original-page-toggle");
+  const detailScroll = get("image-detail-scroll");
+  const generationSection = get("image-detail-generation");
+  const compactDetail = matchMedia("(max-width: 710px)");
   const originalControls = get("image-original-controls");
   const controlGallery = get("control-gallery");
   const controlPreview = get("control-preview");
@@ -1050,6 +1054,8 @@ export function mountImageReviews({
     get("image-original-position").textContent = index < 0
       ? "当前图片已移出此列表"
       : `第 ${index + 1} / ${list.items.length} 张`;
+    originalPageToggle.hidden = list.last < 2;
+    originalPageToggle.disabled = busy;
     originalPager(list.page, list.last, busy);
   }
 
@@ -1124,6 +1130,7 @@ export function mountImageReviews({
   }
 
   const imageDate = new Intl.DateTimeFormat("zh-CN", {dateStyle: "medium", timeStyle: "medium"});
+  const cardDate = new Intl.DateTimeFormat("zh-CN", {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"});
   function formatImageTime(seconds) {
     const date = new Date(seconds * 1000);
     return Number.isFinite(date.getTime()) ? imageDate.format(date) : "";
@@ -1142,6 +1149,7 @@ export function mountImageReviews({
 
   function renderGeneration(target, item) {
     target.replaceChildren();
+    get("image-detail-workflow").textContent = item.generation?.workflow ? workflowTitle(item.generation.workflow) : "";
     const fields = generationFields(item);
     for (const [label, value] of fields) {
       const name = document.createElement("dt");
@@ -1173,36 +1181,48 @@ export function mountImageReviews({
   async function openOriginal(item, state, { readOnly = false, list = null } = {}) {
     const version = ++originalVersion;
     openedImage = { item, state, list, readOnly, loading: true, reviewing: false };
+    if (!dialog.open) generationSection.open = !compactDetail.matches;
+    detailScroll.scrollTop = 0;
+    originalPageToggle.setAttribute("aria-expanded", "false");
     renderOriginalControls();
     original.hidden = true;
     original.removeAttribute("src");
     originalStatus.textContent = "正在加载原图…";
     const generation = get("image-generation-info");
+    const overview = get("image-detail-summary");
     const extra = get("image-detail-extra");
     const inherited = get("image-detail-inherited");
     renderGeneration(generation, item);
+    overview.replaceChildren();
     extra.replaceChildren();
     inherited.replaceChildren();
     const query = { id: item.id, ...(state ? {state} : {}) };
     bridge.apiGet("studio/images/details", query).then(detail => {
       if (version !== originalVersion || !dialog.open) return;
       if (!item.generation && detail.generation) renderGeneration(generation, detail);
-      const facts = document.createElement("dl");
-      facts.className = "image-generation-info";
       const time = detail.created ?? detail.file_modified;
-      appendFields(facts, [
+      for (const [label, value] of [
         ...(Number.isFinite(time) ? [[detail.created == null ? "文件修改时间" : "生成时间", formatImageTime(time)]] : []),
         ["分辨率", [detail.width, detail.height].filter(Boolean).join(" × ")],
         ["格式与大小", [detail.format, Number.isFinite(detail.size) ? (detail.size / 1048576).toFixed(2) + " MB" : ""].filter(Boolean).join(" · ")],
+      ]) {
+        if (!value) continue;
+        const metric = document.createElement("div");
+        appendFields(metric, [[label, value]]);
+        overview.append(metric);
+      }
+      const facts = document.createElement("dl");
+      facts.className = "image-generation-info image-technical-info";
+      appendFields(facts, [
         ["文件名", detail.name],
         ["任务编号", detail.generation && !detail.id?.startsWith("manual:") ? detail.id : ""],
         ["SHA-256", detail.sha256],
       ]);
-      extra.replaceChildren(facts);
       for (const [key, label] of [["positive", "正向提示词"], ["negative", "负向提示词"], ["historical", "历史提示词（节点文本）"]]) {
         const texts = detail.prompts?.[key];
         if (!texts?.length) continue;
         const section = document.createElement("details");
+        section.className = "image-detail-section";
         const title = document.createElement("summary");
         title.textContent = label;
         const pre = document.createElement("pre");
@@ -1210,8 +1230,17 @@ export function mountImageReviews({
         section.append(title, pre);
         extra.append(section);
       }
+      if (facts.childElementCount) {
+        const section = document.createElement("details");
+        section.className = "image-detail-section";
+        const title = document.createElement("summary");
+        title.textContent = "文件信息";
+        section.append(title, facts);
+        extra.append(section);
+      }
       for (const [index, source] of (detail.generation?.inherited ?? []).entries()) {
         const section = document.createElement("details");
+        section.className = "image-detail-section";
         const title = document.createElement("summary");
         title.textContent = index ? "上游生成信息" : "参考图生成信息";
         const fields = document.createElement("dl");
@@ -1265,39 +1294,53 @@ export function mountImageReviews({
     const preview = document.createElement("button");
     preview.type = "button";
     preview.className = "review-preview";
+    preview.title = imageLabel(item);
+    preview.setAttribute("aria-label", `查看${item.generation ? `第 ${item.index} 张图片` : (item.name || "图片")}的详情`);
     const image = document.createElement("img");
-    image.alt = imageLabel(item);
+    image.alt = "";
     image.dataset.image = item.id;
     image.decoding = "async";
     preview.append(image);
     preview.addEventListener("click", () => openOriginal(item, state, { list }));
     const footer = document.createElement("div");
     footer.className = "review-card-footer";
-    const label = document.createElement("small");
-    label.textContent = imageLabel(item);
-    footer.append(label);
-    if (Number.isFinite(item.created)) {
-      const time = document.createElement("small");
-      time.className = "image-generation-summary";
-      time.textContent = formatImageTime(item.created);
-      footer.append(time);
+    const caption = document.createElement("div");
+    caption.className = "review-card-caption";
+    const label = document.createElement("span");
+    label.className = "review-card-rating";
+    label.dataset.rating = item.rating;
+    label.textContent = item.rating;
+    caption.append(label);
+    const date = new Date((item.created ?? item.file_modified) * 1000);
+    if (Number.isFinite(date.getTime())) {
+      const time = document.createElement("time");
+      time.dateTime = date.toISOString();
+      time.title = `${item.created == null ? "文件修改时间" : "生成时间"} ${formatImageTime(date.getTime() / 1000)}`;
+      time.textContent = cardDate.format(date);
+      caption.append(time);
     }
-    if (item.generation) {
-      const summary = document.createElement("small");
-      summary.className = "image-generation-summary";
-      summary.textContent = [
-        item.generation.preset?.name, item.generation.workflow && workflowTitle(item.generation.workflow),
-        item.generation.workflow_config && `配置：${item.generation.workflow_config}`,
-        ...new Set((item.generation.loras ?? []).map((row) => loraLabel(row.name))),
-      ].filter(Boolean).join(" · ");
-      if (summary.textContent) footer.append(summary);
+    footer.append(caption);
+    const info = item.generation;
+    const title = document.createElement("strong");
+    title.className = "review-card-title";
+    title.textContent = state === "unevaluate" && info ? `图 ${item.index}` : info?.workflow ? workflowTitle(info.workflow) : (item.name || `图 ${item.index}`);
+    title.title = item.name || title.textContent;
+    footer.append(title);
+    const summary = [info?.preset?.name, info?.workflow_config, ...(info?.loras ?? []).map(row => loraLabel(row.name))]
+      .filter(Boolean);
+    if (summary.length) {
+      const line = document.createElement("small");
+      line.className = "image-generation-summary";
+      line.textContent = [...new Set(summary)].join(" · ");
+      line.title = line.textContent;
+      footer.append(line);
     }
     const actions = document.createElement("div");
     if (item.generation?.refinement) {
       const badge = document.createElement("small"); badge.className = "pill";
       badge.textContent = "已关联原图"; footer.append(badge);
     }
-    actions.className = state === "unevaluate" ? "review-card-actions" : "row-actions";
+    actions.className = "review-card-actions";
     for (const [destination, title] of [["favourite", "收藏"], ["pass", "Pass"]]) {
       if (state === destination) continue;
       const button = document.createElement("button");
@@ -1324,6 +1367,7 @@ export function mountImageReviews({
     move.onclick = () => openResourceMove(item, state, move);
     const remove = document.createElement("button");
     remove.type = "button";
+    remove.className = "image-delete-action";
     remove.textContent = "删除";
     remove.onclick = () => confirmImageDeletion(item, state);
     actions.append(move, remove);
@@ -1353,8 +1397,15 @@ export function mountImageReviews({
     get("image-review-count").textContent = `${data.total ?? data.jobs.length} 项任务`;
     const groups = data.jobs.map((job) => {
       const group = document.createElement("section");
+      group.className = "review-group";
       const title = document.createElement("h3");
-      title.textContent = job.id ? `${workflowTitle(job.workflow)} · ID ${job.id}` : job.workflow;
+      title.textContent = job.id ? workflowTitle(job.workflow) : job.workflow;
+      if (job.id) {
+        const tag = document.createElement("span");
+        tag.className = "review-group-id";
+        tag.textContent = `ID ${job.id}`;
+        title.append(tag);
+      }
       const grid = document.createElement("div");
       grid.className = "review-grid";
       grid.append(...job.images.map((item) => card(item, list)));
@@ -1621,6 +1672,13 @@ export function mountImageReviews({
   });
   originalPrev.addEventListener("click", () => stepOriginal(-1));
   originalNext.addEventListener("click", () => stepOriginal(1));
+  originalPageToggle.addEventListener("click", () => {
+    originalPageToggle.setAttribute("aria-expanded", String(originalPageToggle.getAttribute("aria-expanded") === "false"));
+  });
+  compactDetail.addEventListener("change", () => {
+    generationSection.open = !compactDetail.matches;
+    originalPageToggle.setAttribute("aria-expanded", "false");
+  });
   dialog.addEventListener("keydown", (event) => {
     if (!openedImage?.list || event.altKey || event.ctrlKey || event.metaKey || event.target.closest("input, select, textarea")) return;
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;

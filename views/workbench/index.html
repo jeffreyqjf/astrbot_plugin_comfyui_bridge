@@ -633,42 +633,49 @@
           <div id="control-preview-asset"></div>
         </dialog>
         <dialog id="image-original" aria-labelledby="image-original-title">
-          <div class="panel-heading">
-            <h2 id="image-original-title">原图</h2>
-            <form method="dialog"><button autofocus>关闭</button></form>
+          <div class="image-detail-header">
+            <h2 id="image-original-title">图片详情</h2>
+            <div class="image-detail-header-actions">
+              <button type="button" id="image-original-download" class="image-download" aria-label="下载原图" title="下载原图" hidden></button>
+              <form method="dialog"><button autofocus>关闭</button></form>
+            </div>
           </div>
-          <div class="image-original-pair">
-            <article class="image-preview-card">
-              <div class="image-preview-heading">
-                <h3>生成图</h3>
-                <button type="button" id="image-original-download" class="image-download" aria-label="下载原图" title="下载原图" hidden></button>
-              </div>
+          <div id="image-detail-scroll" class="image-detail-scroll">
+            <div class="image-original-pair">
               <div class="image-detail-layout">
-                <div class="image-preview-media"><img id="image-original-file" alt="" hidden></div>
+                <div class="image-detail-main">
+                  <div class="image-preview-media"><img id="image-original-file" alt="" hidden></div>
+                  <p id="image-original-status" role="status"></p>
+                </div>
                 <div class="image-detail-info">
-                  <h3>本次生成</h3>
-                  <dl id="image-generation-info" class="image-generation-info"></dl>
-                  <div id="image-detail-extra" aria-live="polite"></div>
+                  <dl id="image-detail-summary" class="image-detail-summary"></dl>
+                  <details id="image-detail-generation" class="image-detail-section" open>
+                    <summary>本次生成 <span id="image-detail-workflow"></span></summary>
+                    <dl id="image-generation-info" class="image-generation-info"></dl>
+                  </details>
+                  <div id="image-detail-extra" class="image-detail-sections"></div>
                   <div id="image-detail-inherited"></div>
                 </div>
               </div>
-              <p id="image-original-status" role="status"></p>
-              <div class="row-actions">
-                <button type="button" id="image-original-favourite" class="primary" hidden>收藏</button>
-                <button type="button" id="image-original-pass" hidden>Pass</button>
-                <button type="button" id="image-original-move" hidden>移动…</button>
-                <button type="button" id="image-original-delete" hidden>删除</button>
-              </div>
-            </article>
-            <div id="image-original-controls" hidden></div>
-          </div>
-          <div id="image-original-navigation" hidden>
-            <div class="image-page-numbers">
-              <button type="button" id="image-original-prev" aria-label="上一张">← 上一张</button>
-              <small id="image-original-position" role="status"></small>
-              <button type="button" id="image-original-next" aria-label="下一张">下一张 →</button>
+              <div id="image-original-controls" hidden></div>
             </div>
-            <nav id="image-original-pages" class="image-pages" aria-label="预览分页" hidden></nav>
+          </div>
+          <div class="image-detail-footer">
+            <div class="image-detail-actions">
+              <button type="button" id="image-original-favourite" class="primary" hidden>收藏</button>
+              <button type="button" id="image-original-pass" hidden>Pass</button>
+              <button type="button" id="image-original-move" hidden>移动…</button>
+              <button type="button" id="image-original-delete" class="image-delete-action" hidden>删除</button>
+            </div>
+            <div id="image-original-navigation" hidden>
+              <div class="image-detail-step">
+                <button type="button" id="image-original-prev" aria-label="上一张">← 上一张</button>
+                <small id="image-original-position" role="status"></small>
+                <button type="button" id="image-original-next" aria-label="下一张">下一张 →</button>
+              </div>
+              <button type="button" id="image-original-page-toggle" aria-controls="image-original-pages" aria-expanded="false" hidden>跳页</button>
+              <nav id="image-original-pages" class="image-pages" aria-label="预览分页" hidden></nav>
+            </div>
           </div>
         </dialog>
         <dialog id="image-delete-dialog" aria-labelledby="image-delete-title">
