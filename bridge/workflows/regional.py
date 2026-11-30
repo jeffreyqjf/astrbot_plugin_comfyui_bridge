@@ -8,6 +8,7 @@ from PIL import Image
 
 from .controlnet import CONTROL_BRANCH_TITLES, CONTROL_BRANCHES, controlnet_usage
 from .detailer import ANIMA_DETAILER_FEATURES, ANIMA_DETAILER_TASK_BRANCHES, DETAILER_TASK_BRANCHES
+from .ip_adapter import IP_ADAPTERS
 from .workflow import (
     ADVANCED_V40_WORKFLOW,
     ANIMA_DETAILER_WORKFLOW,
@@ -35,6 +36,12 @@ SAMPLING_FEATURES = [
     {"id": "sampling.hires_pre", "kind": "branch", "branch": "hires_pre", "title": "Hires PreDetailer"},
     {"id": "sampling.hires_post", "kind": "branch", "branch": "hires_post", "title": "Hires PostDetailer"},
     {"id": "sampling.second_sampler", "kind": "branch", "branch": "second_sampler", "title": "2ndSampler"},
+]
+
+
+IP_ADAPTER_FEATURES = [
+    {"id": f"ip_adapter.{key}", "kind": "ip_adapter", "branch": key, "title": spec[-1]}
+    for key, spec in IP_ADAPTERS.items()
 ]
 
 
@@ -120,11 +127,15 @@ def workbench_features(workflow):
         if available is None or all(branch in available for branch in group.values())
         for key, branch in group.items()
     }
+    if name == ADVANCED_V40_WORKFLOW:
+        features.extend(IP_ADAPTER_FEATURES)
+        branches.update({f"ip_adapter.{key}": spec[0] for key, spec in IP_ADAPTERS.items()})
     branches.update({f"controlnet.{key}": spec.branch for key, spec in CONTROL_BRANCHES.get(name, {}).items()})
     if name in REGIONAL_BRANCHES:
         branches["regional"] = REGIONAL_BRANCHES[name]
     return [
-        {**feature, "workflow_branch": branch}
+        {**feature, "workflow_branch": branch,
+         **({"enabled": IP_ADAPTERS[feature["branch"]][1] in workflow.active} if feature["kind"] == "ip_adapter" else {})}
         for feature in features
         if (branch := branches.get(feature["id"])) and (available is None or branch in available)
     ]

@@ -1,5 +1,12 @@
 # 开发状态
 
+## Advanced Gemma V40 单次 IP-Adapter
+
+- 新建任务将现有 Style & Composition（分支 5）和 Advanced（分支 27）作为独立可选功能。Style & Composition 分开选风格图和构图图，Advanced 使用一张图。参考图、权重和模型等配置随草稿记忆，提交只覆盖本次任务。简易添加和网页普通生成命令均支持。
+- 定向测试覆盖各分支独立开启、同开、全关、图片槽和参数校验。Chromium 验证桌面与手机宽度的独立开关和草稿恢复。隔离 AstrBot 加载 17 条工作流、100 个路由。全量 134 项中 131 项通过、2 项跳过，既有模型下载测试失败。
+- 已核对本机 ComfyUI 注册了相关节点。IP-Adapter 模型列表为空，CLIP Vision 只列出 clip_vision_g.safetensors。未运行实际生成或 QQ 投递。
+- Git Commit Message `feat: add V40 IP-Adapter options to task creation`
+
 ## 从图集复制参数到新任务
 
 - 图片详情新增「复制到新建任务」。按原执行记录填写已有的提示词、种子、批量、尺寸、模型、LoRA、参考与控制，以及节点支持的采样和修复参数。可预览或替换保存图中的输入资源，并为支持的参考图编辑遮罩。表单列出本次改动并沿用复现队列路径。

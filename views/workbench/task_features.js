@@ -1,4 +1,5 @@
-export function mountTaskFeatures({bridge, host, onControlChange, pickGallery}) {
+export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, fieldControl, encodeReference,
+  pickAdapterImage, onDraftChange}) {
   const featureNames = {
     regional: "Regional Prompting",
     "upscale.pre": "Ultimate SD Upscale Pre Detailer",
@@ -14,6 +15,11 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery}) 
   detailerNote.hidden = true;
   detailerNote.textContent = "Inpaint / Mask Detailer 使用参考图遮罩，可在参考图预览中绘制；Outpaint 的四边扩展量及采样、放大参数沿用工作流设置。";
   choices.after(detailerNote);
+  const adapterHost = document.createElement("div");
+  adapterHost.className = "task-adapters";
+  regionHost.after(adapterHost);
+  const adapters = new Map();
+  const inheritedAdapters = new Set();
   const selected = new Map();
   let entries = [], active = new Set(), defaults = null, replaceRegional = false;
   const regional = mountRegional({bridge, host: regionHost, pickGallery});
@@ -35,9 +41,13 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery}) 
   }
   return {
     draft() {
-      if (entries.some(item => item.kind === "regional")) return {replaceRegional, editor: regional.draft()};
+      const draft = {};
+      if (entries.some(item => item.kind === "regional")) Object.assign(draft, {replaceRegional, editor: regional.draft()});
+      if (adapters.size) draft.adapters = Object.fromEntries([...adapters].map(([key, row]) => [key, row.draft()]));
+      if (Object.keys(draft).length) return draft;
     },
     async restoreDraft(draft) {
+      for (const [key, row] of adapters) row.restore(draft?.adapters?.[key]);
       if (!entries.some(item => item.kind === "regional")) return;
       replaceRegional = Boolean(draft?.replaceRegional);
       showRegional();
@@ -47,7 +57,10 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery}) 
       entries = features;
       defaults = configDefaults;
       replaceRegional = false;
-      if (!selected.has(name)) selected.set(name, new Set());
+      if (!selected.has(name)) selected.set(name, new Set(features.filter(item => item.kind === "ip_adapter" && item.enabled).map(item => item.id)));
+      adapters.clear();
+      inheritedAdapters.clear();
+      adapterHost.replaceChildren();
       active = defaults === null ? selected.get(name) : new Set(features.filter(({id}) => defaults[id]).map(({id}) => id));
       detailerNote.textContent = features.some(item => item.id.startsWith("anima_detailer."))
         ? "Mask Detailer 使用参考图遮罩；In/Outpaint 共用原版分支，扩展量在工作流参数中设置。Hires 和放大沿用保存的模型、倍率与采样参数。"
@@ -65,10 +78,17 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery}) 
         input.dataset.feature = feature.id;
         const title = featureNames[feature.id] || feature.title;
         label.append(input, document.createTextNode(title.replace(/^(?:Enable\s+)+/i, "")));
+        if (feature.kind === "ip_adapter") {
+          if (defaults?.[feature.id] ?? feature.enabled) inheritedAdapters.add(feature.id);
+          adapters.set(feature.branch, mountAdapter({
+            bridge, host: adapterHost, feature, pickAdapterImage, fieldControl, encodeReference, onDraftChange,
+          }));
+        }
         const apply = () => {
           detailerNote.hidden = !features.some(item => (item.id.startsWith("detailer.") || item.id.startsWith("anima_detailer.")) && active.has(item.id));
           if (feature.kind === "controlnet") onControlChange(feature.branch, input.checked, defaults?.[feature.id]);
           if (feature.kind === "regional") showRegional();
+          if (feature.kind === "ip_adapter") adapters.get(feature.branch).show(input.checked);
         };
         input.addEventListener("change", () => {
           if (input.checked) active.add(feature.id); else active.delete(feature.id);
@@ -78,8 +98,15 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery}) 
         if (feature.kind !== "regional") apply();
       }
     },
-    payload() {
+    async payload() {
       const result = {};
+      const ipAdapters = {};
+      for (const [key, row] of adapters) {
+        const id = `ip_adapter.${key}`;
+        if (active.has(id)) ipAdapters[key] = await row.payload();
+        else if (inheritedAdapters.has(id)) ipAdapters[key] = null;
+      }
+      if (Object.keys(ipAdapters).length) result.ip_adapters = ipAdapters;
       if (entries.some(item => item.kind === "regional")) {
         if (active.has("regional")) {
           if (!defaults?.regional || replaceRegional) result.regional = regional.payload();
@@ -92,6 +119,131 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery}) 
       const ultimate = branchOptions("anima");
       if (ultimate) result.anima_upscale = ultimate.ultimate;
       return result;
+    },
+  };
+}
+
+function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, encodeReference, onDraftChange}) {
+  const row = document.createElement("fieldset");
+  row.className = "task-adapter";
+  const title = document.createElement("legend");
+  title.textContent = feature.title;
+  const fields = document.createElement("div");
+  fields.className = "parameter-grid";
+  const images = document.createElement("div");
+  images.className = "parameter-grid";
+  const status = document.createElement("small");
+  status.setAttribute("role", "status");
+  row.append(title, images, fields, status);
+  host.append(row);
+  const controls = new Map(), sources = new Map(), previews = new Map();
+  let loaded = false, loading, restored;
+
+  function values() {
+    const changes = {};
+    for (const [key, {field, input, original}] of controls) {
+      if (field.kind === "BOOLEAN" ? input.checked === field.value : input.value === original) continue;
+      changes[key] = field.kind === "BOOLEAN" ? input.checked
+        : field.kind === "FLOAT" ? input.valueAsNumber
+        : field.kind === "select" ? field.choices[Number(input.value)] : input.value;
+    }
+    return changes;
+  }
+
+  function applyDraft() {
+    for (const [key, {field, input}] of controls) {
+      const value = restored?.fields?.[key];
+      if (value === undefined) continue;
+      if (field.kind === "BOOLEAN") input.checked = value;
+      else if (field.kind === "select") {
+        const index = field.choices.indexOf(value);
+        if (index >= 0) input.value = String(index);
+      } else input.value = value;
+    }
+    for (const [key, render] of previews) render(sources.get(key));
+  }
+
+  function imageSlot(key, label) {
+    const group = document.createElement("div");
+    group.className = "field";
+    const note = document.createElement("small");
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = "image/png,image/jpeg,image/webp,image/gif";
+    file.setAttribute("aria-label", label);
+    const select = document.createElement("button");
+    select.type = "button";
+    select.textContent = "从图集选择";
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.textContent = "沿用工作流图片";
+    const render = source => {
+      note.textContent = source?.label || "沿用工作流图片";
+      clear.disabled = !source;
+    };
+    function update(source) {
+      if (source) sources.set(key, source); else sources.delete(key);
+      render(source);
+      onDraftChange();
+    }
+    file.onchange = () => {
+      if (file.files[0]) update({file: file.files[0], label: file.files[0].name});
+      file.value = "";
+    };
+    clear.onclick = () => update(null);
+    select.onclick = () => pickAdapterImage(({entry, state, label}) => {
+      if (row.isConnected) update({id: entry.id, state, label});
+    });
+    previews.set(key, render);
+    group.append(label, note, file, select, clear);
+    return group;
+  }
+
+  function load() {
+    if (loaded) return Promise.resolve();
+    if (!loading) {
+      status.textContent = "正在读取工作流参数…";
+      loading = bridge.apiGet("studio/queue/ip-adapter", {branch: feature.branch}).then(data => {
+        images.replaceChildren(...Object.entries(data.slots).map(([key, label]) => imageSlot(key, label)));
+        fields.replaceChildren(...data.fields.map(field => fieldControl(field, controls)));
+        applyDraft();
+        loaded = true;
+        status.textContent = "";
+      }).catch(error => {
+        status.textContent = error.message;
+        throw error;
+      }).finally(() => { loading = null; });
+    }
+    return loading;
+  }
+
+  return {
+    show(enabled) {
+      row.hidden = row.disabled = !enabled;
+      if (enabled) load().catch(() => {});
+    },
+    draft() {
+      return {fields: loaded ? values() : restored?.fields, images: Object.fromEntries(sources)};
+    },
+    restore(draft) {
+      restored = draft;
+      for (const [key, value] of Object.entries(draft?.images ?? {})) sources.set(key, value);
+      if (loaded) applyDraft();
+    },
+    async payload() {
+      await load();
+      const images = {};
+      for (const [key, source] of sources) {
+        if (!previews.has(key)) continue;
+        if (source.file) images[key] = await encodeReference(source.file);
+        else {
+          const {src} = await bridge.apiGet("studio/images/file", {id: source.id, state: source.state, original: "1"});
+          const match = /^data:image\/(?:png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(src);
+          if (!match) throw new Error("IP-Adapter 图集原图格式无效。");
+          images[key] = match[1];
+        }
+      }
+      return {fields: values(), images};
     },
   };
 }

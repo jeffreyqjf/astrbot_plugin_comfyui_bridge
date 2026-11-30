@@ -45,6 +45,10 @@
 .h3-template-menu button { display: block; width: 100%; text-align: start; border-color: transparent; }
 .task-features { padding: 14px; background: var(--soft); }
 .task-features > h3 { margin: 0 0 10px; font-size: 15px; }
+.task-adapters:not(:empty) { display: grid; gap: 10px; }
+.task-adapter { min-width: 0; margin: 8px 0 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.task-adapter legend { padding-inline: 5px; font-weight: 600; }
+.task-adapter > .parameter-grid + .parameter-grid { margin-block-start: 10px; }
 .task-feature-choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .task-feature-choice { display: inline-flex; align-items: center; gap: 7px; padding: 9px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; cursor: pointer; font-size: 13px; }
 .task-feature-choice:has(:checked) { color: var(--accent); border-color: var(--accent); background: var(--tint); }

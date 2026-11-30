@@ -71,6 +71,12 @@ from ..workflows.illustrious import (
     wai_workflow,
     workflow_loras,
 )
+from ..workflows.ip_adapter import (
+    IP_ADAPTER_LOADER_TYPES,
+    IP_ADAPTERS,
+    ip_adapter_fields,
+    prepare_ip_adapters,
+)
 from ..workflows.lightning import (
     add_lightning_output_nodes,
     lightning_fields,
@@ -1631,6 +1637,21 @@ class StudioSettings:
             }
         return bindings, sources, archive
 
+    async def ip_adapter_options(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            key = request.query.get("branch")
+            if key not in IP_ADAPTERS:
+                raise WorkflowError("请选择有效的 IP-Adapter 分支。")
+            _, _, kind, _, slots, _ = IP_ADAPTERS[key]
+            _, _, graph, _, _, _ = await asyncio.to_thread(self._read, ADVANCED_V40_WORKFLOW)
+            schemas = await self.service.client.node_schemas({kind, *IP_ADAPTER_LOADER_TYPES}, cached=True)
+            fields = ip_adapter_fields(graph, key, schemas)
+            return json_response({"fields": list(fields.values()), "slots": slots})
+        except (OSError, ValueError, ComfyError) as exc:
+            return error_response(str(exc), status_code=400)
+
     async def queue_loras(self):
         if not request.username:
             return error_response("请登录 AstrBot 面板。", status_code=401)
@@ -1699,7 +1720,7 @@ class StudioSettings:
             if not self.service.config.get("enabled", True):
                 raise ComfyError("ComfyUI 插件已在面板禁用。")
             body = await request.body()
-            if len(body) > reference_body_limit(self.service.client.max_image_bytes, controls=3):
+            if len(body) > reference_body_limit(self.service.client.max_image_bytes, controls=6):
                 raise WorkflowError("任务数据过大。")
             data = json.loads(body)
             if not isinstance(data, dict):
@@ -1765,6 +1786,10 @@ class StudioSettings:
                 workflow = h3_final_inputs(workflow, data["h3_final"])
                 final_seed = workflow.default_seed
             regional = {"regional": data["regional"]} if "regional" in data else {}
+            if "ip_adapters" in data:
+                if workflow.name != ADVANCED_V40_WORKFLOW or not isinstance(data["ip_adapters"], dict):
+                    raise WorkflowError("IP-Adapter 可选功能仅支持 Advanced Gemma V40。")
+                regional["ip_adapters"] = data["ip_adapters"]
             if "upscale" in data:
                 regional["upscale"] = data["upscale"]
             if "sampling" in data:
@@ -2528,10 +2553,12 @@ class StudioSettings:
     async def v40_generation(self, name, options, *, allow_nsfw=True, controlnets=None):
         _, _, graph, settings, workflow, mapping = await asyncio.to_thread(self._read, name)
         if "v40" not in settings:
+            if "ip_adapters" in options:
+                raise WorkflowError("请更新 Advanced Gemma V40 工作流以使用 IP-Adapter。")
             if controlnets:
                 raise WorkflowError("请更新 V40 工作流以使用独立 ControlNet。")
             return detailer_workflow(graph, settings, mapping, options) if name == DETAILER_WORKFLOW else workflow
-        allowed = REPAIR_OPTIONS | ({"img2img", "regional", "upscale", "sampling"} if name == ADVANCED_V40_WORKFLOW else {"anima_detailer"} if name == ANIMA_DETAILER_WORKFLOW else {"detailer"})
+        allowed = REPAIR_OPTIONS | ({"img2img", "regional", "upscale", "sampling", "ip_adapters"} if name == ADVANCED_V40_WORKFLOW else {"anima_detailer"} if name == ANIMA_DETAILER_WORKFLOW else {"detailer"})
         if options.keys() - allowed:
             raise WorkflowError("V40 支持单次切换局部修复。Advanced V40 也支持 --img2img on/off。")
         if not allow_nsfw:
@@ -2556,7 +2583,27 @@ class StudioSettings:
                 prepare_regional, name, graph, settings, options["regional"], self.service.client.max_image_bytes,
             )
             options = {**{key: value for key, value in options.items() if key != "regional"}, **branches}
+        adapter_switches = {}
+        if "ip_adapters" in options:
+            adapters = options["ip_adapters"]
+            if not isinstance(adapters, dict) or any(IP_ADAPTERS[key][0] not in settings["v40"]["branches"]
+                                                    for key in adapters.keys() & IP_ADAPTERS.keys()):
+                raise WorkflowError("请更新 Advanced Gemma V40 工作流以使用 IP-Adapter。")
+            node_types = {IP_ADAPTERS[key][2] for key in adapters.keys() & IP_ADAPTERS.keys()
+                          if adapters[key] is not None}
+            adapter_schemas = await self.service.client.node_schemas(
+                node_types | IP_ADAPTER_LOADER_TYPES,
+                cached=True,
+            ) if node_types else {}
+            graph, adapter_switches, uploads = await asyncio.to_thread(
+                prepare_ip_adapters, graph, adapters, adapter_schemas, self.service.client.max_image_bytes,
+            )
+            options = {**{key: value for key, value in options.items() if key != "ip_adapters"}, **adapter_switches}
+            images.update(uploads)
         result = v40_workflow(name, graph, settings, mapping, options, controlnets=controlnets, schemas=schemas)
+        for branch, apply, _, _, _, title in IP_ADAPTERS.values():
+            if adapter_switches.get(branch) and apply not in result.active:
+                raise WorkflowError(f"{title} 未连接到最终输出。")
         if name == ANIMA_DETAILER_WORKFLOW and "103" in result.active:
             validate_graph({"103": result.graph["103"]}, await self.service.client.node_schemas({"ModelPatchLoader"}))
         if detailer_task:

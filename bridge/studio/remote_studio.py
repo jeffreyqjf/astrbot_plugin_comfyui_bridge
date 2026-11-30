@@ -43,7 +43,7 @@ API_PATHS = frozenset({
     "studio/lora-tags", "studio/controlnet/profiles", "studio/queue/templates/import",
     "studio/presets/import", "studio/queue", "studio/queue/details", "studio/queue/command", "studio/queue/command/workflow",
     "studio/queue/templates", "studio/queue/cancel",
-    "studio/queue/qq-timeout", "studio/queue/loras",
+    "studio/queue/qq-timeout", "studio/queue/loras", "studio/queue/ip-adapter",
     "studio/queue/cancel-all", "studio/images", "studio/images/file", "studio/images/export",
     "studio/images/thumbnails", "studio/images/delete", "studio/images/refinement",
     "studio/images/refinement/detach",
@@ -99,7 +99,7 @@ class RemoteStudio:
         ipaddress.ip_address(host)
         self.token = token
         app = web.Application(middlewares=[self.authorize], client_max_size=max(
-            reference_body_limit(self.plugin.service.client.max_image_bytes, controls=3), WORKFLOW_UPLOAD_LIMIT,
+            reference_body_limit(self.plugin.service.client.max_image_bytes, controls=6), WORKFLOW_UPLOAD_LIMIT,
             self.plugin.service.client.max_video_bytes + 1024 * 1024,
         ))
         app.on_response_prepare.append(self._headers)
@@ -232,7 +232,7 @@ class RemoteStudio:
         limit = 2 * 1024 * 1024
         if request.method == "POST":
             if route in {"studio/queue", "studio/queue/command", "studio/images/copy-task"}:
-                limit = reference_body_limit(self.plugin.service.client.max_image_bytes, controls=3)
+                limit = reference_body_limit(self.plugin.service.client.max_image_bytes, controls=6)
             elif route in {"studio/workflows/import", "studio/workflows/replace", "studio/workflow/configs/import"}:
                 limit = WORKFLOW_UPLOAD_LIMIT
             elif route == "studio/queue/templates/import":

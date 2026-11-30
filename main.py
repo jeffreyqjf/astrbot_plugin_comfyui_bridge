@@ -273,6 +273,7 @@ class ComfyUIBridge(Star):
             ("studio/lora-tags", self.studio.lora_tags, "GET"),
             ("studio/lora-tags", self.studio.import_lora_tags, "POST"),
             ("studio/controlnet/profiles", self.studio.controlnet_profiles, "GET"),
+            ("studio/queue/ip-adapter", self.studio.ip_adapter_options, "GET"),
             ("studio/controlnet/profiles", self.studio.save_controlnet_profiles, "POST"),
             ("studio/workflows/export", self.studio.export_workflows, "GET"),
             ("studio/workflow/export", self.studio.export_workflow, "GET"),
@@ -642,7 +643,7 @@ class ComfyUIBridge(Star):
         try:
             limit = self.service.client.max_image_bytes
             body = await request.body()
-            if len(body) > reference_body_limit(limit, controls=3):
+            if len(body) > reference_body_limit(limit, controls=6):
                 raise WorkflowError("命令或参考图数据过大。")
             data = json.loads(body)
             if not isinstance(data, dict):
@@ -673,6 +674,7 @@ class ComfyUIBridge(Star):
                 anima_upscale=data.get("anima_upscale"),
                 detailer=data.get("detailer"),
                 anima_detailer=data.get("anima_detailer"),
+                ip_adapters=data.get("ip_adapters"),
             )
             return json_response(result)
         except (ComfyError, OSError, ValueError) as exc:
@@ -743,6 +745,7 @@ class ComfyUIBridge(Star):
         anima_upscale=None,
         detailer=None,
         anima_detailer=None,
+        ip_adapters=None,
     ):
         if not self.config.get("enabled", True):
             raise WorkflowError("ComfyUI 插件已在面板禁用。")
@@ -764,6 +767,8 @@ class ComfyUIBridge(Star):
             raise WorkflowError("H3 素材和提示词设置仅用于生成任务。")
         if controlnets not in (None, {}) and action in {"help", "lora"}:
             raise WorkflowError("独立 ControlNet 仅用于创建生成任务。")
+        if ip_adapters is not None and action in {"help", "lora", "sweep"}:
+            raise WorkflowError("IP-Adapter 可选功能适用于普通生成命令或简易添加。")
         if action == "help":
             return {"message": command_help(argument, lambda name: self.service.resolve(owner, name))}
         if action == "lora":
@@ -814,6 +819,10 @@ class ComfyUIBridge(Star):
             if workflow.name != ANIMA_DETAILER_WORKFLOW:
                 raise WorkflowError("当前工作流不支持 Anima Detailer 任务功能。")
             options = {**options, "anima_detailer": anima_detailer}
+        if ip_adapters is not None:
+            if workflow.name != ADVANCED_V40_WORKFLOW or not isinstance(ip_adapters, dict):
+                raise WorkflowError("IP-Adapter 可选功能仅支持 Advanced Gemma V40。")
+            options = {**options, "ip_adapters": ip_adapters}
         if h3_prompt is not None:
             if workflow.name not in H3_WORKFLOWS or not isinstance(h3_prompt, str) or len(h3_prompt) > 8000:
                 raise WorkflowError("H3 提示词须为不超过 8000 字符的文本。")

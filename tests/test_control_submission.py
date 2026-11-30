@@ -17,6 +17,7 @@ from bridge.controlnet_archive import ControlNetArchive
 from bridge.service import ComfyService
 from bridge.studio.job_details import describe_configuration
 from bridge.studio.studio_settings import StudioSettings
+from bridge.workflows.ip_adapter import prepare_ip_adapters
 from bridge.workflows.regional import image_task_features, workbench_features
 from bridge.workflows.v40 import v40_workflow
 from bridge.workflows.workflow import (
@@ -414,6 +415,44 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn({"id": "sampling.hires_pre", "title": "Hires PreDetailer"}, snapshots[workflow.outputs[0]])
         self.assertNotIn("sampling.hires_post", {row["id"] for row in snapshots[workflow.outputs[0]]})
         self.assertEqual(snapshots["unrelated"], [])
+
+    def test_ip_adapters_render_independently_and_keep_their_reference_slots(self):
+        path = Path(__file__).resolve().parents[1] / "workflows/Advanced_Gemma_V40_AstrBot.json"
+        profile = json.loads(path.read_bytes())
+        graph, settings = profile["prompt"], profile["astrbot"]
+        schemas = {}
+        for key in ("118", "175", "159", "160"):
+            node = graph[key]
+            fields = {name: ["FLOAT", {"min": -2, "max": 2}] if type(value) in (float, int) else [[value]]
+                      for name, value in node["inputs"].items() if not isinstance(value, list)}
+            schemas[node["class_type"]] = {"input": {"required": fields}}
+        image = base64.b64encode(png("blue")).decode()
+        style = {"images": {"116": image, "117": image},
+                 "fields": {"118.weight_style": 0.6, "118.end_at": 0.9}}
+        advanced = {"images": {"173": image}, "fields": {"175.weight": 0.4}}
+        for selections, expected in (
+            ({"style_composition": style}, {"118"}),
+            ({"advanced": advanced}, {"175"}),
+            ({"style_composition": style, "advanced": advanced}, {"118", "175"}),
+            ({"style_composition": None, "advanced": None}, set()),
+        ):
+            patched, switches, uploads = prepare_ip_adapters(graph, selections, schemas, 1000)
+            wf = v40_workflow(ADVANCED_V40_WORKFLOW, patched, settings, options=switches)
+            self.assertEqual(wf.active & {"118", "175"}, expected)
+            self.assertEqual(set(uploads), ({"116", "117"} if "118" in expected else set())
+                             | ({"173"} if "175" in expected else set()))
+            titles = {row["id"] for row in workbench_features(wf) if row["kind"] == "ip_adapter"}
+            self.assertEqual(titles, {"ip_adapter.style_composition", "ip_adapter.advanced"})
+            if "118" in expected:
+                self.assertEqual(wf.graph["118"]["inputs"]["weight_style"], 0.6)
+            if "175" in expected:
+                self.assertEqual(wf.graph["175"]["inputs"]["weight"], 0.4)
+        self.assertEqual(graph["118"]["inputs"]["weight_style"], 1)
+        with self.assertRaisesRegex(WorkflowError, "风格参考图"):
+            prepare_ip_adapters(graph, {"style_composition": {}}, schemas, 1000)
+        with self.assertRaisesRegex(WorkflowError, "开始与结束"):
+            prepare_ip_adapters(graph, {"advanced": {**advanced, "fields": {"175.start_at": 0.9, "175.end_at": 0.3}}},
+                                schemas, 1000)
 
     def test_anima_lllite_preserves_negative_strength(self):
         graph = {

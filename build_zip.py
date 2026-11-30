@@ -57,6 +57,7 @@ def build(target=None):
         "views/workbench/page_memory.js",
         "views/workbench/task_memory.js",
         "bridge/workflows/illustrious.py",
+        "bridge/workflows/ip_adapter.py",
         "bridge/workflows/lightning.py",
         "bridge/workflows/minimax_h3.py",
         "bridge/workflows/h3_toolbox.py",

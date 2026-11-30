@@ -552,10 +552,11 @@ class V40SamplingTaskTests(unittest.TestCase):
         features = {item["id"]: item["workflow_branch"] for item in workbench_features(workflow)}
         self.assertEqual(features, {
             "controlnet.openpose": "17", "controlnet.any": "23", "regional": "24",
+            "ip_adapter.style_composition": "5", "ip_adapter.advanced": "27",
             "upscale.pre": "43", "upscale.post": "upscale_post",
             "sampling.hires_pre": "18", "sampling.hires_post": "40", "sampling.second_sampler": "second_sampler",
         })
-        workflow.v40_branch_ids -= {"17", "43", "second_sampler"}
+        workflow.v40_branch_ids -= {"17", "43", "second_sampler", "5", "27"}
         self.assertEqual(
             {item["id"] for item in workbench_features(workflow)}, {"controlnet.any", "regional"},
         )

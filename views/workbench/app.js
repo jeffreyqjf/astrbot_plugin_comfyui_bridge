@@ -93,6 +93,9 @@ const workflowConfigRoute = "studio/workflow/configs";
 const animaRoute = (name) => name === studio.anima ? "anima" : "";
 const workflowTitle = (name) => names[name] || name;
 const titles = {
+  weight_style: "风格权重", weight_composition: "构图权重", weight: "权重", weight_type: "权重类型",
+  expand_style: "扩展风格", combine_embeds: "嵌入合并", embeds_scaling: "嵌入缩放",
+  start_at: "开始比例", end_at: "结束比例", ipadapter_file: "IP-Adapter 模型",
   unet_name: "扩散模型", weight_dtype: "加载精度", clip_name: "文本编码器", vae_name: "VAE",
   seed: "种子", steps: "步数", cfg: "CFG", sampler: "采样器", scheduler: "调度器",
   sampler_name: "采样器", denoise: "降噪幅度", filename_prefix: "保存文件名前缀",
@@ -2456,7 +2459,11 @@ let queueLoraRequest = 0;
 let queueLoraEntries;
 const taskControlnets = new Map();
 const taskFeatures = mountTaskFeatures({
-  bridge, host: get("queue-features"),
+  bridge, host: get("queue-features"), fieldControl, encodeReference,
+  onDraftChange: queueDraftSave,
+  pickAdapterImage: select => imageReviews.pickResource("gallery", select, {
+    gallery: "images/favourite", galleryScope: "reference", title: "选择 IP-Adapter 参考图",
+  }),
   pickGallery: select => imageReviews.pickResource("gallery", select, {
     useControls: true, gallery: "images/favourite", galleryScope: "regional", title: "选择区域绘制参考底图",
   }),
@@ -3371,7 +3378,7 @@ get("queue-form").addEventListener("submit", async (event) => {
       queueControlnetPayload(),
       h3Media.payload(),
     ]);
-    const payload = { ...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...taskFeatures.payload() };
+    const payload = { ...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...await taskFeatures.payload() };
     const files = [...get("queue-reference-file").files];
     if (taskInputs.reference && files.length > 1) {
       if (files.length > 32) throw new Error("每次最多选择 32 张图片，请分批添加。");
@@ -3445,7 +3452,7 @@ get("remote-command-form").addEventListener("submit", async (event) => {
       h3Prompt.payload(),
     ]);
     return { command: form.get("command"), account: form.get("account") ?? "",
-      ...(imageNsfw ? {image_nsfw: true} : {}), ...reference, ...controlnets, ...media, ...prompt, ...taskFeatures.payload() };
+      ...(imageNsfw ? {image_nsfw: true} : {}), ...reference, ...controlnets, ...media, ...prompt, ...await taskFeatures.payload() };
   }, button, (result) => {
     if (result.queued) get("queue-image-nsfw").checked = false;
     return result.message;
