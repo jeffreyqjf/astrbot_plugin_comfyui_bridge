@@ -7,7 +7,7 @@ from copy import deepcopy
 from PIL import Image
 
 from .controlnet import CONTROL_BRANCHES
-from .detailer import ANIMA_DETAILER_FEATURES
+from .detailer import ANIMA_DETAILER_FEATURES, ANIMA_DETAILER_TASK_BRANCHES, DETAILER_TASK_BRANCHES
 from .workflow import (
     ADVANCED_V40_WORKFLOW,
     ANIMA_DETAILER_WORKFLOW,
@@ -19,6 +19,12 @@ from .workflow import (
 CHANNELS = ("R", "G", "B")
 REGIONS = (("1", "4", "7"), ("2", "5", "18"), ("3", "6", "26"))
 ANIMA_REGIONS = (("0", "3", "6"), ("1", "4", "7"), ("2", "5", "8"))
+REGIONAL_BRANCHES = {ADVANCED_V40_WORKFLOW: "24", ANIMA_WORKFLOW: "119"}
+UPSCALE_BRANCHES = {"pre": "43", "post": "upscale_post"}
+SAMPLING_BRANCHES = {
+    ADVANCED_V40_WORKFLOW: {"hires_pre": "18", "hires_post": "40", "second_sampler": "second_sampler"},
+    ANIMA_WORKFLOW: {"hires_pre": "13", "hires_post": "14", "second_sampler": "15"},
+}
 UPSCALE_FEATURES = [
     {"id": "upscale.pre", "kind": "branch", "branch": "pre", "title": "Ultimate 放大 · Detailer 前"},
     {"id": "upscale.post", "kind": "branch", "branch": "post", "title": "Ultimate 放大 · Detailer 后"},
@@ -94,17 +100,44 @@ def feature_catalog(workflow):
     return result
 
 
+def workbench_features(workflow):
+    name = workflow.name
+    features = feature_catalog(workflow)
+    if not features:
+        return []
+    groups = {
+        ADVANCED_V40_WORKFLOW: {"upscale": UPSCALE_BRANCHES, "sampling": SAMPLING_BRANCHES[ADVANCED_V40_WORKFLOW]},
+        ANIMA_WORKFLOW: {"sampling": SAMPLING_BRANCHES[ANIMA_WORKFLOW], "anima": {"ultimate": "19"}},
+        DETAILER_WORKFLOW: {"detailer": DETAILER_TASK_BRANCHES},
+        ANIMA_DETAILER_WORKFLOW: {"anima_detailer": ANIMA_DETAILER_TASK_BRANCHES},
+    }[name]
+    available = None if name == ANIMA_WORKFLOW else getattr(workflow, "v40_branch_ids", ())
+    branches = {
+        f"{prefix}.{key}": branch
+        for prefix, group in groups.items()
+        if available is None or all(branch in available for branch in group.values())
+        for key, branch in group.items()
+    }
+    branches.update({f"controlnet.{key}": spec.branch for key, spec in CONTROL_BRANCHES.get(name, {}).items()})
+    if name in REGIONAL_BRANCHES:
+        branches["regional"] = REGIONAL_BRANCHES[name]
+    return [
+        {**feature, "workflow_branch": branch}
+        for feature in features
+        if (branch := branches.get(feature["id"])) and (available is None or branch in available)
+    ]
+
+
 def upscale_options(name, value):
-    if (name != ADVANCED_V40_WORKFLOW or not isinstance(value, dict) or value.keys() != {"pre", "post"}
+    if (name != ADVANCED_V40_WORKFLOW or not isinstance(value, dict) or value.keys() != UPSCALE_BRANCHES.keys()
             or any(type(item) is not bool for item in value.values())):
         raise WorkflowError("V40 放大设置须包含 pre、post 两个布尔开关。")
-    return {"43": value["pre"], "upscale_post": value["post"]}
+    return {branch: value[key] for key, branch in UPSCALE_BRANCHES.items()}
 
 
 def sampling_options(name, value):
-    branches = ({"hires_pre": "13", "hires_post": "14", "second_sampler": "15"} if name == ANIMA_WORKFLOW
-                else {"hires_pre": "18", "hires_post": "40", "second_sampler": "second_sampler"})
-    if (name not in {ADVANCED_V40_WORKFLOW, ANIMA_WORKFLOW} or not isinstance(value, dict) or value.keys() != branches.keys()
+    branches = SAMPLING_BRANCHES.get(name)
+    if (branches is None or not isinstance(value, dict) or value.keys() != branches.keys()
             or any(type(item) is not bool for item in value.values())):
         raise WorkflowError("Hires 与 2ndSampler 设置须包含三个布尔开关。")
     return {branch: value[key] for key, branch in branches.items()}
@@ -128,8 +161,8 @@ def regional_text(value):
 
 def prepare_regional(name, graph, settings, value, limit):
     anima = name == ANIMA_WORKFLOW
-    branch = "119" if anima else "24"
-    if not anima and (name != ADVANCED_V40_WORKFLOW or "24" not in settings.get("v40", {}).get("branches", {})):
+    branch = REGIONAL_BRANCHES.get(name)
+    if not anima and (branch is None or branch not in settings.get("v40", {}).get("branches", {})):
         raise WorkflowError("当前工作流没有 RGB 区域提示词分支。")
     if value is None:
         return graph, {branch: False}, {}

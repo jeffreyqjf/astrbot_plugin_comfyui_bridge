@@ -314,7 +314,7 @@ class AnimaSettings(LoraSettings):
         for field in fields.values():
             group = node_groups.get(field["node"].split(":", 1)[0])
             field["category"] = "局部修复" if group == "11" else BRANCH_CATEGORIES.get(group, "基础设置")
-            if field["category"] == "局部修复":
+            if group is not None:
                 field["repair_group"] = group
         for name, setting in settings.get("overrides", {}).items():
             field = fields.get(name)

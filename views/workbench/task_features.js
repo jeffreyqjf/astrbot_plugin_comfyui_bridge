@@ -6,26 +6,47 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery}) 
   };
   const choices = host.querySelector("[data-feature-choices]");
   const regionHost = host.querySelector("[data-regional]");
+  const regionalSource = document.createElement("button");
+  regionalSource.type = "button";
+  regionalSource.hidden = true;
+  regionHost.before(regionalSource);
   const detailerNote = document.createElement("small");
   detailerNote.hidden = true;
   detailerNote.textContent = "Inpaint / Mask Detailer 使用参考图遮罩，可在参考图预览中绘制；Outpaint 的四边扩展量及采样、放大参数沿用工作流设置。";
   choices.after(detailerNote);
   const selected = new Map();
-  let workflow, entries = [];
+  let entries = [], active = new Set(), defaults = null, replaceRegional = false;
   const regional = mountRegional({bridge, host: regionHost, pickGallery});
+  function showRegional() {
+    const checked = active.has("regional") && entries.some(item => item.kind === "regional");
+    regionalSource.hidden = !checked || !defaults?.regional;
+    regionalSource.textContent = replaceRegional ? "沿用配置的区域设置" : "改用本次区域设置";
+    regionHost.hidden = !checked || (defaults?.regional && !replaceRegional);
+    if (!regionHost.hidden) regional.refresh(false);
+  }
+  regionalSource.addEventListener("click", () => {
+    replaceRegional = !replaceRegional;
+    showRegional();
+  });
+  function branchOptions(prefix) {
+    const features = entries.filter(item => item.id.startsWith(prefix + "."));
+    if (!features.some(({id}) => defaults === null || active.has(id) !== defaults[id])) return;
+    return Object.fromEntries(features.map(({id, branch}) => [branch, active.has(id)]));
+  }
   return {
-    configure(name, features = []) {
-      workflow = name;
+    configure(name, features = [], configDefaults = null) {
       entries = features;
+      defaults = configDefaults;
+      replaceRegional = false;
       if (!selected.has(name)) selected.set(name, new Set());
-      const active = selected.get(name);
+      active = defaults === null ? selected.get(name) : new Set(features.filter(({id}) => defaults[id]).map(({id}) => id));
       detailerNote.textContent = features.some(item => item.id.startsWith("anima_detailer."))
         ? "Mask Detailer 使用参考图遮罩；In/Outpaint 共用原版分支，扩展量在工作流参数中设置。Hires 和放大沿用保存的模型、倍率与采样参数。"
         : "Inpaint / Mask Detailer 使用参考图遮罩，可在参考图预览中绘制；Outpaint 的四边扩展量及采样、放大参数沿用工作流设置。";
       choices.replaceChildren();
       detailerNote.hidden = true;
       host.hidden = !features.length;
-      regionHost.hidden = !features.some(item => item.kind === "regional" && active.has(item.id));
+      showRegional();
       for (const feature of features) {
         const label = document.createElement("label");
         label.className = "task-feature-choice";
@@ -37,37 +58,30 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery}) 
         label.append(input, document.createTextNode(title.replace(/^(?:Enable\s+)+/i, "")));
         const apply = () => {
           detailerNote.hidden = !features.some(item => (item.id.startsWith("detailer.") || item.id.startsWith("anima_detailer.")) && active.has(item.id));
-          if (feature.kind === "controlnet") onControlChange(feature.branch, input.checked);
-          if (feature.kind === "regional") {
-            regionHost.hidden = !input.checked;
-            if (input.checked) regional.refresh(false);
-          }
+          if (feature.kind === "controlnet") onControlChange(feature.branch, input.checked, defaults?.[feature.id]);
+          if (feature.kind === "regional") showRegional();
         };
         input.addEventListener("change", () => {
           if (input.checked) active.add(feature.id); else active.delete(feature.id);
           apply();
         });
         choices.append(label);
-        apply();
+        if (feature.kind !== "regional") apply();
       }
     },
     payload() {
-      const active = selected.get(workflow);
-      const result = entries.some(item => item.kind === "regional") ? {regional: active.has("regional") ? regional.payload() : null} : {};
-      if (entries.some(item => item.id.startsWith("upscale."))) result.upscale = {
-        pre: active.has("upscale.pre"), post: active.has("upscale.post"),
-      };
-      if (entries.some(item => item.id.startsWith("sampling."))) result.sampling = {
-        hires_pre: active.has("sampling.hires_pre"), hires_post: active.has("sampling.hires_post"),
-        second_sampler: active.has("sampling.second_sampler"),
-      };
-      if (entries.some(item => item.id === "anima.ultimate")) result.anima_upscale = active.has("anima.ultimate");
-      if (entries.some(item => item.id.startsWith("detailer."))) result.detailer = Object.fromEntries(
-        entries.filter(item => item.id.startsWith("detailer.")).map(item => [item.branch, active.has(item.id)]),
-      );
-      if (entries.some(item => item.id.startsWith("anima_detailer."))) result.anima_detailer = Object.fromEntries(
-        entries.filter(item => item.id.startsWith("anima_detailer.")).map(item => [item.branch, active.has(item.id)]),
-      );
+      const result = {};
+      if (entries.some(item => item.kind === "regional")) {
+        if (active.has("regional")) {
+          if (!defaults?.regional || replaceRegional) result.regional = regional.payload();
+        } else if (defaults?.regional !== false) result.regional = null;
+      }
+      for (const prefix of ["upscale", "sampling", "detailer", "anima_detailer"]) {
+        const options = branchOptions(prefix);
+        if (options) result[prefix] = options;
+      }
+      const ultimate = branchOptions("anima");
+      if (ultimate) result.anima_upscale = ultimate.ultimate;
       return result;
     },
   };

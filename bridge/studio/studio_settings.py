@@ -89,10 +89,10 @@ from ..workflows.parameter_layout import (
     validate_parameter_layout,
 )
 from ..workflows.regional import (
-    feature_catalog,
     prepare_regional,
     sampling_options,
     upscale_options,
+    workbench_features,
 )
 from ..workflows.svi import (
     check_video_rife,
@@ -806,7 +806,7 @@ class StudioSettings:
             "h3_final": h3_final_defaults(workflow),
             "video_duration": timing.describe() if timing else None,
             "h3_toolbox": toolbox_panels(workflow) if workflow.name in TOOLBOX_WORKFLOWS else None,
-            "features": feature_catalog(workflow),
+            "features": workbench_features(workflow),
         }
 
     async def get(self):
@@ -2678,6 +2678,7 @@ class StudioSettings:
             "short_name": self.service.workflow_short_name(workflow.name),
             "kind": "auto_image" if workflow.name == AIO_WORKFLOW else workflow.kind,
             "branches": [],
+            "task_features": workbench_features(workflow),
             "fields": list(self._fields(workflow, schemas, settings, raw_graph).values()),
             "positive_prefix": settings.get("positive_prefix", ""),
             "use_canvas_seed": settings.get("use_canvas_seed", False),

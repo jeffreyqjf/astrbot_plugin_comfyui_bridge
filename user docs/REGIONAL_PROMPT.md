@@ -1,15 +1,16 @@
 # 可选功能与 RGB 区域提示词
 
-选择工作流后，「本次可选功能」只列出已适配的功能。勾选后显示配置，取消勾选会关闭本次任务的对应分支并保留网页草稿。其他修复、放大和视频模式继续在工作流参数中配置。
+「本次可选功能」列出当前工作流适配的分支。选用已保存的工作流配置后，开关以配置中的状态为初值，也可为本次任务重新勾选。对应的模型、放大、采样和修复参数在工作流设置中编辑。
 
 | 工作流 | 本次可选功能 |
 | --- | --- |
 | Advanced Gemma V40 | OpenPose、Any ControlNet、Regional Prompting、Ultimate SD Upscale Pre/Post Detailer、Hires Pre/PostDetailer、2ndSampler |
 | Anima T2I | Anima LLLite、Regional Prompting、Hires Pre/PostDetailer、2ndSampler、Ultimate SD Upscaler |
 | Detailer V40 | HiresFix、Inpaint、Outpaint、Mask Detailer、Ultimate SD Upscale |
+| Anima Detailer | Hires Pre/PostDetailer、In/Outpaint、Mask Detailer、Ultimate SD Upscaler |
 | 其他工作流 | 保留各自提示词、参考图和 H3 等专用输入；没有对应节点时不显示空开关 |
 
-ControlNet 勾选后选择模型预设、控制类型、直用或预处理以及图片。未勾选的分支不会沿用工作流中已开启的同名分支。直接使用旧 API 且未传单次选项时，仍沿用已保存工作流。
+本次新勾选 ControlNet 时，选择模型预设、控制类型、直用或预处理以及图片。配置已启用 ControlNet 时，可替换控制图。配置已启用区域提示词时，点「改用本次区域设置」可绘制新区域。取消勾选会关闭本次任务的对应分支。直接使用 API 时，省略单次选项会沿用已保存工作流。
 
 ## Regional Prompt
 

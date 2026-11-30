@@ -382,8 +382,8 @@ function parameterGroup(fields, title = "", branchId) {
     const label = document.createElement("h3");
     label.textContent = title;
     heading.append(label);
-    if (branchId) {
-      group.dataset.branch = branchId;
+    if (branchId) group.dataset.branch = branchId;
+    if (switches.has(branchId)) {
       const original = switches.get(branchId).input;
       const toggle = document.createElement("label");
       toggle.className = "toggle";
@@ -475,8 +475,8 @@ function renderFields(fields, repairBranches, order, retainOpen, isAio, layout) 
     } else if (name === "局部修复" && repairBranches.length) {
       const branchIds = new Set(repairBranches.map((branch) => branch.id));
       for (const branch of repairBranches) {
-        groups.append(parameterGroup(categoryFields.filter((field) => field.repair_group === branch.id),
-          branch.title, branch.id));
+        const members = categoryFields.filter((field) => field.repair_group === branch.id);
+        if (members.length || switches.has(branch.id)) groups.append(parameterGroup(members, branch.title, branch.id));
       }
       const shared = categoryFields.filter((field) => !branchIds.has(field.repair_group));
       if (shared.length) groups.append(parameterGroup(shared, "共用修复设置"));
@@ -674,7 +674,11 @@ function render(data, workflow = selected) {
   for (const id of ["reference-settings", "sync", "branch-dependencies"]) {
     get(id).hidden = !anima;
   }
-  get("anima-branches").hidden = !data.branches.length;
+  const taskBranches = new Set((data.task_features ?? workflow?.task_inputs?.features ?? []).map(feature => feature.workflow_branch));
+  const settingsBranches = data.branches.filter(branch => !taskBranches.has(branch.id));
+  get("anima-branches").hidden = !settingsBranches.length && !anima;
+  get("workflow-branch-switches").hidden = !settingsBranches.length;
+  get("workflow-task-features-note").hidden = !taskBranches.size;
   const v40 = [advancedV40, detailerWorkflow, animaDetailerWorkflow].includes(data.workflow);
   if (v40 && data.image_inputs) {
     const summary = studio.workflows.find((item) => item.name === data.workflow);
@@ -711,7 +715,7 @@ function render(data, workflow = selected) {
   sweepFamily.value = data.sweep_lora_family || "";
   get("branches").replaceChildren();
   const categories = new Map();
-  for (const branch of data.branches) {
+  for (const branch of settingsBranches) {
     if (!categories.has(branch.category)) {
       const details = document.createElement("details");
       const summary = document.createElement("summary");
@@ -735,8 +739,12 @@ function render(data, workflow = selected) {
   updateBranchSummary();
   const order = anima ? priority : reverse ? ["416", "caption", "400", "444"] : ["7", "13", "1", "2", "3", "6", "5", "10", "11"];
   renderFields(
-    data.fields.map((field) => field.editor === "svi-loras" ? { ...field, choices: data.svi_lora_files } : field),
-    data.branches.filter((branch) => branch.category === "局部修复"),
+    data.fields.map((field) => {
+      if (field.editor === "svi-loras") return { ...field, choices: data.svi_lora_files };
+      return taskBranches.has(field.repair_group) ? { ...field, active: true } : field;
+    }),
+    data.branches.filter((branch) => branch.category === "局部修复" &&
+      (!taskBranches.has(branch.id) || data.fields.some(field => field.repair_group === branch.id))),
     order, sameWorkflow, data.workflow === studio.anima_image, data.parameter_layout,
   );
   filterFields();
@@ -2308,6 +2316,7 @@ const queueWorkflow = get("queue-workflow");
 const queueConfig = get("queue-workflow-config");
 let queueConfigReady = Promise.resolve();
 let queueConfigError = "";
+let appliedQueueConfig;
 const queueConfigKey = name => `comfy-task-config:${name}`;
 const taskMemory = createTaskMemory(bridge, text => notify(text, true));
 let taskMemoryWorkflow, restoringTaskMemory = false, taskMemoryVersion = 0;
@@ -2327,7 +2336,9 @@ function rememberQueueConfig(name, value) {
 async function applyQueueConfig() {
   const workflow = queueWorkflow.value, name = queueConfig.value;
   queueConfigError = "";
+  appliedQueueConfig = null;
   queueWorkflow.disabled = queueConfig.disabled = get("queue-add").disabled = true;
+  get("queue-features").inert = true;
   try {
     if (name) {
       if (unsaved.length) throw new Error("工作流参数尚未保存，请先保存或放弃更改。");
@@ -2337,15 +2348,19 @@ async function applyQueueConfig() {
       const refreshed = await bridge.apiGet("studio");
       Object.assign(studio.workflows.find(row => row.name === workflow), refreshed.workflows.find(row => row.name === workflow) ?? result.workflow);
       activeConfigs.set(workflow, result.name);
+      appliedQueueConfig = {
+        workflow, name, enabled: new Set(result.settings.branches.filter(branch => branch.enabled).map(branch => branch.id)),
+      };
       // Re-read the settings page next time it opens instead of displaying stale values.
       if (current?.workflow === workflow) current = null;
+    }
+    if (queueMode.value === "simple") {
       taskControlWorkflow = undefined;
       const hadPresets = taskInputs.presets;
       renderTaskControlnets();
       renderQueueLoras();
-      if (!hadPresets && taskInputs.presets && queueMode.value === "simple") await loadCreatePresetAccounts("simple");
+      if (!hadPresets && taskInputs.presets) await loadCreatePresetAccounts("simple");
     }
-    if (!name) { taskControlWorkflow = undefined; renderTaskControlnets(); }
     rememberQueueConfig(workflow, name);
     createTaskMessage(name ? `已选用「${name}」，下次继续使用。` : "使用当前参数，可调整本次功能。");
   } catch (error) {
@@ -2354,8 +2369,7 @@ async function applyQueueConfig() {
   } finally {
     queueWorkflow.disabled = queueConfig.disabled = false;
     get("queue-add").disabled = Boolean(queueConfigError) || queueWriting;
-    get("queue-features").hidden = Boolean(queueConfig.value) || !taskInputs.features?.length;
-    if (queueConfig.value) get("queue-controlnets").hidden = true;
+    get("queue-features").inert = false;
   }
 }
 async function loadQueueConfigs() {
@@ -2396,10 +2410,12 @@ const taskFeatures = mountTaskFeatures({
   pickGallery: select => imageReviews.pickResource("gallery", select, {
     useControls: true, gallery: "images/favourite", galleryScope: "regional", title: "选择区域绘制参考底图",
   }),
-  onControlChange(branch, checked) {
+  onControlChange(branch, checked, defaultEnabled) {
     const settings = taskControlnets.get(branch);
     if (!settings) return;
-    settings.enabled.value = checked ? "on" : "off";
+    settings.enabled.value = checked ? "on" : defaultEnabled === false ? "" : "off";
+    settings.inherited = checked && defaultEnabled === true;
+    settings.row.querySelector("[data-control-inherit]").hidden = !settings.inherited;
     settings.row.hidden = !checked;
     settings.fields.hidden = !checked;
     get("queue-controlnets").hidden = ![...taskControlnets.values()].some(item => item.enabled.value === "on");
@@ -2649,11 +2665,18 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
   position.before(get("queue-features"));
   if (selectedName === taskControlWorkflow) return;
   taskControlWorkflow = selectedName;
+  const features = taskInputs.features ?? [];
+  const configEnabled = !isCommand && appliedQueueConfig && appliedQueueConfig.workflow === selectedName &&
+    appliedQueueConfig.name === queueConfig.value ? appliedQueueConfig.enabled : null;
+  const defaults = configEnabled && Object.fromEntries(features.map(({id, workflow_branch}) => [id, configEnabled.has(workflow_branch)]));
+  get("queue-feature-defaults-note").hidden = !defaults;
   const branches = get("queue-controlnet-branches");
   for (const { thumbnail } of taskControlnets.values()) setTaskImagePreview(thumbnail, null);
   branches.replaceChildren();
   taskControlnets.clear();
+  controls.hidden = true;
   for (const [branch, { types, modes, profiles = [] }] of Object.entries(workflow?.controlnets ?? {})) {
+    if (!features.some(feature => feature.kind === "controlnet" && feature.branch === branch)) continue;
     const row = get("queue-controlnet-branch").content.firstElementChild.cloneNode(true);
     row.querySelector("legend").textContent = controlBranchTitle(branch);
     const enabled = row.querySelector("[data-control-enabled]");
@@ -2758,15 +2781,15 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
     clear.addEventListener("click", () => setSource(null));
     branches.append(row);
   }
-  controls.hidden = !taskControlnets.size;
-  taskFeatures.configure(selectedName, taskInputs.features ?? []);
+  taskFeatures.configure(selectedName, features, defaults);
   const status = get("queue-controlnet-config-status");
   status.textContent = studio.controlnet_profile_error || "";
   status.hidden = !status.textContent;
 }
 
 async function queueControlnetPayload() {
-  const entries = [...taskControlnets].filter(([, { enabled }]) => enabled.value);
+  const entries = [...taskControlnets].filter(([, { enabled, inherited, source }]) =>
+    enabled.value && (!inherited || source));
   if (!entries.length) return {};
   const controlnets = await Promise.all(entries.map(async ([branch, { enabled, type, profile, mode, source }]) => {
     if (enabled.value === "off") return [branch, null];
@@ -2978,13 +3001,18 @@ function saveTaskDraft(mode = queueMode.value) {
     });
     return;
   }
+  const saved = taskMemory.read(`workflow:${taskMemoryWorkflow}`);
   const value = {config: rememberedQueueConfig(taskMemoryWorkflow)};
   for (const id of rememberedFields) {
     if (!taskInputs.presets && queuePresetFields.includes(id)) continue;
     value[`field:${id}`] = get(id).value;
   }
   for (const [id, input] of queueLoras) if (Number.isFinite(input.valueAsNumber)) value[`lora:${id}`] = input.valueAsNumber;
-  for (const input of get("queue-features").querySelectorAll("[data-feature]")) value[`feature:${input.dataset.feature}`] = input.checked;
+  if (queueConfig.value) {
+    for (const [key, checked] of Object.entries(saved)) if (key.startsWith("feature:")) value[key] = checked;
+  } else {
+    for (const input of get("queue-features").querySelectorAll("[data-feature]")) value[`feature:${input.dataset.feature}`] = input.checked;
+  }
   for (const [branch, settings] of taskControlnets) for (const field of ["type", "profile", "mode"]) value[`control:${branch}:${field}`] = settings[field].value;
   value["open:queue-lora"] = queueLora.open;
   taskMemory.save(`workflow:${taskMemoryWorkflow}`, value);
@@ -3021,9 +3049,11 @@ async function restoreTaskDraft() {
     taskPresets.updateButton();
     await h3Toolbox.restorePrompt();
     if (!current()) return;
-    for (const input of get("queue-features").querySelectorAll("[data-feature]")) {
-      const checked = value[`feature:${input.dataset.feature}`];
-      if (typeof checked === "boolean" && checked !== input.checked) { input.checked = checked; input.dispatchEvent(new Event("change", {bubbles: true})); }
+    if (queueMode.value === "simple" && !queueConfig.value) {
+      for (const input of get("queue-features").querySelectorAll("[data-feature]")) {
+        const checked = value[`feature:${input.dataset.feature}`];
+        if (typeof checked === "boolean" && checked !== input.checked) { input.checked = checked; input.dispatchEvent(new Event("change", {bubbles: true})); }
+      }
     }
     for (const [branch, settings] of taskControlnets) for (const field of ["type", "profile", "mode"]) {
       restore(settings[field], value[`control:${branch}:${field}`]);
@@ -3190,10 +3220,10 @@ get("queue-form").addEventListener("submit", async (event) => {
   changeQueue("studio/queue", async () => {
     const [reference, controlnets, media] = await Promise.all([
       taskInputs.reference ? queueReferencePayload(taskInputs.mask) : {},
-      queueConfig.value ? {} : queueControlnetPayload(),
+      queueControlnetPayload(),
       h3Media.payload(),
     ]);
-    const payload = { ...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...(queueConfig.value ? {} : taskFeatures.payload()) };
+    const payload = { ...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...taskFeatures.payload() };
     const files = [...get("queue-reference-file").files];
     if (taskInputs.reference && files.length > 1) {
       if (files.length > 32) throw new Error("每次最多选择 32 张图片，请分批添加。");

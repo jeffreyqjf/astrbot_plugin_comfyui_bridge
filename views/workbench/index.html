@@ -127,9 +127,9 @@
           </details>
       <section id="anima-branches">
         <h2>工作流分支</h2>
-        <p>勾选后点「保存设置」，下次打开会保留已保存的分支。关闭分支时会保留它的参数。</p>
-        <details>
+        <details id="workflow-branch-switches">
           <summary id="branch-summary">分支开关</summary>
+          <p>勾选后点「保存设置」，关闭分支时会保留它的参数。</p>
           <div id="branches" class="grid"></div>
           <footer><button type="submit" class="primary" id="save-branches">保存设置</button></footer>
         </details>
@@ -149,6 +149,7 @@
       </section>
       <section>
         <h2>节点参数 <span id="count"></span></h2>
+        <p id="workflow-task-features-note" class="section-note" hidden>在「新建任务 → 本次可选功能」选择本次启用的分支。这里可编辑分支的模型、采样和放大参数。</p>
         <label class="toggle" id="dormant-control"><input type="checkbox" id="show-dormant"> 显示旁路分支的参数</label>
         <label class="field parameter-search">查找参数
           <input type="search" id="filter" placeholder="例如：宽度、CFG、节点编号">
@@ -736,7 +737,7 @@
               <div class="grid">
                 <label class="field">工作流<select id="queue-workflow" required></select></label>
                 <p id="queue-output-note" class="section-note" hidden></p>
-                <label class="field">工作流配置<select id="queue-workflow-config"><option value="">当前参数（自行调整）</option></select><small>记住此浏览器中每条工作流的选择。选用配置会更新工作流默认参数，并沿用其中的分支设置。</small></label>
+                <label class="field">工作流配置<select id="queue-workflow-config"><option value="">当前参数（自行调整）</option></select><small>选用配置会更新工作流默认参数。以下可选功能可按本次任务调整。</small></label>
                 <label class="field" hidden><span id="queue-video-duration-title">视频时长（秒）</span>
                   <input type="number" id="queue-video-duration" step="any" inputmode="decimal" aria-describedby="queue-video-duration-note" disabled>
                   <small id="queue-video-duration-note">留空沿用工作流默认值。实际时长按模型支持的帧数对齐。</small>
@@ -784,6 +785,7 @@
               </section>
               <section id="queue-features" class="wide task-features" hidden>
                 <h3>本次可选功能</h3>
+                <small id="queue-feature-defaults-note" hidden>初始开关沿用所选配置，调整只影响本次任务。</small>
                 <div data-feature-choices class="task-feature-choices" aria-label="选择本次启用的功能"></div>
               <div id="queue-controlnets" hidden>
                 <div class="panel-heading">
@@ -804,6 +806,7 @@
                     </select>
                   </label>
                   <div data-control-fields hidden>
+                    <small data-control-inherit hidden>选择新控制图可替换本次输入。留空会沿用配置里的控制图与参数。</small>
                     <div class="grid">
                       <label class="field">控制类型 <select data-control-type></select></label>
                       <label class="field" data-control-profile-field hidden>预设 <select data-control-profile></select></label>

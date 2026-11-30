@@ -40,6 +40,7 @@ from bridge.workflows.regional import (
     regional_text,
     sampling_options,
     upscale_options,
+    workbench_features,
 )
 from bridge.workflows.v40 import advanced_v40_loras, upgrade_detailer, v40_workflow
 from bridge.workflows.workflow import (
@@ -527,6 +528,19 @@ class V40TaskUpscaleTests(unittest.TestCase):
 
 
 class V40SamplingTaskTests(unittest.TestCase):
+    def test_workbench_options_match_branches_available_in_saved_graph(self):
+        workflow = workflow_from_profile(ADVANCED_V40_WORKFLOW, profile(ADVANCED_V40_WORKFLOW))
+        features = {item["id"]: item["workflow_branch"] for item in workbench_features(workflow)}
+        self.assertEqual(features, {
+            "controlnet.openpose": "17", "controlnet.any": "23", "regional": "24",
+            "upscale.pre": "43", "upscale.post": "upscale_post",
+            "sampling.hires_pre": "18", "sampling.hires_post": "40", "sampling.second_sampler": "second_sampler",
+        })
+        workflow.v40_branch_ids -= {"17", "43", "second_sampler"}
+        self.assertEqual(
+            {item["id"] for item in workbench_features(workflow)}, {"controlnet.any", "regional"},
+        )
+
     def test_sampling_and_upscale_combinations(self):
         data = profile(ADVANCED_V40_WORKFLOW)
         for pre, post, second, ultimate_pre, ultimate_post in product([False, True], repeat=5):

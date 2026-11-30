@@ -187,6 +187,7 @@ def v40_workflow(name, graph, settings, mapping=None, options=None, *, controlne
         require_prompt=name not in DETAILER_WORKFLOWS,
     )
     workflow.mapping = source_mapping
+    workflow.v40_branch_ids = frozenset(enabled)
     workflow.active.update(rendered)
     add_controlnet_previews(workflow, controlnets)
     return workflow
