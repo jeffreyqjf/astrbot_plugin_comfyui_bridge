@@ -2,8 +2,9 @@
 
 import re
 from dataclasses import dataclass
+from math import isfinite
 
-from .workflow import ADVANCED_V40_WORKFLOW, ANIMA_WORKFLOW, WorkflowError
+from .workflow import ADVANCED_V40_WORKFLOW, ANIMA_WORKFLOW, WorkflowError, is_link
 from .workflow_fields import combo_options
 
 
@@ -37,6 +38,7 @@ CONTROL_BRANCHES = {
         }),
     },
 }
+CONTROL_BRANCH_TITLES = {"openpose": "OpenPose", "any": "Any ControlNet", "lllite": "Anima LLLite"}
 AIO_PREPROCESSORS = {"canny": "CannyEdgePreprocessor", "depth": "DepthAnythingV2Preprocessor"}
 MODES = ("direct", "preprocess")
 CONTROL_ADJUSTMENTS = ("strength", "start_percent", "end_percent")
@@ -191,6 +193,57 @@ def _choices(schemas, kind, field):
 
 def _loader_fields(name):
     return ("ModelPatchLoader", "name") if name == ANIMA_WORKFLOW else ("ControlNetLoader", "control_net_name")
+
+
+def controlnet_usage(name, key, graph, active, source):
+    branch = CONTROL_BRANCHES[name][key]
+    apply_kind = "AnimaLLLiteApply" if name == ANIMA_WORKFLOW else "ControlNetApplyAdvanced"
+    if branch.apply not in active or graph[branch.apply].get("class_type") != apply_kind:
+        return None
+    apply = graph[branch.apply]["inputs"]
+    result = {field: value for field in CONTROL_ADJUSTMENTS if type(value := apply.get(field)) is int
+              or type(value) is float and isfinite(value)}
+    _, model_field = _loader_fields(name)
+    model_link = apply.get("model_patch" if name == ANIMA_WORKFLOW else "control_net")
+    model_node = str(model_link[0]) if is_link(model_link) else None
+    model = graph[model_node]["inputs"].get(model_field) if model_node in active else None
+    if isinstance(model, str) and model:
+        result["model"] = model
+        model = model.replace("\\", "/")
+
+    image = apply.get("image")
+    image_node = str(image[0]) if is_link(image) else None
+    if image_node == branch.switch and image_node in active:
+        switch = graph[image_node]["inputs"]
+        image = switch.get("image_a" if switch.get("boolean") else "image_b") if type(switch.get("boolean")) is bool else None
+        image_node = str(image[0]) if is_link(image) else None
+    if image_node == branch.image:
+        result["mode"] = "direct"
+    elif image_node == branch.preprocessor and image_node in active:
+        node = graph[image_node]
+        inputs = node["inputs"]
+        processor = inputs.get("preprocessor", node.get("class_type"))
+        if processor == "none":
+            result["mode"] = "direct"
+        elif isinstance(processor, str):
+            result.update(mode="preprocess", preprocessor=processor)
+            if type(inputs.get("resolution")) is int:
+                result["resolution"] = inputs["resolution"]
+            for field in ("detect_body", "detect_hand", "detect_face"):
+                if inputs.get(field) in ("enable", "disable"):
+                    result[field] = inputs[field]
+
+    control_type = source.get("type")
+    if not control_type:
+        control_type = next((kind for kind, models in branch.types.items()
+                             if model in models or result.get("preprocessor") == AIO_PREPROCESSORS.get(kind, "")), None)
+    if not control_type and len(branch.types) == 1:
+        control_type = next(iter(branch.types))
+    if control_type:
+        result["type"] = control_type
+    if source.get("profile"):
+        result["profile"] = source["profile"]
+    return result
 
 
 def controlnet_profile_choices(name, key, schemas):

@@ -28,6 +28,8 @@ from .workflows.anima_aio import AIO_MAPPING, AIO_WORKFLOW
 from .workflows.controlnet import CONTROL_BRANCHES
 from .workflows.detailer import prepare_detailer_models
 from .workflows.h3_toolbox import TOOLBOX_CUT, TOOLBOX_OUTPUTS
+from .workflows.regional import image_task_features, workbench_features
+from .workflows.v40 import V40_WORKFLOWS
 from .workflows.workflow import (
     ANIMA_DETAILER_WORKFLOW,
     ANIMA_WORKFLOW,
@@ -685,14 +687,19 @@ class ComfyService:
                 image_folder=self.image_reviews.pending_folder(image_folder) if image_folder else None,
                 image_prefix=self.image_reviews.filename_prefix(wf.name, job_id) if image_folder else None,
             )
-            prepared.append((job_id, wf, graph, actual_seed, image_folder, preset))
+            features = image_task_features(
+                wf.name, graph, wf.outputs, features=workbench_features(wf),
+                branch_nodes=getattr(wf, "task_branch_nodes", None), control_sources=control_sources,
+            ) if not wf.is_video and wf.name in {ANIMA_WORKFLOW, *V40_WORKFLOWS} else {}
+            prepared.append((job_id, wf, graph, actual_seed, image_folder, preset, features))
         jobs = []
-        for job_id, wf, graph, actual_seed, image_folder, preset in prepared:
+        for job_id, wf, graph, actual_seed, image_folder, preset, features in prepared:
             job = Job(
                 job_id, owner, wf.name, actual_seed, kind=wf.kind,
                 timeout_seconds=timeout_seconds, preset=preset,
                 configuration={
                     "workflow_config": getattr(self.workflows.get(wf.name), "workflow_config", None),
+                    **({"image_task_features": features} if features else {}),
                     "graph": graph, "outputs": list(wf.outputs), "active": list(wf.active),
                     "positive": [(item.node, item.name) for item in wf.positive],
                     "negative": [(item.node, item.name) for item in wf.negative],
@@ -764,6 +771,8 @@ class ComfyService:
                 graph[node]["inputs"]["image"] = uploaded[digest]
             if not video:
                 trace["image_loras"] = image_loras(graph, outputs)
+                if features := (job.configuration or {}).get("image_task_features"):
+                    trace["image_task_features"] = features
                 trace["prompt_fields"] = {role: (job.configuration or {}).get(role, []) for role in ("positive", "negative")}
             await asyncio.to_thread(self.metadata_dir.mkdir, exist_ok=True)
             await asyncio.to_thread(atomic_write, metadata_path, profile_bytes({
@@ -924,6 +933,8 @@ class ComfyService:
                 "workflow_config": (job.configuration or {}).get("workflow_config"),
                 "loras": [loras[ref["output_node"]] for ref in refs],
                 **({"prompts": prompts} if prompts else {}),
+                **({"task_features": [features.get(ref["output_node"], []) for ref in refs]}
+                   if (features := (job.configuration or {}).get("image_task_features")) else {}),
                 **({"reference_info": reference_info} if reference_info else {}),
                 **({"controlnets": [controlnets] * len(refs)} if controlnets else {}),
             },

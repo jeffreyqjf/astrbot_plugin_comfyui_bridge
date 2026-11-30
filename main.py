@@ -296,6 +296,8 @@ class ComfyUIBridge(Star):
             ("studio/gallery-pages", self.studio.gallery_pages, "POST"),
             ("studio/task-memory", self.studio.task_memory, "GET"),
             ("studio/task-memory", self.studio.task_memory, "POST"),
+            ("studio/task-draft", self.studio.task_draft, "GET"),
+            ("studio/task-draft", self.studio.task_draft, "POST"),
             ("studio/model-links", self.studio.model_links.api, "GET"),
             ("studio/model-links", self.studio.model_links.api, "POST"),
             ("studio/model-links/open", self.studio.model_links.open_page, "POST"),

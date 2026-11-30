@@ -122,6 +122,7 @@ class ImageReviewPaginationTests(unittest.TestCase):
                 "8": {"inputs": {"text": "full original prompt"}},
             },
             "prompt_fields": {"positive": [["8", "text"]]}, "image_loras": {"5": [self.lora_a]},
+            "image_task_features": {"5": [{"id": "regional", "title": "区域提示词 · RGB"}]},
         }
         trace.write_text(json.dumps(data), encoding="utf-8")
         self.review.pending(10)
@@ -137,12 +138,15 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.assertEqual(item["generation"]["loras"], [self.lora_a])
         self.assertEqual(item["generation"]["preset"]["name"], "Historical preset")
         self.assertEqual(item["prompts"]["positive"], ["full original prompt"])
+        self.assertEqual(item["generation"]["task_features"], data["image_task_features"]["5"])
         self.assertEqual(source.read_bytes(), content)
 
         self.review.rate(f"{identity}:1", "favourite")
         unfinished.write_bytes(content)
         info = self.review.pending(10, filters={"config": {"IL横图"}})["jobs"][0]["images"]
         self.assertEqual([image["id"] for image in info], [f"{identity}:2"])
+        second = self.review.details(f"{identity}:2", "unevaluate")
+        self.assertEqual(second["generation"]["task_features"], item["generation"]["task_features"])
         self.assertEqual(self.review.gallery("SFW", 1)["images"][0]["id"], f"{identity}:1")
         self.assertTrue(other_folder.is_file())
 

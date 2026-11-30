@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 from astrbot.api.web import error_response, json_response, request, stream_response
+from starlette.responses import Response
 
 from .. import PACKAGE_ROOT
 from ..client import ComfyError, image_suffix
@@ -302,6 +303,57 @@ class StudioSettings:
         except (OSError, ValueError, AttributeError) as exc:
             return error_response(str(exc), status_code=400)
 
+    async def task_draft(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        limit = reference_body_limit(self.service.client.max_image_bytes, controls=3)
+        try:
+            if request.method == "GET":
+                key = request.query.get("key", "")
+            else:
+                raw = await request.body()
+                if len(raw) > limit:
+                    raise WorkflowError("图片草稿过大。")
+                data = json.loads(raw)
+                key = data.get("key")
+            mode, _, workflow = key.partition(":") if isinstance(key, str) else ("", "", "")
+            if mode not in {"simple", "command"} or workflow not in self.service.workflows:
+                raise WorkflowError("图片草稿的工作流或添加方式无效。")
+            owner = hashlib.sha256(str(request.username).encode()).hexdigest()
+            name = hashlib.sha256(key.encode()).hexdigest()
+            path = self.service.data_dir / "task_drafts" / owner / f"{name}.json"
+            if path.resolve() != path.absolute():
+                raise WorkflowError("图片草稿目录不能使用链接。")
+
+            def read():
+                try:
+                    with path.open("rb") as stored:
+                        payload = stored.read(limit + 1)
+                except FileNotFoundError:
+                    return b'{"draft":null}'
+                if len(payload) > limit:
+                    raise WorkflowError("图片草稿过大。")
+                return payload
+
+            if request.method == "GET":
+                payload = await asyncio.to_thread(read)
+                return Response(payload, media_type="application/json", headers={"Cache-Control": "no-store"})
+            if not isinstance(data.get("draft"), dict):
+                raise WorkflowError("图片草稿格式无效。")
+
+            def write():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                occupied = sum(file.stat().st_size for file in path.parent.glob("*.json") if file != path)
+                if occupied + len(raw) > 4 * limit:
+                    raise WorkflowError("图片草稿存储已满，请清除其他工作流草稿中的图片后重试。")
+                atomic_write(path, raw)
+
+            async with self.task_draft_lock:
+                await asyncio.to_thread(write)
+            return json_response({})
+        except (OSError, ValueError, AttributeError, RecursionError) as exc:
+            return error_response(str(exc), status_code=400)
+
     async def gallery_pages(self):
         if not request.username:
             return error_response("请登录 AstrBot 面板。", status_code=401)
@@ -391,6 +443,7 @@ class StudioSettings:
         self.h3_media = H3Media(service)
         self.h3_toolbox = ToolboxStudio(self)
         self.regional_presets = RegionalPresets(service)
+        self.task_draft_lock = asyncio.Lock()
         self.lora_families = {
             "anima": anima,
             "illustrious": LoraSettings(service, "illustrious", "Illustrious"),
@@ -1573,6 +1626,7 @@ class StudioSettings:
                 "data": data, "type": binding["type"], "kind": kind,
                 "label": label,
                 "asset_id": value if kind == "asset_id" else None,
+                **({"profile": binding["profile"]["label"]} if "profile" in binding else {}),
             }
         return bindings, sources, archive
 

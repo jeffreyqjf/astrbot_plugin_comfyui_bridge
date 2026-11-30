@@ -6,7 +6,7 @@ from copy import deepcopy
 
 from PIL import Image
 
-from .controlnet import CONTROL_BRANCHES
+from .controlnet import CONTROL_BRANCH_TITLES, CONTROL_BRANCHES, controlnet_usage
 from .detailer import ANIMA_DETAILER_FEATURES, ANIMA_DETAILER_TASK_BRANCHES, DETAILER_TASK_BRANCHES
 from .workflow import (
     ADVANCED_V40_WORKFLOW,
@@ -14,11 +14,13 @@ from .workflow import (
     ANIMA_WORKFLOW,
     DETAILER_WORKFLOW,
     WorkflowError,
+    is_link,
 )
 
 CHANNELS = ("R", "G", "B")
 REGIONS = (("1", "4", "7"), ("2", "5", "18"), ("3", "6", "26"))
 ANIMA_REGIONS = (("0", "3", "6"), ("1", "4", "7"), ("2", "5", "8"))
+ANIMA_TASK_BRANCHES = {"119": "20", "13": "93", "14": "94", "15": "51", "19": "91"}
 REGIONAL_BRANCHES = {ADVANCED_V40_WORKFLOW: "24", ANIMA_WORKFLOW: "119"}
 UPSCALE_BRANCHES = {"pre": "43", "post": "upscale_post"}
 SAMPLING_BRANCHES = {
@@ -84,7 +86,7 @@ def feature_catalog(workflow):
         return result
     result = [
         {"id": f"controlnet.{key}", "kind": "controlnet", "branch": key,
-         "title": {"openpose": "OpenPose", "any": "Any ControlNet", "lllite": "Anima LLLite"}.get(key, key)}
+         "title": CONTROL_BRANCH_TITLES[key]}
         for key in CONTROL_BRANCHES.get(workflow.name, {})
     ]
     if workflow.name == ADVANCED_V40_WORKFLOW:
@@ -126,6 +128,40 @@ def workbench_features(workflow):
         for feature in features
         if (branch := branches.get(feature["id"])) and (available is None or branch in available)
     ]
+
+
+def image_task_features(name, graph, outputs, *, features=(), branch_nodes=None, control_sources=None):
+    """Describe the optional branches that feed each saved image."""
+    controls = CONTROL_BRANCHES.get(name, {})
+    if not controls and not features:
+        return {}
+    branch_nodes = branch_nodes or {}
+    if name == ANIMA_WORKFLOW:
+        branch_nodes = {key: (node,) for key, node in ANIMA_TASK_BRANCHES.items()}
+    titles = {row["id"]: row["title"] for row in features}
+    result = {}
+    for output in outputs:
+        active = set()
+        pending = [output]
+        while pending:
+            key = pending.pop()
+            node = graph.get(key)
+            inputs = node.get("inputs") if isinstance(node, dict) else None
+            if key in active or not isinstance(inputs, dict):
+                continue
+            active.add(key)
+            pending.extend(str(value[0]) for value in inputs.values() if is_link(value))
+        rows = []
+        for key in controls:
+            usage = controlnet_usage(name, key, graph, active, (control_sources or {}).get(key, {}))
+            if usage is not None:
+                identity = f"controlnet.{key}"
+                rows.append({"id": identity, "title": titles.get(identity, CONTROL_BRANCH_TITLES[key]), "control": usage})
+        for row in features:
+            if row["kind"] != "controlnet" and active.intersection(branch_nodes.get(row["workflow_branch"], ())):
+                rows.append({"id": row["id"], "title": row["title"]})
+        result[output] = rows
+    return result
 
 
 def upscale_options(name, value):

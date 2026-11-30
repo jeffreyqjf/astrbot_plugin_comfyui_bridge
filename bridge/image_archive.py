@@ -21,6 +21,8 @@ from PIL import Image, ImageOps
 from .client import image_suffix, output_refs, video_suffix
 from .controlnet_archive import ASSET_ID, CONTROL_TOKEN
 from .video_layout import moved_video_path
+from .workflows.controlnet import CONTROL_BRANCHES
+from .workflows.regional import image_task_features
 from .workflows.workflow import H3_CLIP_FOLDER, WorkflowError, image_loras, workflow_slug
 from .workflows.workflow_store import atomic_write, profile_bytes
 
@@ -444,6 +446,7 @@ class ImageReviews:
                 return record
             names = record["files"]
             loras = record["generation"]["loras"][0]
+            task_features = next(iter(record["generation"].get("task_features", [])), None)
         else:
             trace = self._read_trace(self.metadata_dir / f"{job_id}.json")
             if (
@@ -464,6 +467,7 @@ class ImageReviews:
             saved_loras = trace.get("image_loras")
             candidates = [saved_loras.get(key, []) for key in savers] if isinstance(saved_loras, dict) else [[]]
             loras = candidates[0] if all(isinstance(row, list) and row == candidates[0] for row in candidates) else []
+            task_features = _shared_task_features(trace, trace["workflow"], trace["prompt"], savers)
             names = []
             record = {
                 "id": job_id, "owner": None, "workflow": trace["workflow"], "layout": "flat",
@@ -472,6 +476,7 @@ class ImageReviews:
                     "seed": trace.get("seed"), "preset": trace.get("preset"),
                     "workflow_config": trace.get("workflow_config"), "loras": [],
                     "prompts": generation_prompts(trace["prompt"], trace.get("prompt_fields")),
+                    **({"task_features": []} if task_features is not None else {}),
                 },
             }
         prefix = self.filename_prefix(record["workflow"], job_id)
@@ -502,6 +507,8 @@ class ImageReviews:
             updated["files"].append(name)
             updated["digests"][name] = digest
             updated["generation"]["loras"].append(loras)
+            if task_features is not None:
+                updated["generation"]["task_features"].append(task_features)
         try:
             self._write_record(job_id, updated)
         except OSError:
@@ -925,13 +932,27 @@ class ImageReviews:
                 item["generation"] = {"workflow": embedded["workflow"]}
                 if type(embedded.get("seed")) is int:
                     item["generation"]["seed"] = str(embedded["seed"])
-            snapshot = (record or {}).get("generation", {}).get("prompts")
-            if record and not isinstance(snapshot, dict):
+            saved = (record or {}).get("generation", {})
+            snapshot = saved.get("prompts")
+            workflow = item.get("generation", {}).get("workflow")
+            slots = saved.get("task_features")
+            features = slots[index - 1] if record and isinstance(slots, list) and index <= len(slots) else None
+            if record and (not isinstance(snapshot, dict) or (
+                features is None and workflow in CONTROL_BRANCHES
+            )):
                 trace = self.metadata_dir / f"{record['id']}.json"
                 metadata = self._read_trace(trace)
                 if metadata is not None:
                     graph = metadata.get("prompt", graph)
                     embedded = metadata
+            if features is None and workflow and isinstance(graph, dict) and isinstance(embedded, dict):
+                outputs = embedded.get("image_loras")
+                if not isinstance(outputs, dict):
+                    outputs = [key for key, node in graph.items()
+                               if isinstance(node, dict) and node.get("class_type") == "SaveImage"]
+                features = _shared_task_features(embedded, workflow, graph, outputs)
+            if isinstance(features, list):
+                item["generation"]["task_features"] = features
             if isinstance(snapshot, dict):
                 item["prompts"] = snapshot
             elif isinstance(graph, dict):
@@ -1552,6 +1573,19 @@ class ImageReviews:
             if digest is not None and hashlib.sha256(data).hexdigest() != digest:
                 raise WorkflowError("原图内容已变更。")
             return IMAGE_TYPES[path.suffix.lower()], data
+
+
+def _shared_task_features(metadata, workflow, graph, outputs):
+    if not outputs:
+        return None
+    snapshots = metadata.get("image_task_features")
+    if not isinstance(snapshots, dict):
+        sources = {row["branch"]: row for row in _controlnet_links(metadata.get("controlnets"))}
+        snapshots = image_task_features(workflow, graph, outputs, control_sources=sources)
+    rows = [snapshots.get(output) for output in outputs]
+    if isinstance(rows[0], list) and all(row == rows[0] for row in rows):
+        return rows[0]
+    return None
 
 
 def generation_prompts(graph, fields):

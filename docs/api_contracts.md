@@ -1,6 +1,10 @@
 # API 契约
 
-从 v4.6.0 起，`GET studio/task-memory` 随 `memory` 返回当前登录用户的草稿分区标识 `scope`。工作台用它在浏览器本地保存包含 File 和 Blob 的草稿。POST 继续接受原有文本和数值字段。
+`GET studio/images/details` 在有记录时返回 `generation.task_features`。每项含 `id` 和 `title`，ControlNet 类分支另含 `control`，保存可确认的模型、预设、类型、处理方式、强度、起止比例和预处理参数。这些字段仅用于详情。
+
+从 v4.6.0 起，`GET studio/task-memory` 随 `memory` 返回当前登录用户的草稿分区标识 `scope`。独立工作台用它在浏览器本地保存包含 File 和 Blob 的草稿。POST 继续接受原有文本和数值字段。
+
+AstrBot 内嵌面板使用登录保护的 `GET studio/task-draft?key=…` 和 `POST studio/task-draft`。键为 `simple:工作流名` 或 `command:工作流名`，仅接受已加载工作流。POST 接受 `{key,draft}`，File 和 Blob 在草稿 JSON 中保存为 Base64 数据及文件元信息。GET 返回最近保存的草稿，首次使用返回 `{draft:null}`。此接口只向 AstrBot 面板注册。
 
 v4.5.0 的 `POST studio/images` 接受 `rating: "SFW" | "NSFW"`。分级操作要求 `source` 和 `state` 指向同一图集。索引内按文件记录分级位置，保留原任务图片 ID。未索引图片的新 ID 按新路径重新计算。
 

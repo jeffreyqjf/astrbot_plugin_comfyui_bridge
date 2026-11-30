@@ -1174,6 +1174,49 @@ export function mountImageReviews({
     }
   }
 
+  function optionalFeatures(rows) {
+    const features = Array.isArray(rows) ? rows.filter(row => typeof row?.title === "string") : [];
+    if (!features.length) return null;
+    const section = document.createElement("details");
+    section.className = "image-detail-section";
+    const title = document.createElement("summary");
+    title.textContent = "本次可选功能";
+    section.append(title);
+    const branches = features.filter(row => !row.control).map(row => row.title);
+    if (branches.length) {
+      const fields = document.createElement("dl");
+      fields.className = "image-generation-info";
+      appendFields(fields, [["启用分支", branches.join("、")]]);
+      section.append(fields);
+    }
+    const percent = new Intl.NumberFormat("zh-CN", {style: "percent", maximumFractionDigits: 8});
+    for (const {title, control} of features) {
+      if (!control) continue;
+      const group = document.createElement("div");
+      group.className = "image-task-control";
+      const heading = document.createElement("h3");
+      heading.textContent = title;
+      const fields = document.createElement("dl");
+      fields.className = "image-generation-info";
+      appendFields(fields, [
+        ["类型", control.type ? controlTypeTitle(control.type) : null],
+        ["预设", control.profile],
+        ["模型", control.model],
+        ["强度", control.strength],
+        ["开始比例", Number.isFinite(control.start_percent) ? percent.format(control.start_percent) : null],
+        ["结束比例", Number.isFinite(control.end_percent) ? percent.format(control.end_percent) : null],
+        ["处理方式", {direct: "直接使用控制图", preprocess: "预处理参考图"}[control.mode]],
+        ["预处理器", control.preprocessor],
+        ["预处理分辨率", control.resolution],
+        ...[["detect_body", "身体检测"], ["detect_hand", "手部检测"], ["detect_face", "面部检测"]]
+          .map(([key, label]) => [label, {enable: "开启", disable: "关闭"}[control[key]]]),
+      ]);
+      group.append(heading, fields);
+      section.append(group);
+    }
+    return section;
+  }
+
   function confirmImageDeletion(item, state) {
     imageToDelete = {item, state};
     get("image-delete-name").textContent = imageLabel(item);
@@ -1236,6 +1279,8 @@ export function mountImageReviews({
         section.append(title, pre);
         extra.append(section);
       }
+      const features = optionalFeatures(detail.generation?.task_features);
+      if (features) extra.append(features);
       if (facts.childElementCount) {
         const section = document.createElement("details");
         section.className = "image-detail-section";
@@ -1566,7 +1611,9 @@ export function mountImageReviews({
   }
   for (const tab of resourceTabs) {
     tab.addEventListener("click", () => {
-      if (canOpen()) openImageGallery(tab.dataset.videoResource, `视频资源 · ${tab.textContent}`, tab);
+      if (!canOpen()) return;
+      const title = `${get("gallery-resource-label").textContent} · ${tab.textContent.trim()}`;
+      openImageGallery(tab.dataset.videoResource, title, tab);
     });
   }
   get("image-review-refresh").addEventListener("click", () => {

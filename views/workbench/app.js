@@ -1006,6 +1006,10 @@ function activate(tab) {
 
 const galleryWorkspace = get("gallery-workspace");
 const galleryMenu = get("gallery-menu");
+const galleryMenuSummary = galleryMenu.querySelector("summary");
+const galleryCurrent = get("gallery-current");
+const galleryResourceLabel = get("gallery-resource-label");
+const galleryResourceCurrent = get("gallery-resource-current");
 const galleryEntry = get("open-galleries");
 const narrowGallery = matchMedia("(max-width: 1000px)");
 galleryMenu.open = !narrowGallery.matches;
@@ -1024,10 +1028,17 @@ function showPanel(id, tab) {
   if (gallery) {
     galleryMenu.querySelector("[aria-current]")?.removeAttribute("aria-current");
     tab.setAttribute("aria-current", "true");
+    const label = tab.textContent.trim();
+    const resourceGroup = tab.closest(".gallery-resource-group");
+    if (resourceGroup) resourceGroup.open = true;
+    galleryResourceCurrent.textContent = resourceGroup ? label : "";
+    galleryResourceCurrent.hidden = !resourceGroup;
+    galleryCurrent.textContent = resourceGroup ? `${galleryResourceLabel.textContent} · ${label}` : label;
+    galleryCurrent.hidden = false;
     if (narrowGallery.matches && galleryMenu.open) {
       const moveFocus = galleryMenu.contains(document.activeElement);
       galleryMenu.open = false;
-      if (moveFocus) galleryMenu.querySelector("summary").focus();
+      if (moveFocus) galleryMenuSummary.focus();
     }
   }
   if (remote) get("remote-workflow").value = id === "settings" ? selected.name : "";
@@ -2340,7 +2351,9 @@ let queueConfigReady = Promise.resolve();
 let queueConfigError = "";
 let appliedQueueConfig;
 const queueConfigKey = name => `comfy-task-config:${name}`;
-const taskMemory = createTaskMemory(bridge, text => notify(text, true));
+const taskMemory = createTaskMemory(bridge, text => notify(text, true), {
+  hostedDrafts: !remote && window.origin === "null",
+});
 let taskMemoryWorkflow, restoringTaskMemory = false, taskMemoryVersion = 0;
 const queueVideoDuration = get("queue-video-duration");
 const queuePresetFields = ["queue-preset-account", "queue-preset"];

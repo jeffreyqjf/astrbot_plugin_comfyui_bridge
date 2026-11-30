@@ -20,7 +20,7 @@ from .controlnet import (
     without_controlnet_images,
 )
 from .parameter_layout import read_parameter_layout
-from .regional import prepare_regional, sampling_options
+from .regional import ANIMA_TASK_BRANCHES, prepare_regional, sampling_options
 from .workflow import Workflow, WorkflowError, profile_parts, sweep_lora_family
 from .workflow_fields import editable_fields, parse_field, validate_graph
 from .workflow_store import atomic_write, profile_bytes, read_profile, workflow_revision
@@ -68,7 +68,6 @@ ANIMA_RUN_BRANCHES = {
     "feet": ("123", "514"),
     "nsfw_repair": ("7", "54"),
 }
-ANIMA_TASK_BRANCHES = {"119": "20", "13": "93", "14": "94", "15": "51", "19": "91"}
 IMG2IMG_DENOISE = 0.55
 QQ_IMAGE_NODES = tuple(field.split(".", 1)[0] for field in ANIMA_MAPPING["optional_image"])
 BACKGROUND_WEIGHTS = {

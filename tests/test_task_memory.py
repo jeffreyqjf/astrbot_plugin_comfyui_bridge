@@ -38,3 +38,45 @@ class TaskMemoryTests(unittest.IsolatedAsyncioTestCase):
             for invalid in ({"key": "../escape", "value": {}}, {"key": "global", "value": {"image": "encoded"}},
                             {"key": "global", "value": {"workflow": []}}, {"key": "global", "value": {"field:text": "x" * 8001}}):
                 self.assertEqual((await call(invalid)).status_code, 400)
+
+    async def test_hosted_image_draft_restores_last_save_per_account_workflow_and_mode(self):
+        with tempfile.TemporaryDirectory() as folder:
+            studio = StudioSettings.__new__(StudioSettings)
+            studio.task_draft_lock = asyncio.Lock()
+            studio.service = SimpleNamespace(
+                data_dir=Path(folder), client=SimpleNamespace(max_image_bytes=32),
+                workflows={"anima": None, "wai": None},
+            )
+
+            async def call(key="simple:anima", draft=None, owner="user", method="GET"):
+                async def receive():
+                    payload = json.dumps({"key": key, "draft": draft}).encode()
+                    return {"type": "http.request", "body": payload}
+
+                incoming = Request({
+                    "type": "http", "method": method, "path": "/draft",
+                    "headers": [], "query_string": f"key={key}".encode(),
+                }, receive)
+                with bind_request_context(PluginRequest(incoming, username=owner)):
+                    return await studio.task_draft()
+
+            picture = {"$taskDraftBlob": "AQID", "type": "image/png", "name": "参考图.png", "lastModified": 3}
+            draft = {"reference": {"files": [{"file": picture}], "mask": None}}
+            self.assertEqual((await call(owner=None)).status_code, 401)
+            self.assertEqual((await call(draft=draft, owner=None, method="POST")).status_code, 401)
+            self.assertEqual(json.loads((await call()).body), {"draft": None})
+            self.assertEqual((await call(draft=draft, method="POST")).status_code, 200)
+            restored = await call()
+            self.assertEqual(json.loads(restored.body)["draft"], draft)
+            self.assertEqual(restored.headers["Cache-Control"], "no-store")
+            for reply in (await call(owner="other"), await call("simple:wai"), await call("command:anima")):
+                self.assertIsNone(json.loads(reply.body)["draft"])
+            for key in ("../anima", "simple:../anima", "simple:unknown", "invalid:anima"):
+                self.assertEqual((await call(key, draft=draft, method="POST")).status_code, 400)
+            for value in (None, [draft], {"data": "x" * (140 * 1024)}):
+                self.assertEqual((await call(draft=value, method="POST")).status_code, 400)
+            self.assertEqual(json.loads((await call()).body)["draft"], draft)
+            cleared = {"reference": {"files": [], "mask": None}}
+            self.assertEqual((await call(draft=cleared, method="POST")).status_code, 200)
+            self.assertEqual(json.loads((await call()).body)["draft"], cleared)
+            self.assertEqual(len(list((Path(folder) / "task_drafts").glob("*/*.json"))), 1)

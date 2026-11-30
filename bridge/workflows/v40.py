@@ -188,6 +188,7 @@ def v40_workflow(name, graph, settings, mapping=None, options=None, *, controlne
     )
     workflow.mapping = source_mapping
     workflow.v40_branch_ids = frozenset(enabled)
+    workflow.task_branch_nodes = {key: row["nodes"] for key, row in config["branches"].items() if enabled[key]}
     workflow.active.update(rendered)
     add_controlnet_previews(workflow, controlnets)
     return workflow

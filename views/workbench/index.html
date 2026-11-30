@@ -477,22 +477,36 @@
         </div>
         <section id="gallery-workspace" aria-label="图集" hidden>
           <details id="gallery-menu" class="gallery-menu">
-            <summary>图集列表</summary>
+            <summary>
+              <span>图集列表</span>
+              <small id="gallery-current" hidden></small>
+            </summary>
             <nav id="gallery-list" aria-label="选择图集">
-              <button type="button" id="open-image-review" aria-controls="image-review">待评价图片</button>
-              <button type="button" id="open-image-gallery" aria-controls="image-gallery">收藏图集</button>
-              <button type="button" id="open-pass-gallery" aria-controls="image-gallery">Pass 图集</button>
-              <button type="button" id="open-hd-gallery" aria-controls="image-gallery">高清图集</button>
-              <details class="gallery-resource-group" open>
-                <summary>视频资源图集</summary>
-                <div class="gallery-resource-options">
-                  <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/characters">人物</button>
-                  <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/environments">环境</button>
-                  <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/other">其他</button>
+              <div class="gallery-group" role="group" aria-labelledby="gallery-images-label">
+                <p id="gallery-images-label" class="gallery-group-label">图片</p>
+                <div class="gallery-image-options">
+                  <button type="button" id="open-image-review" aria-controls="image-review">待评价图片</button>
+                  <button type="button" id="open-image-gallery" aria-controls="image-gallery">收藏图集</button>
+                  <button type="button" id="open-pass-gallery" aria-controls="image-gallery">Pass 图集</button>
+                  <button type="button" id="open-hd-gallery" aria-controls="image-gallery">高清图集</button>
+                  <button type="button" id="open-control-gallery" aria-controls="control-gallery">控制图集</button>
                 </div>
-              </details>
-              <button type="button" id="open-control-gallery" aria-controls="control-gallery">控制图集</button>
-              <button type="button" id="open-videos" aria-controls="videos">生成视频</button>
+              </div>
+              <div class="gallery-group" role="group" aria-labelledby="gallery-videos-label">
+                <p id="gallery-videos-label" class="gallery-group-label">视频</p>
+                <details class="gallery-resource-group" open>
+                  <summary>
+                    <span id="gallery-resource-label">视频资源图集</span>
+                    <small id="gallery-resource-current" hidden></small>
+                  </summary>
+                  <div class="gallery-resource-options" role="group" aria-labelledby="gallery-resource-label">
+                    <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/characters">人物</button>
+                    <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/environments">环境</button>
+                    <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/other">其他</button>
+                  </div>
+                </details>
+                <button type="button" id="open-videos" aria-controls="videos">生成视频</button>
+              </div>
             </nav>
           </details>
           <div class="gallery-content">
