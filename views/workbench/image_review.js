@@ -359,10 +359,10 @@ export function mountImageReviews({
     removeMask.hidden = !mask;
   }
 
-  function updateReference(label, preview) {
+  function updateReference(label, preview, {silent = false, savedMask = null} = {}) {
     const version = ++sourceVersion;
     referenceLabel = label;
-    mask = null;
+    mask = savedMask;
     editReference.textContent = "编辑遮罩";
     editReference.disabled = !label || referenceFile.files.length > 1;
     get("queue-count").disabled = referenceFile.files.length > 1;
@@ -382,7 +382,7 @@ export function mountImageReviews({
         remove.onclick = () => {
           const next = new DataTransfer();
           for (const current of referenceFile.files) if (current !== file) next.items.add(current);
-          referenceFile.files = next.files; updateReference(`已选择 ${next.files.length} 张图片`);
+          referenceFile.files = next.files; updateReference(next.files.length ? `已选择 ${next.files.length} 张图片` : "");
         };
         frame.append(image, label, remove); batchPreview.append(frame);
       }
@@ -392,8 +392,8 @@ export function mountImageReviews({
         if (version === sourceVersion) setTaskImagePreview(referenceThumbnail, src);
       }).catch(() => {});
     }
-    onReferenceChange?.();
-    if (label) notify(label);
+    if (!silent) onReferenceChange?.();
+    if (label && !silent) notify(label);
   }
 
   async function loadReferences(page) {
@@ -499,6 +499,7 @@ export function mountImageReviews({
   removeMask.addEventListener("click", () => {
     mask = null;
     renderReferenceStatus();
+    onReferenceChange?.();
     notify("已移除本次遮罩编辑。");
   });
   editReference.addEventListener("click", async () => {
@@ -516,6 +517,7 @@ export function mountImageReviews({
       if (!result || version !== sourceVersion) return;
       mask = result;
       renderReferenceStatus();
+      onReferenceChange?.();
       notify("已应用遮罩。");
     } catch (error) {
       if (version === sourceVersion) message(error.message, true);
@@ -1200,7 +1202,10 @@ export function mountImageReviews({
     const query = { id: item.id, ...(state ? {state} : {}) };
     bridge.apiGet("studio/images/details", query).then(detail => {
       if (version !== originalVersion || !dialog.open) return;
-      if (!item.generation && detail.generation) renderGeneration(generation, detail);
+      if (!item.generation && detail.generation) {
+        renderGeneration(generation, detail);
+        renderLinkedImages(detail);
+      }
       const time = detail.created ?? detail.file_modified;
       for (const [label, value] of [
         ...(Number.isFinite(time) ? [[detail.created == null ? "文件修改时间" : "生成时间", formatImageTime(time)]] : []),
@@ -1254,16 +1259,46 @@ export function mountImageReviews({
       if (version === originalVersion && dialog.open) extra.textContent = error.message;
     });
     if (!dialog.open) dialog.showModal();
-    const controls = item.generation?.controlnets ?? [];
-    const refinement = item.generation?.refinement;
-    originalControls.replaceChildren();
-    originalControls.hidden = !controls.length && !refinement;
-    originalControls.parentElement.classList.toggle("has-control-pair", controls.length > 0 || Boolean(refinement));
-    get("image-original-title").textContent = refinement ? "图片详情 · 细化与原图" : controls.length ? "图片详情 · 生成图与控制图" : "图片详情";
-    if (refinement) showRefinementInput(item, originalControls, () => dialog.open && version === originalVersion);
-    for (const link of controls) {
-      showControlAsset(link, originalControls, () => dialog.open && version === originalVersion);
+    function renderLinkedImages(image) {
+      const controls = image.generation?.controlnets ?? [];
+      const refinement = image.generation?.refinement;
+      const current = () => dialog.open && version === originalVersion;
+      originalControls.replaceChildren();
+      originalControls.hidden = !controls.length && !refinement;
+      originalControls.parentElement.classList.toggle("has-control-pair", !originalControls.hidden);
+      get("image-original-title").textContent = refinement ? "图片详情 · 细化与原图" : controls.length ? "图片详情 · 生成图与控制图" : "图片详情";
+      if (refinement) showRefinementInput(image, originalControls, current);
+      if (!controls.length) return;
+      const panel = document.createElement("div");
+      originalControls.append(panel);
+      let index = 0;
+      const previous = document.createElement("button");
+      const next = document.createElement("button");
+      const count = document.createElement("span");
+      if (controls.length > 1) {
+        const navigation = document.createElement("nav");
+        navigation.className = "control-image-pages";
+        navigation.setAttribute("aria-label", "控制图翻页");
+        count.setAttribute("aria-live", "polite");
+        previous.type = next.type = "button";
+        previous.textContent = "上一张";
+        next.textContent = "下一张";
+        previous.onclick = () => render(index - 1);
+        next.onclick = () => render(index + 1);
+        navigation.append(previous, count, next);
+        originalControls.insertBefore(navigation, panel);
+      }
+      function render(page) {
+        index = page;
+        previous.disabled = page === 0;
+        next.disabled = page === controls.length - 1;
+        count.textContent = `${page + 1} / ${controls.length}`;
+        panel.replaceChildren();
+        showControlAsset(controls[page], panel, current);
+      }
+      render(0);
     }
+    renderLinkedImages(item);
     try {
       const { src } = await bridge.apiGet("studio/images/file", { id: item.id, original: "1", ...(state ? {state} : {}) });
       if (version !== originalVersion || !dialog.open) return;
@@ -1710,6 +1745,22 @@ export function mountImageReviews({
   });
   setInterval(() => refreshList(pendingList, pendingList.page, { background: true }), 5000);
   return { mask: () => mask, pickFavourite, pickResource, openOriginal, previews,
+    referenceDraft() {
+      return {id: referenceId.value, label: referenceLabel, mask, files: [...referenceFile.files].map(file => ({
+        file, origin: referenceOrigins.get(file),
+      }))};
+    },
+    restoreReference(draft) {
+      const files = new DataTransfer();
+      for (const {file, origin} of draft?.files ?? []) {
+        files.items.add(file);
+        if (origin) referenceOrigins.set(file, origin);
+      }
+      referenceFile.files = files.files;
+      referenceId.value = draft?.id ?? "";
+      referenceOrigin = null;
+      updateReference(draft?.label ?? "", null, {silent: true, savedMask: draft?.mask ?? null});
+    },
     referenceOrigin: (file = referenceFile.files[0]) => referenceOrigins.get(file) ?? (referenceOrigin && referenceOrigin.file === file
       ? {id: referenceOrigin.id, state: referenceOrigin.state} : null) };
 }

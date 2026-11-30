@@ -84,7 +84,7 @@ async function bindNode(spec, role, host, onChange) {
   return node;
 }
 
-export async function mountPanels({bridge, host, panels, run, initialPrompt, isImage, onPromptChange}) {
+export async function mountPanels({bridge, host, panels, run, initialPrompt, isImage, onPromptChange, onChange}) {
   connect(bridge);
   const nodes = new Map();
   async function mount(role, spec) {
@@ -98,6 +98,7 @@ export async function mountPanels({bridge, host, panels, run, initialPrompt, isI
     }
     const node = await bindNode(spec, role, body, (name, value) => {
       if (role === "prompt" && name === "text") onPromptChange(value);
+      else onChange?.();
     });
     nodes.set(role, node);
     if (tool) {
@@ -150,6 +151,21 @@ export async function mountPanels({bridge, host, panels, run, initialPrompt, isI
   }));
   for (const role of ["cut", "join"]) if (panels[role]) await mount(role, panels[role]);
   return {
+    draft() {
+      return Object.fromEntries([...nodes].filter(([role]) => role !== "prompt").map(([role, node]) => [
+        role, Object.fromEntries(node.widgets.filter(widget => typeof widget.value !== "undefined")
+          .filter(widget => ["string", "number", "boolean"].includes(typeof widget.value))
+          .map(widget => [widget.name, widget.value])),
+      ]));
+    },
+    restoreDraft(draft) {
+      for (const [role, values] of Object.entries(draft)) {
+        const node = nodes.get(role);
+        if (!node?.widgets || role === "prompt") continue;
+        for (const widget of node.widgets) if (Object.hasOwn(values, widget.name)) widget.value = values[widget.name];
+        node.onConfigure?.({widgets_values:node.widgets.map(widget => widget.value)});
+      }
+    },
     values(action) {
       return Object.fromEntries(Object.entries(panels).filter(([role]) =>
         action ? action === role : role !== "cut" && role !== "join",

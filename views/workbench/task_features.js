@@ -34,6 +34,15 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery}) 
     return Object.fromEntries(features.map(({id, branch}) => [branch, active.has(id)]));
   }
   return {
+    draft() {
+      if (entries.some(item => item.kind === "regional")) return {replaceRegional, editor: regional.draft()};
+    },
+    async restoreDraft(draft) {
+      if (!entries.some(item => item.kind === "regional")) return;
+      replaceRegional = Boolean(draft?.replaceRegional);
+      showRegional();
+      await regional.restoreDraft(draft?.editor);
+    },
     configure(name, features = [], configDefaults = null) {
       entries = features;
       defaults = configDefaults;
@@ -122,7 +131,7 @@ function mountRegional({bridge, host, pickGallery}) {
   const colors = ["#ff0000", "#00ff00", "#0000ff"];
   const names = ["红色区域", "绿色区域", "蓝色区域"];
   const prompts = [], history = [];
-  let channel = 0, tool = "brush", pointer, presetData, busy = false, guideURL;
+  let channel = 0, tool = "brush", pointer, presetData, busy = false, guideURL, guideSource;
   const route = "studio/regional/presets";
   for (let index = 0; index < 3; index++) {
     const card = document.createElement("div");
@@ -210,6 +219,7 @@ function mountRegional({bridge, host, pickGallery}) {
     if (event.pointerId === pointer?.id) pointer = null;
   });
   function guide(src) {
+    guideSource = src;
     if (guideURL) URL.revokeObjectURL(guideURL);
     guideURL = src instanceof Blob ? URL.createObjectURL(src) : null;
     get("guide").src = guideURL || src || ""; get("guide").hidden = !src;
@@ -273,5 +283,31 @@ function mountRegional({bridge, host, pickGallery}) {
   get("preset-name").onkeydown = event => {
     if (event.key === "Enter" && !event.isComposing) {event.preventDefault(); save();}
   };
-  return {refresh, payload() { return {...textData(), mask: canvas.toDataURL("image/png").split(",")[1]}; }};
+  return {
+    refresh,
+    draft() {
+      return {mask: canvas.toDataURL("image/png"), guide: guideSource, ratio: get("ratio").value,
+        base: get("base").value, regions: prompts.map(({text, strength}) => [text.value, strength.value])};
+    },
+    async restoreDraft(draft) {
+      guide(draft?.guide ?? null);
+      get("base").value = draft?.base ?? 1;
+      prompts.forEach(({text, strength}, index) => {
+        [text.value, strength.value] = draft?.regions[index] ?? ["", 1];
+      });
+      get("ratio").value = draft?.ratio ?? "1";
+      canvas.width = 512;
+      canvas.height = Math.round(512 / Number(get("ratio").value || 1));
+      history.length = 0;
+      get("undo").disabled = true;
+      layout("columns");
+      if (draft?.mask) {
+        const image = new Image();
+        image.src = draft.mask;
+        await image.decode();
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      }
+    },
+    payload() { return {...textData(), mask: canvas.toDataURL("image/png").split(",")[1]}; },
+  };
 }

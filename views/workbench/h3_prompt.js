@@ -5,7 +5,7 @@ import { api, configureH3Transport, prepareH3Files } from "./h3_media_transport.
 import { computeTags } from "./h3_media_vendor.js";
 
 const workflowName = "MiniMax_H3_Seed_Hunter_V3_AstrBot";
-export function mountH3Prompt({ bridge, host, textarea, status, download }) {
+export function mountH3Prompt({ bridge, host, textarea, status, download, onChange }) {
   configureH3Transport(bridge);
   let active = false;
   let pending;
@@ -22,7 +22,9 @@ export function mountH3Prompt({ bridge, host, textarea, status, download }) {
       name: "prompt",
       get value() { return text; },
       set value(value) {
-        text = String(value);
+        const next = String(value);
+        if (text !== next) onChange?.();
+        text = next;
         if (active) textarea.value = text;
       },
     }],
@@ -217,6 +219,7 @@ export function mountH3Prompt({ bridge, host, textarea, status, download }) {
 
   templateControls();
   return {
+    restoreText(value) { if (active && loaded) updateText(value); },
     async show(name, positive) {
       const enabled = name === workflowName;
       if (enabled && !active) previousPlain = textarea.value;

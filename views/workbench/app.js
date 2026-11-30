@@ -23,12 +23,14 @@ const h3Toolbox = mountH3Toolbox({
     input.value = text;
     input.dispatchEvent(new Event("input", {bubbles:true}));
   },
+  onChange: () => queueDraftSave(),
   status: (text, error) => setStatus("queue-h3-toolbox-status", text, error),
   submit: (payload) => bridge.apiPost("studio/queue", payload),
 });
 const h3Prompt = mountH3Prompt({
   download: downloadJson,
   bridge, host: get("queue-h3-prompt"), textarea: get("queue-positive"),
+  onChange: () => queueDraftSave(),
   status: (text, error = false) => {
     const target = get("h3-prompt-status");
     target.textContent = text;
@@ -40,7 +42,7 @@ const h3Media = mountH3Media({
   pickGallery: (select) => imageReviews.pickResource("gallery", select, {
     useControls: Boolean(studio.input_available), galleryScope: "h3-media", title: "从图集导入 H3 参考图",
   }),
-  onChange: (items) => h3Prompt.references(items),
+  onChange: (items) => { h3Prompt.references(items); queueDraftSave(); },
   status: (text, error = false) => {
     const target = get("h3-media-status");
     target.textContent = text;
@@ -1014,6 +1016,7 @@ galleryEntry.addEventListener("click", () => {
 });
 
 function showPanel(id, tab) {
+  if (id !== "create-task" && !get("create-task").hidden) saveTaskDraft();
   const gallery = galleryMenu.contains(tab);
   activate(gallery ? galleryEntry : tab);
   galleryWorkspace.hidden = !gallery;
@@ -1033,7 +1036,7 @@ function showPanel(id, tab) {
 const imageReviews = mountImageReviews({
   get, bridge, showPanel, message, notify, workflowTitle,
   openPreset: openImagePreset,
-  onReferenceChange: scheduleCommandControls,
+  onReferenceChange: () => { scheduleCommandControls(); queueDraftSave(); },
   canOpen: () => Boolean(studio && !loading && !get("save").disabled),
 });
 const queueMask = imageReviews.mask;
@@ -2410,7 +2413,17 @@ async function loadQueueConfigs() {
     get("queue-add").disabled = Boolean(queueConfigError) || queueWriting;
   }
 }
-queueConfig.addEventListener("change", () => { queueConfigReady = applyQueueConfig(); });
+queueConfig.addEventListener("change", () => {
+  saveRichTaskDraft(queueMode.value, rememberedQueueConfig(queueWorkflow.value));
+  queueConfigReady = applyQueueConfig().then(async () => {
+    queueWorkflow.disabled = queueConfig.disabled = get("queue-add").disabled = true;
+    try { await restoreRichTaskDraft(); }
+    finally {
+      queueWorkflow.disabled = queueConfig.disabled = false;
+      get("queue-add").disabled = Boolean(queueConfigError) || queueWriting;
+    }
+  });
+});
 const queueLora = get("queue-lora");
 const queueLoraMode = get("queue-lora-mode");
 const queueLoraChoice = get("queue-lora-choice");
@@ -2584,6 +2597,7 @@ async function resolveCommandControls() {
   const hasReference = commandHasReference();
   if (!command) {
     commandControlsRequest = undefined;
+    saveRichTaskDraft("command", "");
     renderTaskControlnets(null);
     return true;
   }
@@ -2596,7 +2610,10 @@ async function resolveCommandControls() {
     const { workflow, positive, task_inputs: inputs } = await request.result;
     if (request !== commandControlsRequest || queueMode.value !== "command"
         || command !== queueCommand.value.trim() || hasReference !== commandHasReference()) return false;
+    const changed = taskControlWorkflow !== workflow;
+    if (changed) saveRichTaskDraft("command", "");
     renderTaskControlnets(workflow, inputs);
+    if (changed) await restoreRichTaskDraft();
     if (taskInputs.h3_prompt) await h3Prompt.show(workflow, positive);
     return true;
   } catch (error) {
@@ -2714,7 +2731,7 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
     const thumbnail = row.querySelector("[data-control-thumbnail]");
     const adjustments = [...row.querySelectorAll("[data-control-value]")];
     adjustments[0].min = branch === "lllite" ? -10 : 0;
-    const settings = { enabled, type, profile, mode, thumbnail, row, fields, adjustments, source: null };
+    const settings = { enabled, type, profile, mode, thumbnail, row, fields, adjustments, source: null, setSource };
     enabled.closest("label").hidden = true;
     row.hidden = true;
     let sourceVersion = 0;
@@ -2740,34 +2757,30 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
     browse.disabled = !studio.input_available;
     browse.textContent = browseOnWeb ? "网页浏览" : "浏览 ComfyUI input";
 
-    function setSource(source, preview) {
+    function setSource(source, preview, remember = true) {
       sourceVersion++;
       settings.source = source;
       file.value = "";
       clear.hidden = !source;
       status.textContent = source?.label ?? (!studio.input_available ? "当前无法浏览 ComfyUI input。" : "");
       setTaskImagePreview(thumbnail, preview || source?.file);
-      if (source?.id && !preview) {
-        bridge.apiGet("studio/input/preview", { id: source.id }).then(({ src }) => {
+      if (source && !source.file && !preview) {
+        const [route, query] = source.id ? ["studio/input/preview", {id: source.id}]
+          : source.asset_id ? ["studio/control-assets/preview", {id: source.asset_id}]
+          : ["studio/images/file", source.gallery];
+        bridge.apiGet(route, query).then(({ src }) => {
           if (row.isConnected && settings.source === source) setTaskImagePreview(thumbnail, src);
         }).catch(() => {});
       }
+      if (remember) queueDraftSave();
     }
-    setSource(null);
+    setSource(null, null, false);
     enabled.addEventListener("change", () => {
       sourceVersion++;
       fields.hidden = enabled.value !== "on";
     });
-    type.addEventListener("change", () => {
-      updateProfiles();
-      setSource(null);
-    });
-    profile.addEventListener("change", () => {
-      const previous = mode.value;
-      updateModes();
-      if (mode.value !== previous) setSource(null);
-    });
-    mode.addEventListener("change", () => setSource(null));
+    type.addEventListener("change", updateProfiles);
+    profile.addEventListener("change", updateModes);
     const pickInputOnWeb = () => imageReviews.pickResource("input", ({ entry, src }) => {
       setSource({ id: entry.id, label: entry.id }, src);
     });
@@ -3025,6 +3038,7 @@ queueMode.addEventListener("change", () => {
 
 function saveTaskDraft(mode = queueMode.value) {
   if (restoringTaskMemory || !taskMemoryWorkflow || queueConfigError || queueConfig.disabled) return;
+  saveRichTaskDraft(mode);
   if (mode === "command") {
     taskMemory.save(`workflow:${taskMemoryWorkflow}`, {
       ...taskMemory.read(`workflow:${taskMemoryWorkflow}`),
@@ -3049,10 +3063,81 @@ function saveTaskDraft(mode = queueMode.value) {
   value["open:queue-lora"] = queueLora.open;
   taskMemory.save(`workflow:${taskMemoryWorkflow}`, value);
 }
+
+function richDraftKey(mode) {
+  const workflow = mode === "command" ? taskControlWorkflow : taskMemoryWorkflow;
+  return workflow ? `${mode}:${workflow}` : "";
+}
+
+function saveRichTaskDraft(mode, config = queueConfig.value) {
+  const key = richDraftKey(mode);
+  if (!key || !["simple", "command"].includes(mode) || restoringTaskMemory || queueConfigError || queueConfig.disabled) return;
+  const controls = Object.fromEntries([...taskControlnets].map(([branch, row]) => [branch, {
+    type: row.type.value, profile: row.profile.value, mode: row.mode.value, source: row.source,
+    values: Object.fromEntries(row.adjustments.map(input => [input.dataset.controlValue, input.value])),
+  }]));
+  const features = Object.fromEntries([...get("queue-features").querySelectorAll("[data-feature]")]
+    .map(input => [input.dataset.feature, input.checked]));
+  const final = Object.fromEntries([...get("queue-h3-final").querySelectorAll("[data-final]")]
+    .map(input => [input.dataset.final, input.value]));
+  taskMemory.saveDraft(key, {
+    config, reference: imageReviews.referenceDraft(), controls, features, final,
+    nsfw: get("queue-image-nsfw").checked, regional: taskFeatures.draft(),
+    toolbox: mode === "simple" ? h3Toolbox.draft() : undefined, h3Media: h3Media.draft(),
+  });
+}
+
+async function restoreRichTaskDraft() {
+  if (queueConfigError) return;
+  const mode = queueMode.value, key = richDraftKey(mode);
+  if (!key) return;
+  const draft = await taskMemory.readDraft(key);
+  if (mode !== queueMode.value || key !== richDraftKey(mode)) return;
+  const wasRestoring = restoringTaskMemory;
+  restoringTaskMemory = true;
+  try {
+    imageReviews.restoreReference(draft?.reference);
+    if (!get("queue-image-nsfw").disabled) get("queue-image-nsfw").checked = Boolean(draft?.nsfw);
+    for (const input of get("queue-features").querySelectorAll("[data-feature]")) {
+      const checked = draft?.features?.[input.dataset.feature];
+      if ((mode === "command" || draft?.config === queueConfig.value) && typeof checked === "boolean" && checked !== input.checked) {
+        input.checked = checked;
+        input.dispatchEvent(new Event("change"));
+      }
+    }
+    for (const [branch, row] of taskControlnets) {
+      const saved = draft?.controls?.[branch];
+      if (!saved) continue;
+      for (const field of ["type", "profile", "mode"]) {
+        const input = row[field];
+        if ([...input.options].some(option => option.value === saved[field])) {
+          input.value = saved[field];
+          input.dispatchEvent(new Event("change"));
+        }
+      }
+      for (const input of row.adjustments) input.value = saved.values?.[input.dataset.controlValue] ?? "";
+      row.setSource(saved.source, null, false);
+    }
+    if (draft?.final && taskInputs.h3_final) {
+      for (const input of get("queue-h3-final").querySelectorAll("[data-final]")) {
+        if (draft.final[input.dataset.final] !== undefined) input.value = draft.final[input.dataset.final];
+      }
+    }
+    await Promise.all([
+      taskFeatures.restoreDraft(draft?.regional),
+      h3Media.restoreDraft(draft?.h3Media),
+      mode === "simple" && h3Toolbox.restoreDraft(draft?.toolbox),
+    ]);
+  } catch (error) {
+    createTaskMessage(`部分任务草稿无法恢复：${error.message}`, true);
+  } finally {
+    restoringTaskMemory = wasRestoring;
+  }
+}
+
 async function restoreTaskDraft() {
   const workflow = queueWorkflow.value, version = ++taskMemoryVersion;
   const value = taskMemory.read(`workflow:${workflow}`);
-  if (!Object.keys(value).length) return;
   restoringTaskMemory = true;
   queueWorkflow.disabled = queueConfig.disabled = get("queue-add").disabled = true;
   const current = () => version === taskMemoryVersion && workflow === queueWorkflow.value;
@@ -3079,6 +3164,10 @@ async function restoreTaskDraft() {
       restore(get(id), value[`field:${id}`] ?? taskFieldDefaults[id]);
     }
     taskPresets.updateButton();
+    if (queueMode.value === "simple" && taskInputs.h3_prompt && Object.hasOwn(value, "field:queue-positive")) {
+      await h3Prompt.ready();
+      h3Prompt.restoreText(value["field:queue-positive"]);
+    }
     await h3Toolbox.restorePrompt();
     if (!current()) return;
     if (queueMode.value === "simple" && !queueConfig.value) {
@@ -3091,6 +3180,8 @@ async function restoreTaskDraft() {
       restore(settings[field], value[`control:${branch}:${field}`]);
       settings[field].dispatchEvent(new Event("change", {bubbles: true}));
     }
+    if (queueMode.value === "simple") await restoreRichTaskDraft();
+    if (!current()) return;
     const loras = Object.entries(value).filter(([key]) => key.startsWith("lora:"));
     if (loras.length && !queueLora.hidden && queueLoraFamily) {
       queueLora.open = true;
@@ -3113,6 +3204,8 @@ async function restoreTaskDraft() {
     }
     queueLora.open = Boolean(value["open:queue-lora"]);
     renderQueueLoraChoices();
+  } catch (error) {
+    createTaskMessage(`部分任务草稿无法恢复：${error.message}`, true);
   } finally {
     if (version === taskMemoryVersion) {
       restoringTaskMemory = false;
@@ -3122,12 +3215,17 @@ async function restoreTaskDraft() {
   }
 }
 let draftTimer;
+function queueDraftSave() {
+  if (restoringTaskMemory || get("create-task").hidden) return;
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => { if (!get("create-task").hidden) saveTaskDraft(); }, 100);
+}
 for (const event of ["input", "change", "click"]) get("create-task").addEventListener(event, e => {
-  if (restoringTaskMemory || e.target === queueWorkflow || e.target === queueConfig) return;
-  clearTimeout(draftTimer); draftTimer = setTimeout(saveTaskDraft, 100);
+  if (e.target === queueWorkflow || e.target === queueConfig) return;
+  queueDraftSave();
 });
 queueLora.addEventListener("toggle", () => { if (!restoringTaskMemory) saveTaskDraft(); });
-window.addEventListener("pagehide", () => { saveTaskDraft(); taskMemory.flush(); });
+window.addEventListener("pagehide", () => { if (!get("create-task").hidden) saveTaskDraft(); taskMemory.flush(); });
 
 function openCreateTask() {
   if (!studio || loading || get("save").disabled || !get("create-task").hidden) return;

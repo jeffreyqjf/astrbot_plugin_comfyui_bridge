@@ -743,6 +743,8 @@ button.image-download {
 .image-preview-card .row-actions { margin-top: 8px; }
 .image-preview-card .row-actions:not(:has(> button:not([hidden]))) { display: none; }
 .image-preview-card [aria-pressed=true] { opacity: 1; color: var(--accent); background: var(--tint); }
+.control-image-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.control-image-pages span { font-variant-numeric: tabular-nums; color: var(--muted); }
 .has-control-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
 @media (max-width: 710px) {
   .has-control-pair { grid-template-columns: minmax(0, 1fr); }

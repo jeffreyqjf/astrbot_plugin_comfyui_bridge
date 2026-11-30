@@ -1,5 +1,7 @@
 # API 契约
 
+从 v4.6.0 起，`GET studio/task-memory` 随 `memory` 返回当前登录用户的草稿分区标识 `scope`。工作台用它在浏览器本地保存包含 File 和 Blob 的草稿。POST 继续接受原有文本和数值字段。
+
 v4.5.0 的 `POST studio/images` 接受 `rating: "SFW" | "NSFW"`。分级操作要求 `source` 和 `state` 指向同一图集。索引内按文件记录分级位置，保留原任务图片 ID。未索引图片的新 ID 按新路径重新计算。
 
 `studio/queue` 和命令添加可在每个 ControlNet 绑定中提交 `adjustments`，支持 `strength`、`start_percent` 和 `end_percent`。单独传入 `adjustments` 时保留工作流中配置的控制图和模型。应用后的节点参数进入本次执行图。

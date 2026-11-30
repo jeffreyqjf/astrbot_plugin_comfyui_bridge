@@ -26,10 +26,13 @@ class TaskMemoryTests(unittest.IsolatedAsyncioTestCase):
             data = {"key": "workflow:test", "value": {"config": "portrait", "lora:style": 0.8, "feature:hires": True, "field:queue-positive": "landscape"}}
             self.assertEqual((await call(data)).status_code, 200)
             self.assertEqual((await call({"key": "global", "value": {"workflow": "test", "mode": "simple"}})).status_code, 200)
-            saved = json.loads((await call()).body)["memory"]
+            current = json.loads((await call()).body)
+            saved = current["memory"]
             self.assertEqual(saved[data["key"]], data["value"])
             self.assertIn("global", saved)
-            self.assertEqual(json.loads((await call(owner="other")).body)["memory"], {})
+            other = json.loads((await call(owner="other")).body)
+            self.assertEqual(other["memory"], {})
+            self.assertNotEqual(current["scope"], other["scope"])
             studio.service.state_lock = asyncio.Lock()
             self.assertEqual(json.loads((await call()).body)["memory"], saved)
             for invalid in ({"key": "../escape", "value": {}}, {"key": "global", "value": {"image": "encoded"}},

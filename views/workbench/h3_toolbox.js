@@ -1,4 +1,4 @@
-export function mountH3Toolbox({bridge, host, getPrompt, setPrompt, status, submit}) {
+export function mountH3Toolbox({bridge, host, getPrompt, setPrompt, onChange, status, submit}) {
   const editor = host.querySelector("[data-toolbox-panels]");
   let current = null;
   let transition = Promise.resolve();
@@ -53,7 +53,7 @@ export function mountH3Toolbox({bridge, host, getPrompt, setPrompt, status, subm
         if (current !== next) return;
         next.panel = await mountPanels({
           bridge, host:editor, panels, run, initialPrompt:getPrompt(),
-          isImage:Boolean(panels.images), onPromptChange:setPrompt,
+          isImage:Boolean(panels.images), onPromptChange:setPrompt, onChange,
         });
         if (current === next) status("");
       }).catch(error => {
@@ -73,6 +73,12 @@ export function mountH3Toolbox({bridge, host, getPrompt, setPrompt, status, subm
       const target = current;
       await target?.ready;
       if (target === current) target?.panel?.setPrompt(getPrompt());
+    },
+    draft() { return current?.panel?.draft(); },
+    async restoreDraft(draft) {
+      const target = current;
+      await target?.ready;
+      if (target === current && draft) target?.panel?.restoreDraft(draft);
     },
     watch,
   };

@@ -101,6 +101,18 @@ export function mountH3Media({ bridge, host, status, pickGallery, onChange = () 
   });
 
   return {
+    draft: () => state.active && state.panel ? structuredClone(state.items) : undefined,
+    async restoreDraft(items) {
+      if (!state.active || !Array.isArray(items)) return;
+      await state.loading;
+      if (!state.active || !state.panel) return;
+      state.items = structuredClone(items);
+      await prepareH3Files(state.items);
+      if (!state.active) return;
+      state.panel.items = state.panel.read();
+      state.panel.render();
+      onChange(state.items);
+    },
     async show(name) {
       state.active = name === workflowName;
       host.hidden = !state.active;

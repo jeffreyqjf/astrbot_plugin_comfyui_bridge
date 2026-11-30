@@ -275,7 +275,7 @@ class StudioSettings:
                     raise WorkflowError("任务记忆格式无效。")
                 return saved
             if request.method == "GET":
-                return json_response({"memory": await asyncio.to_thread(read)})
+                return json_response({"scope": owner, "memory": await asyncio.to_thread(read)})
             body = await request.body()
             if len(body) > 65536:
                 raise WorkflowError("任务记忆请求过大。")
