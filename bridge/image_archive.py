@@ -415,6 +415,90 @@ class ImageReviews:
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(path, profile_bytes(record))
 
+    @staticmethod
+    def _read_trace(path):
+        try:
+            if path.is_symlink():
+                return None
+            with path.open("rb") as handle:
+                raw = handle.read(16 * 1024 * 1024 + 1)
+            data = json.loads(raw) if len(raw) <= 16 * 1024 * 1024 else None
+        except (OSError, ValueError, RecursionError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _recover_pending_save(self, job_id, parent, record):
+        """Index verified local SaveImage outputs whose task callback did not archive them."""
+        directory = parent.relative_to(self.root / "unevaluate").as_posix()
+        if record:
+            if not record.get("recovered_save") or record["directory"] != directory:
+                return record
+            names = record["files"]
+            loras = record["generation"]["loras"][0]
+        else:
+            trace = self._read_trace(self.metadata_dir / f"{job_id}.json")
+            if (
+                not trace or trace.get("id") != job_id or trace.get("state") not in ("failed", "cancelled", "completed")
+                or not trace.get("prompt_id") or type(trace.get("finished_at_unix")) not in (int, float)
+                or not isinstance(trace.get("workflow"), str) or not isinstance(trace.get("prompt"), dict)
+            ):
+                return None
+            prefix = self.filename_prefix(trace["workflow"], job_id)
+            expected = f"unevaluate/{directory}/{prefix}"
+            savers = [
+                key for key, node in trace["prompt"].items()
+                if isinstance(node, dict) and node.get("class_type") == "SaveImage"
+                and isinstance(node.get("inputs"), dict) and node["inputs"].get("filename_prefix") == expected
+            ]
+            if not savers:
+                return None
+            saved_loras = trace.get("image_loras")
+            candidates = [saved_loras.get(key, []) for key in savers] if isinstance(saved_loras, dict) else [[]]
+            loras = candidates[0] if all(isinstance(row, list) and row == candidates[0] for row in candidates) else []
+            names = []
+            record = {
+                "id": job_id, "owner": None, "workflow": trace["workflow"], "layout": "flat",
+                "directory": directory, "files": [], "digests": {}, "recovered_save": True,
+                "generation": {
+                    "seed": trace.get("seed"), "preset": trace.get("preset"),
+                    "workflow_config": trace.get("workflow_config"), "loras": [],
+                    "prompts": generation_prompts(trace["prompt"], trace.get("prompt_fields")),
+                },
+            }
+        prefix = self.filename_prefix(record["workflow"], job_id)
+        filename = re.compile(rf"{re.escape(prefix)}_[0-9]{{5,}}_\.png")
+        new_files = {}
+        for path in sorted(parent.glob(f"{prefix}_*_.png")):
+            if path.name in names or not filename.fullmatch(path.name):
+                continue
+            try:
+                if path.resolve() != path:
+                    continue
+                before = path.stat()
+                if not S_ISREG(before.st_mode):
+                    continue
+                with Image.open(path, formats=("PNG",)) as image:
+                    image.verify()
+                digest = _file_digest(path)
+                after = path.stat()
+                if (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns):
+                    new_files[path.name] = (digest, after.st_mtime)
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                continue
+        if not new_files:
+            return record if names else None
+        updated = deepcopy(record)
+        updated.setdefault("created", min(stamp for _, stamp in new_files.values()))
+        for name, (digest, _) in new_files.items():
+            updated["files"].append(name)
+            updated["digests"][name] = digest
+            updated["generation"]["loras"].append(loras)
+        try:
+            self._write_record(job_id, updated)
+        except OSError:
+            return record if names else None
+        return updated
+
     def remember(self, job_id, owner, workflow, folder, caches, originals, *, metadata=None, refinement=None):
         directory = self.pending_folder(folder)
         prefix = self.filename_prefix(workflow, job_id)
@@ -687,6 +771,10 @@ class ImageReviews:
                 if job in seen or not JOB_ID.fullmatch(job):
                     continue
                 record = self._record(job)
+                if state == "unevaluate" and flat and path.name.endswith("_.png"):
+                    record = self._recover_pending_save(job, path.parent, record)
+                    if not record:
+                        continue
                 if not record:
                     seen.add(job)
                     continue
@@ -758,11 +846,7 @@ class ImageReviews:
             if cached and cached[0] == stamp:
                 self.legacy_metadata.move_to_end(job_id)
                 return cached[1]
-            with path.open("rb") as stream:
-                raw = stream.read(16 * 1024 * 1024 + 1)
-            if len(raw) > 16 * 1024 * 1024:
-                return None
-            data = json.loads(raw)
+            data = self._read_trace(path)
         except (OSError, ValueError, RecursionError):
             return None
         if not isinstance(data, dict):
@@ -816,15 +900,10 @@ class ImageReviews:
             snapshot = (record or {}).get("generation", {}).get("prompts")
             if record and not isinstance(snapshot, dict):
                 trace = self.metadata_dir / f"{record['id']}.json"
-                try:
-                    with trace.open("rb") as stream:
-                        raw = stream.read(16 * 1024 * 1024 + 1)
-                    metadata = json.loads(raw) if len(raw) <= 16 * 1024 * 1024 else {}
-                    if isinstance(metadata, dict):
-                        graph = metadata.get("prompt", graph)
-                        embedded = metadata
-                except (OSError, ValueError, RecursionError):
-                    pass
+                metadata = self._read_trace(trace)
+                if metadata is not None:
+                    graph = metadata.get("prompt", graph)
+                    embedded = metadata
             if isinstance(snapshot, dict):
                 item["prompts"] = snapshot
             elif isinstance(graph, dict):
@@ -891,7 +970,7 @@ class ImageReviews:
         if not match:
             return False
         if state == "unevaluate" and path.stem.endswith("_"):
-            # The saver can publish a file before the callback has indexed it.
+            # SaveImage output is indexed by the callback or by pending recovery.
             return True
         identity = match[1]
         if records is None:

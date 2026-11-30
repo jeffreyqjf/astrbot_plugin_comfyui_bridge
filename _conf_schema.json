@@ -49,8 +49,8 @@
       "max_pending": {"description": "最多受理任务数（含运行中）", "type": "int", "default": 16, "hint": "范围 1–128，工作台和聊天共用。包含等待和运行中的任务。"},
       "workflow_queue_limits": {"description": "按工作流设置队列上限", "type": "text", "default": "{}", "hint": "例如 {\"wai\": 12, \"lightning\": 4}。可用简称或完整名称。每项 1–128，同时受总上限约束。", "editor_mode": true, "editor_language": "json"},
       "request_timeout": {"description": "单次网络请求超时（秒）", "type": "int", "default": 20},
-      "generation_timeout": {"description": "ComfyUI 排队与执行总超时（秒）", "type": "int", "default": 500, "hint": "首次加载模型较慢时可提高，范围 5–3600。"},
-      "video_generation_timeout": {"description": "视频排队与生成总超时（秒）", "type": "int", "default": 1500, "hint": "范围 5–7200。视频使用独立超时。"},
+      "generation_timeout": {"description": "QQ 图片等待提醒（秒）", "type": "int", "default": 500, "hint": "提交 ComfyUI 后计时。时间到时先发 QQ 提醒，生成与归档继续。此值也用于图片反推的等待上限，范围 5–3600。"},
+      "video_generation_timeout": {"description": "QQ 视频等待提醒（秒）", "type": "int", "default": 1500, "hint": "提交 ComfyUI 后计时。时间到时先发 QQ 提醒，生成与归档继续，范围 5–7200。"},
       "queue_timeout": {"description": "本地反推任务的队列等待上限（秒）", "type": "int", "default": 120, "hint": "已受理的生成任务会排队等待执行位置。"}
     }
   },

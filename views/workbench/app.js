@@ -2124,7 +2124,8 @@ function renderQueueJobs(id, jobs, empty) {
       heading.append(cancel);
     }
     const details = document.createElement("small");
-    details.textContent = `任务 ${job.id}${job.seed ? ` · 种子 ${job.seed}` : ""} · 超时 ${job.timeout_seconds} 秒`;
+    const timing = job.timeout_scope === "qq" ? "QQ 等待提醒" : job.timeout_scope === "caption" ? "反推超时" : "";
+    details.textContent = `任务 ${job.id}${job.seed ? ` · 种子 ${job.seed}` : ""}${timing ? ` · ${timing} ${job.timeout_seconds} 秒` : ""}`;
     row.append(heading, details);
     const outputs = remote ? job.outputs.map((path) => path.split(/[\\/]/).at(-1)) : job.outputs;
     for (const text of [job.error, ...outputs].filter(Boolean)) {
@@ -3162,8 +3163,8 @@ get("queue-qq-timeout-form").addEventListener("submit", (event) => {
     renderQQTimeout();
     const title = workflowTitle(result.workflow);
     return result.qq_timeout_seconds === null
-      ? `${title} 已恢复 QQ 超时默认值。`
-      : `${title} 已保存 QQ 等待超时。`;
+      ? `${title} 已恢复默认 QQ 提醒时间。`
+      : `${title} 已保存 QQ 提醒时间。`;
   });
 });
 get("queue-form").addEventListener("submit", async (event) => {

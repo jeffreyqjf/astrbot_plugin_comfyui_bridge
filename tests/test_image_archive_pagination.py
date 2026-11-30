@@ -82,6 +82,52 @@ class ImageReviewPaginationTests(unittest.TestCase):
         actual = self.review.read(item["id"], True, 1024 * 1024, state=other)[1]
         self.assertEqual(actual, (self.review.root / other / "SFW" / "manual.png").read_bytes())
 
+    def test_pending_recovers_local_save_after_timeout_with_metadata(self):
+        identity = "e" * 32
+        workflow = "Advanced_Gemma_V40_AstrBot"
+        prefix = self.review.filename_prefix(workflow, identity)
+        folder = self.review.root / "unevaluate/SFW"
+        source = folder / f"{prefix}_00001_.png"
+        content = (folder / "manual.png").read_bytes()
+        source.write_bytes(content)
+        os.utime(source, (800, 800))
+        unfinished = folder / f"{prefix}_00002_.png"
+        unfinished.write_bytes(content[:30])
+        other_folder = self.review.root / "unevaluate/NSFW" / source.name
+        other_folder.write_bytes(content)
+        trace = self.review.metadata_dir / f"{identity}.json"
+        data = {
+            "id": identity, "prompt_id": "submitted", "state": "running", "workflow": workflow,
+            "workflow_config": "IL横图", "seed": 2**61, "preset": {"name": "Historical preset"},
+            "prompt": {
+                "5": {"class_type": "SaveImage", "inputs": {"filename_prefix": f"unevaluate/SFW/{prefix}"}},
+                "8": {"inputs": {"text": "full original prompt"}},
+            },
+            "prompt_fields": {"positive": [["8", "text"]]}, "image_loras": {"5": [self.lora_a]},
+        }
+        trace.write_text(json.dumps(data), encoding="utf-8")
+        self.review.pending(10)
+        self.assertIsNone(self.review._record(identity))
+
+        trace.write_text(json.dumps({**data, "state": "failed", "finished_at_unix": 700}), encoding="utf-8")
+        info = self.review.pending(10, filters={"config": {"IL横图"}})["jobs"][0]["images"]
+        self.assertEqual([image["id"] for image in info], [f"{identity}:1"])
+        item = self.review.details(f"{identity}:1", "unevaluate")
+        self.assertEqual(item["sha256"], hashlib.sha256(content).hexdigest())
+        self.assertEqual(item["created"], 800)
+        self.assertEqual(item["generation"]["seed"], str(2**61))
+        self.assertEqual(item["generation"]["loras"], [self.lora_a])
+        self.assertEqual(item["generation"]["preset"]["name"], "Historical preset")
+        self.assertEqual(item["prompts"]["positive"], ["full original prompt"])
+        self.assertEqual(source.read_bytes(), content)
+
+        self.review.rate(f"{identity}:1", "favourite")
+        unfinished.write_bytes(content)
+        info = self.review.pending(10, filters={"config": {"IL横图"}})["jobs"][0]["images"]
+        self.assertEqual([image["id"] for image in info], [f"{identity}:2"])
+        self.assertEqual(self.review.gallery("SFW", 1)["images"][0]["id"], f"{identity}:1")
+        self.assertTrue(other_folder.is_file())
+
     def test_image_details_sort_and_inherited_filters_keep_separate_generation(self):
         source = self.review.root / "unevaluate/SFW/manual.png"
         identity = "d" * 32

@@ -143,8 +143,10 @@ export function mountJobDetails({bridge, workflowTitle, states}) {
     try {
       const {job, preset, configuration, caption} = await bridge.apiGet("studio/queue/details", {id: identity});
       if (version !== request || !dialog.open) return;
+      const timing = job.timeout_scope === "qq" ? "QQ 等待提醒" : job.timeout_scope === "caption" ? "反推超时" : "";
       fields([["工作流", workflowTitle(job.workflow)], ["任务", job.id], ["状态", states[job.state] || job.state],
-        ["种子", job.seed], ["超时", `${job.timeout_seconds} 秒`], ["提示词预设", preset?.name || "未使用"]], content);
+        ["种子", job.seed], ...(timing ? [[timing, `${job.timeout_seconds} 秒`]] : []),
+        ["提示词预设", preset?.name || "未使用"]], content);
       if (caption) text("pre", caption, section("反推结果"));
       if (!configuration) { status.textContent = "此任务没有可用的配置记录。"; return; }
       status.textContent = "本次任务实际使用的配置";

@@ -826,7 +826,7 @@
                   </div>
                 </fieldset>
               </template>
-              <small class="section-note">多批次会分别入队，任务可单独取消。提示词按原文提交。超时从 ComfyUI 接收任务后计时，包含 ComfyUI 内的排队和执行。</small>
+              <small class="section-note">多批次会分别入队，任务可单独取消。提示词按原文提交，生成完成后自动归档。</small>
               <footer><button type="submit" class="primary" id="queue-add">加入队列</button></footer>
             </form>
             <section id="queue-h3-prompt" class="h3-task-prompt wide" hidden aria-label="H3 提示词编辑器">
@@ -910,17 +910,18 @@
             <div id="queue-active"></div>
           </section>
           <details class="compact-disclosure">
-            <summary><strong>QQ 任务等待超时</strong></summary>
+            <summary><strong>QQ 任务等待提醒</strong></summary>
+            <p class="section-note">从 ComfyUI 接收任务后计时。到时发送 QQ 提醒，完成后自动回传。</p>
             <form id="queue-qq-timeout-form">
               <div class="grid">
                 <label class="field">工作流<select id="queue-qq-workflow" required></select></label>
-                <label class="field">超时（秒）
+                <label class="field">提醒时间（秒）
                   <input type="number" id="queue-qq-timeout" step="1" aria-describedby="queue-qq-timeout-note" disabled>
                   <small id="queue-qq-timeout-note">正在读取当前设置…</small>
                 </label>
               </div>
               <small class="section-note">应用于该工作流之后从 QQ 和网页提交的任务。留空恢复默认值。</small>
-              <footer><button type="submit" class="primary" id="queue-qq-timeout-save" disabled>保存等待超时</button></footer>
+              <footer><button type="submit" class="primary" id="queue-qq-timeout-save" disabled>保存提醒时间</button></footer>
             </form>
           </details>
           <section>

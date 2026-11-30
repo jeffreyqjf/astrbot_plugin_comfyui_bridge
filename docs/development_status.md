@@ -1,5 +1,19 @@
 # 开发状态
 
+## v4.4.5 · 分离 QQ 等待提醒和后台生成
+
+- 图片与视频任务提交后持续跟踪 ComfyUI。QQ 达到等待提醒时间时先提示，生成成功后正常归档并自动回传。工作台任务显示实际生成状态。
+- 后台轮询遇到网络请求超时可继续跟踪。检测到任务离开 ComfyUI 队列时复查历史，覆盖任务刚完成或确已消失的情况。
+- 隔离 AstrBot 模拟了 QQ 提醒到时、原任务继续运行、图片归档带完整提示词和 SHA-256、以及随后回传。安装包加载 17 条工作流和 93 个路由。125 项测试中 122 项通过、2 项跳过，既有模型下载测试仍失败。未运行实际 GPU 或发送 QQ 消息。
+- Git Commit Message `fix: decouple QQ reply timeout from generation and archiving`
+
+## v4.4.4 · 恢复延迟写出的待评价图片
+
+- AstrBot 等待超时后，ComfyUI 仍可能继续生成并把原图写入待评价目录。图集读取时，根据已结束的任务记录核对 SaveImage 路径和完整的 PNG，补建待评价索引，并保留原文件名、任务 ID、生成参数和 SHA-256。
+- 子图随后写出时可继续补入同一任务。正常归档和已有评价状态沿用既有索引。
+- 使用实际超时任务的原图与记录，在隔离目录验证了补建索引、详情显示和收藏。未重新运行 GPU 生成或验证 QQ 投递。
+- Git Commit Message `fix: recover late ComfyUI images in pending review`
+
 ## v4.4.3 · 新建任务可选功能
 
 - Advanced Gemma V40、Anima T2I、Detailer V40 和 Anima Detailer 的任务专用分支开关集中到「新建任务」。工作流设置保留模型、采样、放大和修复参数，并提供旁路的任务分支参数。

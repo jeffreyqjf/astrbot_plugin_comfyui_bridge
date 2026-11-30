@@ -9,6 +9,7 @@ from collections import Counter
 from contextlib import nullcontext
 from itertools import cycle, islice
 from pathlib import Path
+from time import monotonic
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
@@ -460,12 +461,21 @@ class ComfyUIBridge(Star):
         task.add_done_callback(self._delivery_tasks.discard)
 
     async def _finish_job(self, event, job):
+        media = "视频" if job.kind.endswith("video") else "图片"
+        await job.submission_done.wait()
+        if job.submitted_at is not None and not job.task.done():
+            remaining = max(0, job.submitted_at + job.timeout_seconds - monotonic())
+            done, _ = await asyncio.wait((job.task,), timeout=remaining)
+            if not done and job.state == "running":
+                await self._notify(
+                    event, job,
+                    f"{qq_job_header(job)}\n已到 QQ 等待提醒时间，{media}仍在后台处理，完成后会自动回传。",
+                )
         try:
             await asyncio.shield(job.task)
         except Exception as exc:
             logger.warning(f"[ComfyUI] 任务收尾失败（{type(exc).__name__}）；任务 {job.id}")
 
-        media = "视频" if job.kind.endswith("video") else "图片"
         if job.state == "failed":
             await self._notify(event, job, f"{qq_job_header(job)}\n{media}生成失败：{job.error}")
             return

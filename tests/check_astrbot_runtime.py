@@ -29,6 +29,53 @@ class PluginContext:
         self.routes.update((method, path) for method in methods)
 
 
+async def check_qq_reply_timeout(instance, module):
+    from PIL import Image
+
+    service = instance.service
+    workflow = service.workflows["SDXL_Turbo_T2I_AstrBot"]
+    cached = service.output_dir / "qq-reply-timeout-fixture.png"
+    Image.new("RGB", (4, 4)).save(cached)
+    complete, notified = asyncio.Event(), asyncio.Event()
+    notices = []
+    event = SimpleNamespace()
+
+    async def wait(prompt_id, timeout):
+        assert prompt_id == "reply-fixture" and timeout is None
+        await complete.wait()
+        return {"outputs": {workflow.outputs[0]: {"images": [{"filename": cached.name, "type": "output"}]}}}
+
+    async def notify(event, job, message):
+        notices.append(message)
+        notified.set()
+
+    with (
+        patch.object(service.client, "submit", new=AsyncMock(return_value="reply-fixture")),
+        patch.object(service.client, "wait", side_effect=wait),
+        patch.object(service.client, "download_outputs", new=AsyncMock(return_value=([cached], 1))),
+        patch.object(service.client, "delete_queued", new=AsyncMock()) as delete_queued,
+        patch.object(module, "monotonic", return_value=float("inf")),
+        patch.object(instance, "_notify", side_effect=notify),
+        patch.object(instance, "_deliver", new=AsyncMock()) as deliver,
+    ):
+        job = await service.start("qq-fixture", "delayed sunset", workflow, timeout_seconds=5)
+        instance._watch_delivery(event, job)
+        await asyncio.wait_for(notified.wait(), 3)
+        assert len(notices) == 1 and "仍在后台处理" in notices[0]
+        assert job.state == "running" and not job.task.done()
+        assert not deliver.called and not delete_queued.called
+        complete.set()
+        await asyncio.wait_for(asyncio.shield(job.delivery_task), 3)
+        assert job.state == "completed" and len(notices) == 1
+        deliver.assert_awaited_once_with(event, job)
+        delete_queued.assert_not_awaited()
+        item = service.image_reviews.details(f"{job.id}:1", "unevaluate")
+        assert item["prompts"]["positive"] == ["delayed sunset"]
+        assert item["sha256"] and item["generation"]["workflow"] == workflow.name
+        service.image_reviews.delete(item["id"], "unevaluate")
+    print("PASS: QQ reply timeout preserves generation, full image archive metadata and later delivery")
+
+
 async def check_h3_final_inputs(instance):
     from astrbot.api.web import PluginRequest, bind_request_context
     from starlette.requests import Request
@@ -838,6 +885,7 @@ async def check(root, archive, core, *, anima_workspace=None, anima_schemas=None
         await check_refinement_pairs(instance, root)
         await check_model_catalog(instance)
         await check_reverse_history(instance)
+        await check_qq_reply_timeout(instance, module)
         await check_drawing_guidance(instance, module)
         assert len(service.workflows) == len(list((plugin / "workflows").glob("*.json")))
         assert ("GET", f"/{PLUGIN}/studio/images") in context.routes

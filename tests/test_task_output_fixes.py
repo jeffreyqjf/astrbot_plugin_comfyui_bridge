@@ -10,7 +10,7 @@ from astrbot.api.web import PluginRequest, bind_request_context
 from PIL import Image
 from starlette.requests import Request
 
-from bridge.client import ComfyClient, ComfyError
+from bridge.client import ComfyClient, ComfyConnectionError, ComfyError
 from bridge.image_archive import ImageArchive
 from bridge.service import ComfyService
 from bridge.studio.studio_settings import StudioSettings
@@ -53,6 +53,28 @@ class FinalInputsTests(unittest.TestCase):
 
 
 class OutputContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_background_wait_retries_connection_timeouts(self):
+        client = ComfyClient("http://localhost:18188")
+        record = {"status": {"completed": True}}
+        responses = [ComfyConnectionError("request timeout")] * 4 + [{"job": record}]
+        with patch.object(client, "request", new=AsyncMock(side_effect=responses)):
+            self.assertEqual(await client.wait("job", poll_interval=0), record)
+
+    async def test_background_wait_checks_history_again_after_task_leaves_queue(self):
+        client = ComfyClient("http://localhost:18188")
+        record = {"status": {"completed": True}}
+        empty_queue = {"queue_pending": [], "queue_running": []}
+        for last in ({"job": record}, {}):
+            with self.subTest(last=last), patch(
+                "bridge.client.monotonic", side_effect=[0, 11, 11],
+            ), patch.object(client, "request", new=AsyncMock(side_effect=[{}, empty_queue, last])) as request:
+                if last:
+                    self.assertEqual(await client.wait("job", poll_interval=0), record)
+                else:
+                    with self.assertRaisesRegex(ComfyError, "队列和历史中已找不到"):
+                        await client.wait("job", poll_interval=0)
+                self.assertEqual([call.args[1] for call in request.await_args_list], ["/history/job", "/queue", "/history/job"])
+
     async def test_video_submission_suppresses_metadata_images_and_intermediates(self):
         client = ComfyClient("http://localhost:18188")
         graph = {"7": {"class_type": "VHS_VideoCombine", "inputs": {}}}

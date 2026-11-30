@@ -19,6 +19,10 @@ class ComfyCancelled(ComfyError):
     pass
 
 
+class ComfyConnectionError(ComfyError):
+    pass
+
+
 VIDEO_MIME = {
     ".mp4": "video/mp4",
     ".webm": "video/webm",
@@ -113,7 +117,7 @@ class ComfyClient:
                     raise ComfyError("ComfyUI 返回了非预期的接口数据。")
                 return result
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            raise ComfyError(
+            raise ComfyConnectionError(
                 "无法连接 ComfyUI 或请求超时，请确认服务已启动、地址和端口正确。"
                 "提交请求超时时可能已入队，请先检查 ComfyUI 队列再重试。"
             ) from exc
@@ -225,24 +229,49 @@ class ComfyClient:
         result = await self.request("POST", f"/api/jobs/{quote(prompt_id, safe='')}/cancel")
         return result.get("cancelled") is True
 
-    async def wait(self, prompt_id, timeout, poll_interval=1.0):
-        deadline = monotonic() + timeout
+    async def _prompt_in_queue(self, prompt_id):
+        try:
+            queue = await self.request("GET", "/queue")
+        except ComfyError:
+            return None
+        groups = [queue.get(key) for key in ("queue_running", "queue_pending")]
+        if not all(isinstance(group, list) for group in groups):
+            return None
+        return any(isinstance(row, (list, tuple)) and len(row) > 1 and row[1] == prompt_id
+                   for group in groups for row in group)
+
+    async def wait(self, prompt_id, timeout=None, poll_interval=1.0):
+        deadline = monotonic() + timeout if timeout is not None else None
+        queue_check = monotonic() + 10
+        route = "/history/" + quote(prompt_id, safe="")
         transient_errors = 0
-        while monotonic() < deadline:
+        while deadline is None or monotonic() < deadline:
             try:
-                history = await asyncio.wait_for(
-                    self.request("GET", "/history/" + quote(prompt_id, safe="")),
-                    max(0.01, deadline - monotonic()),
-                )
+                if deadline is None:
+                    history = await self.request("GET", route)
+                else:
+                    history = await asyncio.wait_for(self.request("GET", route), max(0.01, deadline - monotonic()))
                 transient_errors = 0
-            except ComfyError:
-                transient_errors += 1
-                if transient_errors >= 3:
-                    raise
-                history = {}
+            except ComfyError as exc:
+                if deadline is not None or not isinstance(exc, ComfyConnectionError):
+                    transient_errors += 1
+                    if transient_errors >= 3:
+                        raise
+                history = None
             except asyncio.TimeoutError:
                 break
-            record = history.get(prompt_id)
+            if deadline is None and history is not None and prompt_id not in history and monotonic() >= queue_check:
+                queue_check = monotonic() + 10
+                if await self._prompt_in_queue(prompt_id) is False:
+                    # Completion may move the task from the queue to history between requests.
+                    try:
+                        history = await self.request("GET", route)
+                    except ComfyError:
+                        pass
+                    else:
+                        if prompt_id not in history:
+                            raise ComfyError("ComfyUI 队列和历史中已找不到此任务，可能已被移除或服务已重启。")
+            record = (history or {}).get(prompt_id)
             if isinstance(record, dict):
                 status = record.get("status", {})
                 for kind, detail in status.get("messages", []):
@@ -257,7 +286,7 @@ class ComfyClient:
                     raise ComfyError("ComfyUI 执行失败，请查看 ComfyUI 控制台。")
                 if status.get("completed") is True:
                     return record
-            await asyncio.sleep(min(poll_interval, max(0, deadline - monotonic())))
+            await asyncio.sleep(poll_interval if deadline is None else min(poll_interval, max(0, deadline - monotonic())))
         raise ComfyError(
             "等待生成超时。已尝试移除本插件尚未运行的任务；"
             "已经开始的 GPU 任务可能仍会在 ComfyUI 中完成。"

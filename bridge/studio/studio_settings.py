@@ -1298,6 +1298,7 @@ class StudioSettings:
             "state": job.state,
             "seed": str(job.seed) if job.seed is not None else "",
             "timeout_seconds": job.timeout_seconds,
+            "timeout_scope": "caption" if job.kind == "image_to_text" else "qq" if job.delivery_task else None,
             "error": job.error,
             "outputs": [str(path) for path in job.paths],
             "can_cancel": job.state == "queued" or (job.state == "running" and bool(job.prompt_id)),

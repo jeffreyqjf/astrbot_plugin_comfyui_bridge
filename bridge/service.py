@@ -84,6 +84,7 @@ class Job:
     kind: str = "text_to_image"
     task: asyncio.Task | None = None
     prompt_id: str = ""
+    submitted_at: float | None = None
     submission_done: asyncio.Event = field(default_factory=asyncio.Event)
     state: str = "queued"
     error: str = ""
@@ -778,8 +779,9 @@ class ComfyService:
             targets = execution_outputs or outputs
             job.prompt_id = await self.client.submit(graph, metadata=embedded,
                                                      outputs=list(dict.fromkeys([*targets, *(control_outputs or {}).values()])))
+            job.submitted_at = time.monotonic()
             job.submission_done.set()
-            record = await self.client.wait(job.prompt_id, job.timeout_seconds)
+            record = await self.client.wait(job.prompt_id, None)
             cut = any(graph[key]["class_type"] == TOOLBOX_CUT for key in outputs)
             if job.workflow == H3_DUAL:
                 job.toolbox_result = {
@@ -962,6 +964,7 @@ class ComfyService:
             job.state, job.error = "cancelled", "任务已取消。"
             job.finished = time.monotonic()
             job.task.cancel()
+            job.submission_done.set()
         return job
 
     async def cancel_all(self):
