@@ -697,6 +697,7 @@ class ComfyService:
                     control_outputs=wf.controlnet_outputs, control_archive=control_archive,
                     input_images=wf.input_images,
                     refinement=refinement,
+                    reference_info=reference_origin.get("source_info") if reference_origin and not wf.is_video else None,
                     **({"execution_outputs": wf.execution_outputs} if wf.execution_outputs else {}),
                 )
             )
@@ -707,7 +708,7 @@ class ComfyService:
     async def _run(
         self, job, graph, outputs, image_data, image_fields, *, image_folder,
         control_sources=None, control_outputs=None, control_archive=None,
-        input_images=None, refinement=None, execution_outputs=None,
+        input_images=None, refinement=None, execution_outputs=None, reference_info=None,
     ):
         acquired = False
         record = None
@@ -755,6 +756,7 @@ class ComfyService:
                 graph[node]["inputs"]["image"] = uploaded[digest]
             if not video:
                 trace["image_loras"] = image_loras(graph, outputs)
+                trace["prompt_fields"] = {role: (job.configuration or {}).get(role, []) for role in ("positive", "negative")}
             await asyncio.to_thread(self.metadata_dir.mkdir, exist_ok=True)
             await asyncio.to_thread(atomic_write, metadata_path, profile_bytes({
                 **trace, "state": job.state, "prompt": graph,
@@ -817,7 +819,8 @@ class ComfyService:
                     )
                     if links:
                         trace["controlnets"] = links
-                    await self._archive_images(job, refs, image_folder, directory, trace["image_loras"], links, refinement)
+                    await self._archive_images(job, refs, image_folder, directory, trace["image_loras"], links, refinement,
+                                               reference_info=reference_info)
             except (OSError, ValueError, ComfyError) as exc:
                 logger.warning("Could not archive media for %s: %s", job.short_id, exc)
                 if not video:
@@ -893,7 +896,7 @@ class ComfyService:
                 logger.warning("Could not archive control image for %s/%s: %s", job.short_id, branch, exc)
         return links
 
-    async def _archive_images(self, job, refs, image_folder, directory, loras, controlnets=(), refinement=None):
+    async def _archive_images(self, job, refs, image_folder, directory, loras, controlnets=(), refinement=None, *, reference_info=None):
         originals = await asyncio.to_thread(self.image_reviews.originals, image_folder, job.id, refs)
         caches = list(job.paths)
         for index in range(len(caches), len(refs)):
@@ -911,6 +914,7 @@ class ComfyService:
                 "seed": job.seed, "preset": job.preset,
                 "workflow_config": (job.configuration or {}).get("workflow_config"),
                 "loras": [loras[ref["output_node"]] for ref in refs],
+                **({"reference_info": reference_info} if reference_info else {}),
                 **({"controlnets": [controlnets] * len(refs)} if controlnets else {}),
             },
         )

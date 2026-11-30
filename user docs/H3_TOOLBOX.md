@@ -16,12 +16,12 @@
 | H3 一采视频或草稿 | `amiaomiao-h3-clips/<项目>/<片段ID>/video_一采.mp4` |
 | H3 二采视频 | `amiaomiao-h3-clips/<项目>/<片段ID>/video_二采.mp4` |
 | H3 接续项目 | `amiaomiao-h3-clips/<项目>/` |
-| H3 拼接成片 | `h3_long/` |
+| H3 拼接成片 | `h3_long/<项目>/` |
 | PH3 图片 | `unevaluate/SFW/ph3_image_edit…png` 或本次选择的归档分类 |
 
 H3 双采的任务结果直接使用项目库成片，视频合成节点提供临时预览。PH3 的保存节点直接写入待评价目录。ComfyUI WebUI 使用包内 `templates/` 的新版 AstrBot 画布时采用同样的规则。旧版图片和视频仍可在原路径查找。
 
-在「图集 → 生成视频 → 接续项目库」可以播放项目里已保存的一采和二采视频，并查看项目名和镜头号。编辑或删除片段请使用「接续控制台」。「普通视频」可另行查看 `output/videos/` 的生成结果。
+在「图集 → 生成视频 → 接续项目库」可以播放项目里已保存的一采和二采视频，并查看项目名和镜头号。编辑或删除片段请使用「接续控制台」。「普通视频」可查看 `output/videos/` 下的工作流视频和 `output/h3_long/` 下的拼接成片。
 
 从安装 ZIP 中，将 `comfyui/ComfyUI-AstrBot-H3-Shared` 整个文件夹复制到 ComfyUI 的 `custom_nodes/`，重启 ComfyUI 并刷新页面。在两端的提示词框旁都可使用「共享提示词库」按名称保存、载入、刷新和删除。H3 双采和 PH3 各有自己的库，保存到同一个 ComfyUI 用户目录下的 `astrbot_h3_shared/`。默认单用户实例两端均使用 `default` 用户。
 

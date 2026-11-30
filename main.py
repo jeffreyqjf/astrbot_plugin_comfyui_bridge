@@ -333,6 +333,7 @@ class ComfyUIBridge(Star):
             ("studio/images", self.studio.rate_image, "POST"),
             ("studio/images/delete", self.studio.delete_image, "POST"),
             ("studio/images/file", self.studio.image_file, "GET"),
+            ("studio/images/details", self.studio.image_details, "GET"),
             ("studio/images/refinement", self.studio.refinement_image, "GET"),
             ("studio/images/lineage", self.studio.image_lineage, "GET"),
             ("studio/images/refinement/detach", self.studio.detach_refinement, "POST"),

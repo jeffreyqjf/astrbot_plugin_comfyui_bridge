@@ -30,15 +30,13 @@ export function mountImageReviews({
   const original = get("image-original-file");
   const originalStatus = get("image-original-status");
   const moveOriginal = get("image-original-move");
-  const moveResourceOriginal = get("image-original-video-resource");
+  const deleteOriginal = get("image-original-delete");
   const resourceTabs = [...get("gallery-list").querySelectorAll("[data-video-resource]")];
   const resourceMove = get("video-resource-move");
   const resourceDestination = get("video-resource-destination");
   const resourceMoveConfirm = get("video-resource-move-confirm");
   const resourceMoveCancel = get("video-resource-move-cancel");
   const resourceMoveStatus = get("video-resource-move-status");
-  const isVideoResource = (state) => resourceTabs.some(tab => tab.dataset.videoResource === state);
-  const hdOriginal = get("image-original-hd");
   const downloadOriginal = get("image-original-download");
   const favouriteOriginal = get("image-original-favourite");
   const passOriginal = get("image-original-pass");
@@ -168,12 +166,13 @@ export function mountImageReviews({
     const filterOptions = getFilter("image-filter-options");
     const filterSearch = getFilter("image-filter-search");
     const loraMatch = getFilter("image-lora-match");
-    const selectedFilters = { preset: new Set(), workflow: new Set(), lora: new Set() };
-    const filterLabels = { preset: "提示词预设", workflow: "工作流", lora: "LoRA" };
+    const filterLabels = { preset: "提示词预设", workflow: "工作流", config: "工作流配置预设", lora: "LoRA" };
+    const selectedFilters = Object.fromEntries(Object.keys(filterLabels).map(key => [key, new Set()]));
     const selectedLabels = new Map();
     let facets = {};
     let facetRequest = 0;
-    const filterMissing = { preset: "未使用预设 / 无记录", workflow: "未记录工作流", lora: "未使用 LoRA / 无记录" };
+    const filterMissing = { preset: "未使用预设 / 无记录", workflow: "未记录工作流",
+      config: "未使用工作流配置 / 无记录", lora: "未使用 LoRA / 无记录" };
 
     function filterQuery() {
       const active = Object.entries(selectedFilters)
@@ -1037,16 +1036,11 @@ export function mountImageReviews({
     if (!openedImage) return;
     const { item, state, list, loading, reviewing, readOnly } = openedImage;
     downloadOriginal.hidden = loading || original.hidden;
-    moveOriginal.hidden = readOnly || state === "unevaluate";
-    moveResourceOriginal.hidden = readOnly;
-    moveResourceOriginal.textContent = isVideoResource(state) ? "更换素材分类" : "移入视频资源";
-    hdOriginal.hidden = readOnly;
-    hdOriginal.textContent = state === "hd" ? "移到收藏" : "移入高清";
-    favouriteOriginal.hidden = passOriginal.hidden = readOnly || state !== "unevaluate";
+    moveOriginal.hidden = deleteOriginal.hidden = readOnly;
+    favouriteOriginal.hidden = readOnly || state === "favourite";
+    passOriginal.hidden = readOnly || state === "pass";
     const busy = reviewing || Boolean(list?.navigating);
-    moveOriginal.disabled = favouriteOriginal.disabled = passOriginal.disabled = busy || loading;
-    moveResourceOriginal.disabled = busy || loading;
-    hdOriginal.disabled = busy || loading;
+    moveOriginal.disabled = deleteOriginal.disabled = favouriteOriginal.disabled = passOriginal.disabled = busy || loading;
     originalNav.hidden = !list;
     if (!list) return;
     const index = list.items.findIndex(({ id }) => id === item.id);
@@ -1129,18 +1123,26 @@ export function mountImageReviews({
     } catch (error) { if (isCurrent()) status.textContent = error.message; }
   }
 
-  async function openOriginal(item, state, { readOnly = false, list = null } = {}) {
-    const version = ++originalVersion;
-    openedImage = { item, state, list, readOnly, loading: true, reviewing: false };
-    moveOriginal.textContent = state === "pass" || isVideoResource(state) ? "移到收藏" : "移到 Pass";
-    renderOriginalControls();
-    original.hidden = true;
-    original.removeAttribute("src");
-    originalStatus.textContent = "正在加载原图…";
-    const generation = get("image-generation-info");
+  const imageDate = new Intl.DateTimeFormat("zh-CN", {dateStyle: "medium", timeStyle: "medium"});
+  function formatImageTime(seconds) {
+    const date = new Date(seconds * 1000);
+    return Number.isFinite(date.getTime()) ? imageDate.format(date) : "";
+  }
+
+  function appendFields(target, fields) {
+    for (const [label, value] of fields) {
+      if (value == null || value === "") continue;
+      const term = document.createElement("dt");
+      const description = document.createElement("dd");
+      term.textContent = label;
+      description.textContent = value;
+      target.append(term, description);
+    }
+  }
+
+  function renderGeneration(target, item) {
+    target.replaceChildren();
     const fields = generationFields(item);
-    generation.replaceChildren();
-    generation.hidden = !fields.length;
     for (const [label, value] of fields) {
       const name = document.createElement("dt");
       name.textContent = label;
@@ -1157,15 +1159,77 @@ export function mountImageReviews({
         });
         text.append(link);
       } else text.textContent = value;
-      generation.append(name, text);
+      target.append(name, text);
     }
+  }
+
+  function confirmImageDeletion(item, state) {
+    imageToDelete = {item, state};
+    get("image-delete-name").textContent = imageLabel(item);
+    deleteStatus.textContent = "";
+    deleteDialog.showModal();
+  }
+
+  async function openOriginal(item, state, { readOnly = false, list = null } = {}) {
+    const version = ++originalVersion;
+    openedImage = { item, state, list, readOnly, loading: true, reviewing: false };
+    renderOriginalControls();
+    original.hidden = true;
+    original.removeAttribute("src");
+    originalStatus.textContent = "正在加载原图…";
+    const generation = get("image-generation-info");
+    const extra = get("image-detail-extra");
+    const inherited = get("image-detail-inherited");
+    renderGeneration(generation, item);
+    extra.replaceChildren();
+    inherited.replaceChildren();
+    const query = { id: item.id, ...(state ? {state} : {}) };
+    bridge.apiGet("studio/images/details", query).then(detail => {
+      if (version !== originalVersion || !dialog.open) return;
+      if (!item.generation && detail.generation) renderGeneration(generation, detail);
+      const facts = document.createElement("dl");
+      facts.className = "image-generation-info";
+      const time = detail.created ?? detail.file_modified;
+      appendFields(facts, [
+        ...(Number.isFinite(time) ? [[detail.created == null ? "文件修改时间" : "生成时间", formatImageTime(time)]] : []),
+        ["分辨率", [detail.width, detail.height].filter(Boolean).join(" × ")],
+        ["格式与大小", [detail.format, Number.isFinite(detail.size) ? (detail.size / 1048576).toFixed(2) + " MB" : ""].filter(Boolean).join(" · ")],
+        ["文件名", detail.name],
+        ["任务编号", detail.generation && !detail.id?.startsWith("manual:") ? detail.id : ""],
+        ["SHA-256", detail.sha256],
+      ]);
+      extra.replaceChildren(facts);
+      for (const [key, label] of [["positive", "正向提示词"], ["negative", "负向提示词"], ["historical", "历史提示词（节点文本）"]]) {
+        const texts = detail.prompts?.[key];
+        if (!texts?.length) continue;
+        const section = document.createElement("details");
+        const title = document.createElement("summary");
+        title.textContent = label;
+        const pre = document.createElement("pre");
+        pre.textContent = texts.join("\n\n");
+        section.append(title, pre);
+        extra.append(section);
+      }
+      for (const [index, source] of (detail.generation?.inherited ?? []).entries()) {
+        const section = document.createElement("details");
+        const title = document.createElement("summary");
+        title.textContent = index ? "上游生成信息" : "参考图生成信息";
+        const fields = document.createElement("dl");
+        fields.className = "image-generation-info";
+        appendFields(fields, generationFields({generation: source}));
+        section.append(title, fields);
+        inherited.append(section);
+      }
+    }).catch(error => {
+      if (version === originalVersion && dialog.open) extra.textContent = error.message;
+    });
     if (!dialog.open) dialog.showModal();
     const controls = item.generation?.controlnets ?? [];
     const refinement = item.generation?.refinement;
     originalControls.replaceChildren();
     originalControls.hidden = !controls.length && !refinement;
     originalControls.parentElement.classList.toggle("has-control-pair", controls.length > 0 || Boolean(refinement));
-    get("image-original-title").textContent = refinement ? "细化结果与原图" : controls.length ? "生成图与控制图" : "原图";
+    get("image-original-title").textContent = refinement ? "图片详情 · 细化与原图" : controls.length ? "图片详情 · 生成图与控制图" : "图片详情";
     if (refinement) showRefinementInput(item, originalControls, () => dialog.open && version === originalVersion);
     for (const link of controls) {
       showControlAsset(link, originalControls, () => dialog.open && version === originalVersion);
@@ -1212,6 +1276,12 @@ export function mountImageReviews({
     const label = document.createElement("small");
     label.textContent = imageLabel(item);
     footer.append(label);
+    if (Number.isFinite(item.created)) {
+      const time = document.createElement("small");
+      time.className = "image-generation-summary";
+      time.textContent = formatImageTime(item.created);
+      footer.append(time);
+    }
     if (item.generation) {
       const summary = document.createElement("small");
       summary.className = "image-generation-summary";
@@ -1228,65 +1298,35 @@ export function mountImageReviews({
       badge.textContent = "已关联原图"; footer.append(badge);
     }
     actions.className = state === "unevaluate" ? "review-card-actions" : "row-actions";
-    if (state === "unevaluate") {
-      if (item.generation?.controlnets?.some(({ new: created }) => created)) {
-        const badge = document.createElement("small");
-        badge.className = "pill";
-        badge.textContent = "新控制图";
-        footer.append(badge);
-      }
-      for (const [state, title] of [["favourite", "收藏"], ["pass", "跳过"]]) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = title;
-        button.classList.toggle("primary", state === "favourite");
-        button.addEventListener("click", async () => {
-          for (const action of actions.children) action.disabled = true;
-          try {
-            await bridge.apiPost("studio/images", { id: item.id, state });
-            notify(state === "favourite" ? "图片已收藏。" : "图片已跳过。");
-            await refreshAfterRemoval(item, "unevaluate");
-          } catch (error) {
-            message(error.message, true);
-          } finally {
-            for (const action of actions.children) action.disabled = false;
-          }
-        });
-        actions.append(button);
-      }
-    }
-    if (state === "unevaluate" || state === "pass" || state === "hd") {
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.textContent = "删除";
-      remove.addEventListener("click", () => {
-        imageToDelete = { item, state };
-        get("image-delete-name").textContent = imageLabel(item);
-        deleteStatus.textContent = "";
-        deleteDialog.showModal();
-      });
-      actions.append(remove);
-    }
-    if (state !== "unevaluate" && state !== "hd") {
-      const finish = document.createElement("button");
-      finish.type = "button";
-      finish.textContent = "移入高清";
-      finish.onclick = async () => {
-        finish.disabled = true;
+    for (const [destination, title] of [["favourite", "收藏"], ["pass", "Pass"]]) {
+      if (state === destination) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = title;
+      button.classList.toggle("primary", destination === "favourite" && state === "unevaluate");
+      button.addEventListener("click", async () => {
+        for (const action of actions.children) action.disabled = true;
         try {
-          await bridge.apiPost("studio/images", {id: item.id, source: state, state: "hd"});
-          notify("成品已移入高清图集。");
+          await bridge.apiPost("studio/images", {id: item.id, source: state, state: destination});
+          notify(destination === "favourite" ? "图片已收藏。" : "图片已移到 Pass。");
           await refreshAfterRemoval(item, state);
-        } catch (error) { message(error.message, true); }
-        finally { finish.disabled = false; }
-      };
-      actions.append(finish);
+        } catch (error) {
+          message(error.message, true);
+        } finally {
+          for (const action of actions.children) action.disabled = false;
+        }
+      });
+      actions.append(button);
     }
-    const resource = document.createElement("button");
-    resource.type = "button";
-    resource.textContent = isVideoResource(state) ? "更换素材分类" : "移入视频资源";
-    resource.onclick = () => openResourceMove(item, state, resource);
-    actions.append(resource);
+    const move = document.createElement("button");
+    move.type = "button";
+    move.textContent = "移动…";
+    move.onclick = () => openResourceMove(item, state, move);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "删除";
+    remove.onclick = () => confirmImageDeletion(item, state);
+    actions.append(move, remove);
     footer.append(actions);
     frame.append(preview, footer);
     cards.set(key, frame);
@@ -1331,6 +1371,7 @@ export function mountImageReviews({
     const version = ++list.version;
     const preview = openedImage;
     const query = { state: list.state, ...filterQuery() };
+    query.sort = get(list === galleryList ? "image-gallery-sort" : "image-review-sort").value;
     if (list === galleryList) query.rating = get("image-gallery-rating").value;
     const key = pageKey("images", query);
     next ??= readPage(key);
@@ -1464,6 +1505,9 @@ export function mountImageReviews({
       button.disabled = false;
     }
   });
+  for (const [id, list] of [["image-gallery-sort", galleryList], ["image-review-sort", pendingList]]) {
+    get(id).addEventListener("change", () => refreshList(list));
+  }
   get("image-gallery-rating").addEventListener("change", () => {
     loadFacets();
     refreshList(galleryList);
@@ -1502,8 +1546,9 @@ export function mountImageReviews({
   let imageToMove;
   function openResourceMove(item, state, button) {
     imageToMove = {item, state, button};
-    resourceDestination.replaceChildren(new Option("请选择", ""), ...resourceTabs
-      .filter(tab => tab.dataset.videoResource !== state).map(tab => new Option(tab.textContent, tab.dataset.videoResource)));
+    const targets = [["hd", "高清"], ...resourceTabs.map(tab => [tab.dataset.videoResource, "视频资源 · " + tab.textContent])];
+    resourceDestination.replaceChildren(new Option("请选择", ""), ...targets
+      .filter(([destination]) => destination !== state).map(([destination, label]) => new Option(label, destination)));
     resourceMoveStatus.textContent = "";
     resourceMove.showModal();
     resourceDestination.focus();
@@ -1522,7 +1567,7 @@ export function mountImageReviews({
       await bridge.apiPost("studio/images", {id: item.id, source: state, state: destination});
       if (dialog.open && openedImage?.item.id === item.id && openedImage.state === state) dialog.close();
       resourceMove.close();
-      notify("图片已移入视频资源图集。");
+      notify("图片已移动。");
       await refreshAfterRemoval(item, state);
     } catch (error) {
       resourceMoveStatus.textContent = error.message;
@@ -1531,8 +1576,11 @@ export function mountImageReviews({
       if (button.isConnected && !resourceMove.open) button.focus();
     }
   });
-  moveResourceOriginal.addEventListener("click", () => {
-    if (openedImage && !openedImage.readOnly) openResourceMove(openedImage.item, openedImage.state, moveResourceOriginal);
+  moveOriginal.addEventListener("click", () => {
+    if (openedImage && !openedImage.readOnly) openResourceMove(openedImage.item, openedImage.state, moveOriginal);
+  });
+  deleteOriginal.addEventListener("click", () => {
+    if (openedImage && !openedImage.readOnly) confirmImageDeletion(openedImage.item, openedImage.state);
   });
   async function reviewOriginal(state) {
     const preview = openedImage;
@@ -1549,7 +1597,6 @@ export function mountImageReviews({
       if (dialog.open && openedImage === preview && (item.generation?.controlnets?.length || item.generation?.refinement)) {
         preview.removedIndex ??= Math.max(0, preview.list?.items.findIndex(({ id }) => id === item.id) ?? 0);
         preview.state = state;
-        moveOriginal.textContent = state === "pass" ? "移到收藏" : "移到 Pass";
         originalStatus.textContent = state === "hd" ? "成品已移入高清图集。" : state === "favourite" ? "生成图已收藏。" : "生成图已移到 Pass。";
         if (preview.list) await refreshList(preview.list, preview.list.page, { keepPreview: true });
         loadFacets();
@@ -1566,11 +1613,6 @@ export function mountImageReviews({
   }
   favouriteOriginal.addEventListener("click", () => reviewOriginal("favourite"));
   passOriginal.addEventListener("click", () => reviewOriginal("pass"));
-  hdOriginal.addEventListener("click", () => reviewOriginal(openedImage?.state === "hd" ? "favourite" : "hd"));
-  moveOriginal.addEventListener("click", () => {
-    const state = openedImage?.state;
-    reviewOriginal(state === "pass" || isVideoResource(state) ? "favourite" : "pass");
-  });
   downloadOriginal.addEventListener("click", () => {
     if (openedImage && !original.hidden) {
       const { item } = openedImage;

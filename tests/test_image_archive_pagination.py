@@ -82,6 +82,39 @@ class ImageReviewPaginationTests(unittest.TestCase):
         actual = self.review.read(item["id"], True, 1024 * 1024, state=other)[1]
         self.assertEqual(actual, (self.review.root / other / "SFW" / "manual.png").read_bytes())
 
+    def test_image_details_sort_and_inherited_filters_keep_separate_generation(self):
+        source = self.review.root / "unevaluate/SFW/manual.png"
+        identity = "d" * 32
+        ref = self.review._source_info({"id": f"{self.new_id}:1"})
+        ref["generation"]["preset"] = {"name": "Base preset"}
+        ref["generation"]["workflow_config"] = "Base config"
+        with patch("bridge.image_archive.time.time", return_value=400):
+            self.review.remember(identity, "owner", "redraw", "SFW", [source], [None], metadata={
+                "seed": 2**60, "preset": {"name": "New preset"}, "loras": [[]], "reference_info": ref,
+            })
+        (self.review.metadata_dir / f"{identity}.json").write_text(json.dumps({
+            "prompt_fields": {"positive": [["1", "text"]]},
+            "prompt": {"1": {"inputs": {"text": "new prompt"}}},
+        }), encoding="utf-8")
+        image_id = f"{identity}:1"
+        newest = self.review.pending(1, sort="newest")["jobs"][0]["images"][0]
+        self.assertEqual(newest["id"], image_id)
+        self.assertEqual(self.review.pending(1, sort="oldest")["jobs"][0]["images"][0]["id"], f"{self.new_id}:1")
+        detail = self.review.details(image_id, "unevaluate")
+        self.assertEqual((detail["width"], detail["height"], detail["created"]), (1, 1, 400))
+        self.assertEqual(detail["sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
+        self.assertEqual(detail["prompts"], {"positive": ["new prompt"]})
+        self.assertEqual(detail["generation"]["seed"], str(2**60))
+        self.assertEqual(detail["generation"]["preset"]["name"], "New preset")
+        self.assertEqual(detail["generation"]["inherited"][0]["preset"]["name"], "Base preset")
+        self.review.rate(image_id, "favourite")
+        self.assertEqual(self.review.filter_options("favourite", "")["preset"]["name:Base preset"], "Base preset")
+        self.assertIn("Base config", self.review.filter_options("favourite", "")["config"])
+        self.assertEqual([row["id"] for row in self.review.gallery("", 1, filters={"preset": {"name:Base preset"}})["images"]], [image_id])
+        self.review.delete(image_id, "favourite")
+        self.assertTrue(source.is_file())
+        self.assertEqual(self.review.gallery("", 1)["total"], 0)
+
     def test_old_task_folders_migrate_across_states_without_changing_image_ids(self):
         job = "c" * 32
         old_dir = f"NSFW/scene/{job}"

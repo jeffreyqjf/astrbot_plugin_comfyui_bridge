@@ -6,6 +6,8 @@ import secrets
 from dataclasses import dataclass
 from math import isfinite
 
+from ..video_layout import VIDEO_LAYOUT, WORKFLOW_VIDEO_ROOT
+
 WAI_WORKFLOW = "WAI-Illustrious_T2I_AstrBot"
 WAI_MAPPING = {"positive": ["98.text"], "negative": ["100.text"]}
 ANIMA_WORKFLOW = "Anima_T2I_AstrBot"
@@ -423,7 +425,8 @@ class Workflow:
             if self.name not in TOOLBOX_WORKFLOWS and node_type in VIDEO_OUTPUT_NODES:
                 suffixes = VIDEO_OUTPUT_SUFFIXES.get(self.name, {})
                 suffix = suffixes.get(key, f"_output_{index:02}" if len(self.outputs) > 1 else "")
-                node["inputs"]["filename_prefix"] = f"{VIDEO_FOLDER}/{workflow_slug(self.name)}{suffix}"
+                slug = VIDEO_LAYOUT["workflows"].get(self.name, workflow_slug(self.name))
+                node["inputs"]["filename_prefix"] = f"{WORKFLOW_VIDEO_ROOT}/{slug}/{slug}{suffix}"
             elif node_type == "SaveImage" and image_folder:
                 prefix = node["inputs"].get("filename_prefix")
                 filename = prefix.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(prefix, str) else ""
@@ -440,6 +443,23 @@ class Workflow:
             for field in self.seeds:
                 graph[field.node]["inputs"][field.name] = secrets.randbelow(self._seed_max(field) + 1)
         return graph
+
+    def output_location(self, image_folder):
+        if self.kind == "image_to_text":
+            return {"path": "插件数据目录 reverse_history/", "note": "返回反推文字。"}
+        if self.name == H3_DUAL:
+            return {"path": "output/amiaomiao-h3-clips/<项目>/<片段ID>/",
+                    "note": "插件只交付项目片段。直接运行画布时，勾选一采或二采合成节点的保存输出会另外写入 videos/h3_dual/。裁切预览和拼接分别在 amiaomiao-h3-segments/ 与 h3_long/。"}
+        if self.is_video:
+            slug = VIDEO_LAYOUT["workflows"].get(self.name, workflow_slug(self.name))
+            note = "额外启用保存节点会写入额外文件。部分视频合成节点在画布中保存时还会输出同名首帧 PNG。"
+            if self.name == H3_SEED_FULL:
+                note = "搜种候选默认只预览。启用永久保存会额外落盘候选视频。" + note
+            elif self.name == H3_SEED_HUNTER:
+                note = "默认保存三路候选，每路各一条视频。" + note
+            return {"path": f"output/{WORKFLOW_VIDEO_ROOT}/{slug}/", "note": note}
+        note = "勾选 NSFW 或选择自定义归档标签时会换到对应子目录。启用额外保存节点可能写入额外副本。"
+        return {"path": f"output/{image_folder}/", "note": note}
 
     def describe(self):
         return {

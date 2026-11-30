@@ -5,6 +5,7 @@ import re
 from copy import copy, deepcopy
 from pathlib import Path
 
+from ..video_layout import VIDEO_FOLDER_MOVES
 from .workflow import H3_DUAL, PH3_IMAGE, TOOLBOX_OUTPUT_PREFIXES, Workflow, WorkflowError, is_link
 
 PANEL_NODES = {
@@ -61,7 +62,13 @@ def select_delivery(workflow):
     workflow.outputs = [output]
     workflow.execution_outputs = [output, "50"]
     for key in ("45", "46"):
-        workflow.graph[key]["inputs"]["save_output"] = False
+        inputs = workflow.graph[key]["inputs"]
+        prefix = inputs.get("filename_prefix")
+        if isinstance(prefix, str):
+            normalized = prefix.replace("\\", "/").casefold()
+            if normalized.partition("/")[0] in {"vedio", "vedios"} & VIDEO_FOLDER_MOVES.keys():
+                inputs["filename_prefix"] = TOOLBOX_OUTPUT_PREFIXES[H3_DUAL][key]
+        inputs["save_output"] = False
 
 
 def toolbox_panels(workflow):

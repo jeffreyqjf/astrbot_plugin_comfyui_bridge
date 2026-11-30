@@ -75,6 +75,7 @@
             </div>
           </div>
           <p id="workflow-note" class="section-note" hidden></p>
+          <p id="workflow-output-note" class="section-note" hidden></p>
           <section id="workflow-config-settings">
             <h2>工作流配置</h2>
             <label class="field">已保存的配置<select id="workflow-config-name"></select></label>
@@ -497,6 +498,7 @@
             <div id="image-review" hidden>
               <div class="panel-heading">
                 <div><h2>待评价图片</h2><small id="image-review-count"></small></div>
+                <label class="field">生成时间<select id="image-review-sort"><option value="oldest">最早优先</option><option value="newest">最新优先</option></select></label>
                 <button type="button" id="image-review-refresh">刷新</button>
               </div>
               <div id="image-review-filter-slot">
@@ -510,7 +512,7 @@
                       <label class="field">搜索筛选项 <input type="search" id="image-filter-search" autocomplete="off"></label>
                       <button type="button" id="image-filter-clear" disabled>清除筛选</button>
                     </div>
-                    <small>跨类同时匹配，同类默认任选。</small>
+                    <small>同时匹配本次和参考图的生成信息。跨类同时匹配，同类默认任选。</small>
                     <label class="image-lora-match"><input type="checkbox" id="image-lora-match"> 匹配全部所选 LoRA</label>
                     <p id="image-filter-status" role="status" hidden></p>
                     <div id="image-filter-options"></div>
@@ -551,6 +553,7 @@
               </div>
               <div class="row-actions">
                 <div id="image-gallery-filter-slot"></div>
+                <label class="field">生成时间<select id="image-gallery-sort"><option value="newest">最新优先</option><option value="oldest">最早优先</option></select></label>
                 <button type="button" id="image-gallery-thumbnails">生成缺失缩略图</button>
               </div>
               <p id="image-gallery-thumbnail-status" role="status"></p>
@@ -640,15 +643,21 @@
                 <h3>生成图</h3>
                 <button type="button" id="image-original-download" class="image-download" aria-label="下载原图" title="下载原图" hidden></button>
               </div>
-              <div class="image-preview-media"><img id="image-original-file" alt="" hidden></div>
+              <div class="image-detail-layout">
+                <div class="image-preview-media"><img id="image-original-file" alt="" hidden></div>
+                <div class="image-detail-info">
+                  <h3>本次生成</h3>
+                  <dl id="image-generation-info" class="image-generation-info"></dl>
+                  <div id="image-detail-extra" aria-live="polite"></div>
+                  <div id="image-detail-inherited"></div>
+                </div>
+              </div>
               <p id="image-original-status" role="status"></p>
-              <dl id="image-generation-info" class="image-generation-info" hidden></dl>
               <div class="row-actions">
                 <button type="button" id="image-original-favourite" class="primary" hidden>收藏</button>
-                <button type="button" id="image-original-pass" hidden>跳过</button>
-                <button type="button" id="image-original-move" hidden></button>
-                <button type="button" id="image-original-hd" hidden>移入高清</button>
-                <button type="button" id="image-original-video-resource" hidden>移入视频资源</button>
+                <button type="button" id="image-original-pass" hidden>Pass</button>
+                <button type="button" id="image-original-move" hidden>移动…</button>
+                <button type="button" id="image-original-delete" hidden>删除</button>
               </div>
             </article>
             <div id="image-original-controls" hidden></div>
@@ -675,8 +684,8 @@
         </dialog>
         <dialog id="video-resource-move" aria-labelledby="video-resource-move-title">
           <form id="video-resource-move-form">
-            <h2 id="video-resource-move-title">移入视频资源</h2>
-            <label class="field">素材分类<select id="video-resource-destination" required></select></label>
+            <h2 id="video-resource-move-title">移动图片</h2>
+            <label class="field">目标图集<select id="video-resource-destination" required></select></label>
             <p id="video-resource-move-status" role="status"></p>
             <footer>
               <button type="button" id="video-resource-move-cancel">取消</button>
@@ -719,6 +728,7 @@
             <form id="queue-form" hidden>
               <div class="grid">
                 <label class="field">工作流<select id="queue-workflow" required></select></label>
+                <p id="queue-output-note" class="section-note" hidden></p>
                 <label class="field">工作流配置<select id="queue-workflow-config"><option value="">当前参数（自行调整）</option></select><small>记住此浏览器中每条工作流的选择。选用配置会更新工作流默认参数，并沿用其中的分支设置。</small></label>
                 <label class="field" hidden><span id="queue-video-duration-title">视频时长（秒）</span>
                   <input type="number" id="queue-video-duration" step="any" inputmode="decimal" aria-describedby="queue-video-duration-note" disabled>

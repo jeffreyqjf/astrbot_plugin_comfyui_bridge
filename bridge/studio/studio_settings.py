@@ -834,6 +834,7 @@ class StudioSettings:
                     "workflows": [
                         {
                             **workflow.describe(),
+                            "output_location": workflow.output_location(self.service.image_reviews.pending_folder(self.service.archive.default_folder)),
                             "controlnets": controlnet_capabilities(workflow.name, control_profiles),
                             "task_inputs": self.task_inputs(workflow),
                             **({"supports_reference": True}
@@ -2078,8 +2079,9 @@ class StudioSettings:
             lora_match = request.query.get("lora_match", "any")
             include_sources = request.query.get("include_sources") == "1"
             group_sources = request.query.get("group_sources") == "1"
+            sort = request.query.get("sort")
             if (state not in ("unevaluate", *GALLERY_STATES) or rating not in ("", *REVIEW_RATINGS)
-                    or lora_match not in ("any", "all")):
+                    or lora_match not in ("any", "all") or sort not in (None, "newest", "oldest")):
                 raise WorkflowError("图片列表参数无效。")
             if request.query.get("facets") == "1":
                 facets = await asyncio.to_thread(review.filter_options, state, rating, include_sources=include_sources and not group_sources)
@@ -2092,7 +2094,8 @@ class StudioSettings:
                         _, _, preset_id = identity[3:].rpartition(":") if identity.startswith("id:") else ("", "", "")
                         suffix = preset_id[:6] if preset_id else "历史"
                         facets["preset"][identity] = f"{label} · {suffix}"
-                missing = {"preset": "未使用预设 / 无记录", "workflow": "未记录工作流", "lora": "未使用 LoRA / 无记录"}
+                missing = {"preset": "未使用预设 / 无记录", "workflow": "未记录工作流",
+                           "config": "未使用工作流配置 / 无记录", "lora": "未使用 LoRA / 无记录"}
                 return json_response({"facets": {
                     key: [{"id": "", "label": missing[key]}, *(
                         {"id": value, "label": label}
@@ -2106,12 +2109,12 @@ class StudioSettings:
             page = int(page) if page is not None else None
             if state == "unevaluate":
                 limit = number(self.service.config, "review_task_limit", 5, 1, 50)
-                result = await asyncio.to_thread(review.pending, limit, filters=filters, page=page, lora_match=lora_match)
+                result = await asyncio.to_thread(review.pending, limit, filters=filters, page=page, lora_match=lora_match, sort=sort)
             else:
                 result = await asyncio.to_thread(
                     review.gallery, rating, page or 1, state=state, filters=filters, lora_match=lora_match,
                     include_sources=include_sources,
-                    group_sources=group_sources,
+                    group_sources=group_sources, sort=sort,
                 )
             items = result.get("images")
             if items is None:
@@ -2279,6 +2282,16 @@ class StudioSettings:
         try:
             result = await asyncio.to_thread(self.service.image_reviews.lineage, request.query.get("id"))
             return json_response(result)
+        except (OSError, ValueError, KeyError) as exc:
+            return error_response(str(exc), status_code=400)
+
+    async def image_details(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            return json_response(await asyncio.to_thread(
+                self.service.image_reviews.details, request.query.get("id"), request.query.get("state"),
+            ))
         except (OSError, ValueError, KeyError) as exc:
             return error_response(str(exc), status_code=400)
 
@@ -2676,6 +2689,7 @@ class StudioSettings:
             "revision": revision,
             "parameter_layout": read_parameter_layout(settings),
             "workflow": workflow.name,
+            "output_location": workflow.output_location(self.service.image_reviews.pending_folder(self.service.archive.default_folder)),
             "short_name": self.service.workflow_short_name(workflow.name),
             "kind": "auto_image" if workflow.name == AIO_WORKFLOW else workflow.kind,
             "branches": [],

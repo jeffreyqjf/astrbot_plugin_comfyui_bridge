@@ -175,7 +175,7 @@
       "inputs": {
         "frame_rate": 16,
         "loop_count": 0,
-        "filename_prefix": "videos/wan22_svi_i2v",
+        "filename_prefix": "videos/wan22_svi_i2v/wan22_svi_i2v",
         "format": "video/h264-mp4",
         "pingpong": false,
         "save_output": true,

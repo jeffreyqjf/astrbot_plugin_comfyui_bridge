@@ -88,6 +88,30 @@ class SharedH3Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(library.original(ref), path)
             self.assertEqual(len(library.list(1)["videos"]), 4)
 
+    def test_video_library_finds_workflow_folders_and_moved_originals(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            library = VideoLibrary(root / "cache", root / "output")
+            data = b"\x00\x00\x00\x18ftypisom"
+            for old, new in (
+                ("h3_long/default", "h3_long/default"),
+                ("video/legacy", "videos/legacy"),
+                ("vedio/previous", "videos/previous"),
+                ("vedios/wan22_i2v", "videos/wan22_i2v"),
+            ):
+                path = root / "output" / new / "test.mp4"
+                path.parent.mkdir(parents=True)
+                path.write_bytes(data)
+                self.assertEqual(library.original({"filename": path.name, "subfolder": old}), path)
+            rows = library.list(1)["videos"]
+            self.assertEqual(len(rows), 4)
+            for row in rows:
+                self.assertEqual(library.file(row["source"], row["name"], row["version"]).read_bytes(), data)
+            with self.assertRaises(WorkflowError):
+                library.file("output/videos/../h3_long/default", "test.mp4")
+            with self.assertRaises(WorkflowError):
+                library.file("output/videos_backup/default", "test.mp4")
+
     def test_video_library_lists_the_saved_project_variants_separately(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
@@ -145,6 +169,7 @@ class SharedH3Tests(unittest.IsolatedAsyncioTestCase):
                     path = clip / f"video_{variant}.mp4"
                     path.write_bytes(b"\x00\x00\x00\x18ftypisom")
                     workflow.graph["6108"]["inputs"]["draft_only"] = draft
+                    workflow.graph[output]["inputs"].update(filename_prefix="vedios/h3_dual/old", save_output=True)
                     select_delivery(workflow)
                     record = {"outputs": {
                         output: {"gifs": [{"filename": "preview.mp4", "type": "temp"}]},
@@ -158,6 +183,11 @@ class SharedH3Tests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(job.state, "completed", job.error)
                         self.assertEqual(job.paths, [path])
                         self.assertEqual(submit.call_args.kwargs["outputs"], [output, "50"])
+                        submitted = submit.call_args.args[0]
+                        for node_id, stage in (("45", "pass_1"), ("46", "pass_2")):
+                            inputs = submitted[node_id]["inputs"]
+                            self.assertEqual(inputs["filename_prefix"], f"videos/h3_dual/{stage}/h3_dual_{stage}")
+                            self.assertFalse(inputs["save_output"])
                         download.assert_not_awaited()
                         result = service.favorites.move_original(job.id[:8], 1, "owner", False, video=True)
                         self.assertIn("接续项目库", result)

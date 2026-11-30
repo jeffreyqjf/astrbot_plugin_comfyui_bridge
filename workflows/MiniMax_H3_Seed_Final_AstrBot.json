@@ -282,7 +282,7 @@
       "inputs": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "videos/minimax_h3_seed_final",
+        "filename_prefix": "videos/minimax_h3_seed_final/minimax_h3_seed_final",
         "format": "video/h264-mp4",
         "pingpong": false,
         "save_output": true,

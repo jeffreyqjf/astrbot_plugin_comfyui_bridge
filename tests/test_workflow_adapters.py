@@ -181,7 +181,9 @@ class MiniMaxH3WorkflowsTest(unittest.TestCase):
             self.assertEqual(first[node_id]["inputs"]["expression"], f"(a + {offset}) % 9223372036854775808")
             self.assertEqual(first[noise]["inputs"]["noise_seed"], [node_id, 1])
         for output in hunter.outputs:
-            self.assertTrue(first[output]["inputs"]["filename_prefix"].startswith("videos/minimax_h3_seed_hunter_candidate_"))
+            self.assertTrue(first[output]["inputs"]["filename_prefix"].startswith(
+                "videos/minimax_h3_seed_hunter/minimax_h3_seed_hunter_candidate_"
+            ))
             self.assertIn("audio", first[output]["inputs"])
         for node_id in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "11", "12", "16"):
             self.assertEqual(hunter.graph[node_id], final.graph[node_id])

@@ -203,7 +203,7 @@
       "inputs": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "videos/minimax_h3_seed_hunter_candidate_01",
+        "filename_prefix": "videos/minimax_h3_seed_hunter/minimax_h3_seed_hunter_candidate_01",
         "format": "video/h264-mp4",
         "pingpong": false,
         "save_output": true,
@@ -314,7 +314,7 @@
       "inputs": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "videos/minimax_h3_seed_hunter_candidate_02",
+        "filename_prefix": "videos/minimax_h3_seed_hunter/minimax_h3_seed_hunter_candidate_02",
         "format": "video/h264-mp4",
         "pingpong": false,
         "save_output": true,
@@ -425,7 +425,7 @@
       "inputs": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "videos/minimax_h3_seed_hunter_candidate_03",
+        "filename_prefix": "videos/minimax_h3_seed_hunter/minimax_h3_seed_hunter_candidate_03",
         "format": "video/h264-mp4",
         "pingpong": false,
         "save_output": true,

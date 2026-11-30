@@ -78,7 +78,7 @@
 
 H3 双采接续与 PH3 图像编辑使用 ComfyUI 已安装的 Toolbox，工作台中的素材项目和片段状态来自该实例。使用步骤见 [H3 双采与 PH3](H3_TOOLBOX.md)。
 
-AstrBot 画布和随包 API 使用相同的默认保存前缀。普通图片默认放在 `output/unevaluate/SFW/`，普通视频放在 `output/videos/`。ComfyUI 画布直接运行时由保存节点添加序号，插件提交的图片任务还会在文件名中加入任务 ID，并按本次设置选择归档分类。Advanced Gemma V40 由 #501 保存最终图，启用后置放大时保存放大结果。
+AstrBot 画布和随包 API 使用相同的默认保存前缀。普通图片默认放在 `output/unevaluate/SFW/`，普通视频放在 `output/videos/<工作流>/`。ComfyUI 画布直接运行时由保存节点添加序号，插件提交的图片任务还会在文件名中加入任务 ID，并按本次设置选择归档分类。Advanced Gemma V40 由 #501 保存最终图，启用后置放大时保存放大结果。
 
 下表的 `#数字` 是 ComfyUI API 节点 ID，可在工作台按编号搜索。正向词、参考图和种子等入口由插件在提交时按映射填写。
 

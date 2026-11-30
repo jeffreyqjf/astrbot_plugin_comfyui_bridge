@@ -1,6 +1,16 @@
 # AstrBot × ComfyUI 工作流输出与 QQ 命令手册
 
-适用于 AstrBot ComfyUI Bridge **v4.3.0**。以下是新版插件和 AstrBot 画布的默认路径。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于回传缓存及远程归档等用途。
+适用于 AstrBot ComfyUI Bridge **v4.4.0**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于回传缓存和远程归档。
+
+### 本机应用状态（2026-11-30）
+
+| 入口 | 当前状态 |
+| --- | --- |
+| ComfyUI 的 AstrBot 画布和 API | 7 条普通视频画布和 API 的前缀已同步到 `output/videos/<工作流>/`。旧视频已经合入 `videos/`，其中 29 个文件待归入子目录 |
+| 插件源码、随包工作流和 v4.4.0 安装包 | 普通视频按工作流写入 `output/videos/<工作流>/`，图集兼容旧目录 |
+| 已安装的 AstrBot 插件和运行图 | 升级并加载 v4.4.0 后，提交会沿用 `output/videos/<工作流>/`。旧运行图的前缀会在提交时改写 |
+
+H3 双采的正式成片仍进入接续项目库，`h3_long/` 继续存放拼接成片。本机直接运行双采 AstrBot 画布或 API 时，`#45`、`#46` 的永久保存开关仍开启，额外视频可写入 `output/videos/h3_dual/pass_1/` 或 `pass_2/`。通过 AstrBot 插件提交会关闭这两个节点的永久保存，由 `#50` 保存项目片段。
 
 ## 1. 先去哪里找结果
 
@@ -9,13 +19,15 @@
 | 普通生成图、重绘图、细化图 | `output/unevaluate/SFW/` 或 `output/unevaluate/NSFW/`，评价后按去向查 `favourite`、`pass` 或 `hd` |
 | PH3 生成图和编辑结果 | 与普通图片共用待评价目录，文件名以 `ph3_image_edit__` 开头 |
 | 已整理的视频参考图片 | `output/video_resources/characters/`、`environments/` 或 `other/`，各分类下有 `SFW/` 和 `NSFW/` |
-| WAN、SVI、Lightning、H3 普通搜种及定稿 | `output/videos/`，H3 v3 的候选默认只生成临时预览 |
+| WAN、SVI、Lightning、H3 普通搜种及定稿 | `output/videos/<工作流>/`，H3 v3 的候选默认只生成临时预览 |
 | H3 双采视频、接续片段和草稿 | `output/amiaomiao-h3-clips/<项目>/<片段ID>/`。工作台「接续控制台」可按项目查看 |
 | H3 裁切得到的片段 | `output/amiaomiao-h3-segments/<项目>/` |
 | H3 拼接完整成片 | `output/h3_long/<项目>/`，如 `output/h3_long/default/` |
 | PixAI、WD14 的反推结果 | QQ 文字及工作台「反推记录」。记录保存在插件数据目录 `reverse_history/` |
 
-例如，`output/videos/` 在本机就是 `G:\ComfyUI\output\videos\`。已有旧版视频可在 `output/video/`、`output/vedio/`、`output/videos/h3_dual/pass_1/`、`output/videos/h3_dual/pass_2/` 和 `output/最终版万物皆可接续/` 下查找。已有旧版 PH3 图片可在 `output/images/ph3/` 或 `output/鸣潮画风测试/` 查找。
+例如，`output/videos/` 在本机就是 `G:\ComfyUI\output\videos\`。同步前，旧版普通视频可在 `output/video/`、`output/vedio/` 或 `output/vedios/` 下查找。已有的 H3 双采旧文件可在 `output/videos/h3_dual/` 或 `output/最终版万物皆可接续/` 下查找。已有旧版 PH3 图片可在 `output/images/ph3/` 或 `output/鸣潮画风测试/` 查找。
+
+安装包的 `bridge/video_layout.json` 记录旧 `video/`、`vedio/`、`vedios/` 到 `videos/` 的迁移规则和七条视频工作流的子目录。解压安装包后，从根目录运行 `python scripts/migrate_video_layout.py G:\ComfyUI` 预览。停止 ComfyUI 后加 `--apply` 可创建子目录、合并旧目录内容，并同步这七条 ComfyUI AstrBot 画布和 API。已有的工作流子目录随迁移保留。根目录散落的旧视频和同批保存的首帧图按已知工作流前缀归位，无法归类的视频进入 `videos/legacy/`。重名时停止并返回冲突路径。
 
 ## 2. 各工作流的输出位置
 
@@ -45,16 +57,16 @@ WD14 使用同一类反推入口 `/comfy prompt wd14`，也可加序号，例如
 
 | QQ 简称 | 工作流 | 默认 ComfyUI 保存位置 | 输入和差异 |
 | --- | --- | --- | --- |
-| `wan-t2v` | WAN 2.2 文生视频 | `videos/wan22_t2v…mp4` | 描述 |
-| `wan-i2v` | WAN 2.2 图生视频 | `videos/wan22_i2v…mp4` | 参考图和描述 |
-| `svi` | WAN 2.2 SVI | `videos/wan22_svi_i2v…mp4` | 参考图，可指定段数和原段号顺序 |
-| `lightning` | WAN 2.2 Lightning 长视频 | `videos/wan22_lightning_long_i2v…mp4` | 参考图，可指定段数和原段号顺序 |
-| `h3` | MiniMax H3 Seed Hunter | `videos/minimax_h3_seed_hunter_candidate_01…mp4`、`_02…mp4`、`_03…mp4` | 三路搜种，可选参考图 |
-| `h3-final` | MiniMax H3 放大定稿 | `videos/minimax_h3_seed_final…mp4` | 填已选候选的实际种子，复用同一提示词和参考图 |
-| `h3-v3` | MiniMax H3 Seed Hunter v3 | 定稿、续写等模式开启保存后用 `videos/minimax_h3_seed_hunter_v3_final…mp4`。搜种候选默认只输出临时预览 | 先在工作台保存所需模式。搜种候选开启永久保存后，前缀为 `videos/minimax_h3_seed_hunter_v3_candidate_01` 至 `03` |
+| `wan-t2v` | WAN 2.2 文生视频 | `videos/wan22_t2v/wan22_t2v…mp4` | 描述 |
+| `wan-i2v` | WAN 2.2 图生视频 | `videos/wan22_i2v/wan22_i2v…mp4` | 参考图和描述 |
+| `svi` | WAN 2.2 SVI | `videos/wan22_svi_i2v/wan22_svi_i2v…mp4` | 参考图，可指定段数和原段号顺序 |
+| `lightning` | WAN 2.2 Lightning 长视频 | `videos/wan22_lightning_long_i2v/wan22_lightning_long_i2v…mp4` | 参考图，可指定段数和原段号顺序 |
+| `h3` | MiniMax H3 Seed Hunter | `videos/minimax_h3_seed_hunter/minimax_h3_seed_hunter_candidate_01…mp4`、`_02…mp4`、`_03…mp4` | 三路搜种，可选参考图 |
+| `h3-final` | MiniMax H3 放大定稿 | `videos/minimax_h3_seed_final/minimax_h3_seed_final…mp4` | 填已选候选的实际种子，复用同一提示词和参考图 |
+| `h3-v3` | MiniMax H3 Seed Hunter v3 | 定稿、续写等模式开启保存后用 `videos/minimax_h3_seed_hunter_v3/minimax_h3_seed_hunter_v3_final…mp4`。搜种候选默认只输出临时预览 | 先在工作台保存所需模式。搜种候选开启永久保存后，前缀为 `videos/minimax_h3_seed_hunter_v3/minimax_h3_seed_hunter_v3_candidate_01` 至 `03` |
 | `h3-dual` | MiniMax H3 双采接续 | 项目库 `amiaomiao-h3-clips/<项目>/<片段ID>/`。只一采或草稿交付 `video_一采.mp4`，完整双采或补二采交付 `video_二采.mp4` | 从「接续控制台」查看及继续制作 |
 
-H3 双采用项目库中的正式成片作为任务结果，视频合成节点提供临时预览。需要续写和补采的阶段资料仍在同一项目卡片上。独立裁切和拼接使用各自的输出目录。PH3 的 AstrBot 任务和新版 AstrBot 画布均进入普通图片归档流程，直接运行画布时默认使用 SFW 路径。
+AstrBot 提交的 H3 双采用项目库中的正式成片作为任务结果，视频合成节点提供临时预览。需要续写和补采的阶段资料仍在同一项目卡片上。工作台「图集 → 生成视频 → 接续项目库」可按项目、镜头和采样阶段播放原片，片段管理在「接续控制台」。独立裁切和拼接分别使用 `amiaomiao-h3-segments/` 和 `h3_long/`。PH3 的 AstrBot 任务和新版 AstrBot 画布均进入普通图片归档流程，直接运行画布时默认使用 SFW 路径。
 
 ## 3. QQ 指令怎么写
 
@@ -130,6 +142,12 @@ H3 双采用项目库中的正式成片作为任务结果，视频合成节点�
 ### 升级时的旧图迁移
 
 插件首次初始化时会迁移待评价、收藏、Pass 和高清中的旧任务 ID 目录。已有索引的图保留任务与图片 ID、分类、评价状态、生成记录、缩略图及细化关联。无索引的旧图会以 `legacy_` 开头并作为手动图显示。迁移会核验原始内容。若遇到同名但内容不同的文件，会保留冲突目标与旧图。旧 H3 片段及视频可继续从原路径查找。
+
+### 图片详情与筛选
+
+点击图集中的图片进入详情。可查看生成时间、尺寸、格式、文件大小、SHA-256、工作流、种子、提示词预设、LoRA 及可读取的提示词。从图集选取参考图来重绘或细化时，插件会保留参考图的生成信息快照。本次的工作流、种子、配置和提示词照常记录。筛选可匹配本次或上游的工作流、工作流配置预设、提示词预设和 LoRA。
+
+待评价和其他图片图集均可按时间切换最早或最新优先。缺少归档记录的手动图片使用文件修改时间。管理动作集中在「移动…」中，收藏和 Pass 保留快捷按钮，各图片图集都可单张确认删除。
 
 ### 原图、缩略图和回传缓存
 

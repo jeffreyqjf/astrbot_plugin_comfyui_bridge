@@ -55,7 +55,8 @@ class RefinementPairsTests(unittest.TestCase):
         self.assertEqual(self.review.read(f"{self.source_id}:1", True, 1000000, state="hd")[1], self.source.read_bytes())
         self.assertEqual(self.review.read(output, True, 1000000, state="hd")[1], self.result.read_bytes())
         self.assertEqual(self.review._record(self.source_id), before)
-        self.assertNotIn("generator", self.review.filter_options("hd", "")["workflow"])
+        self.assertIn("generator", self.review.filter_options("hd", "")["workflow"])
+        self.assertEqual(gallery["images"][0]["generation"]["inherited"][0]["workflow"], "generator")
         with ZipFile(self.root / "hd.zip", "w") as archive:
             self.review.write_gallery_zip("hd", archive)
         with ZipFile(self.root / "hd.zip") as archive:
@@ -186,7 +187,7 @@ class RefinementPairsTests(unittest.TestCase):
         self.assertEqual(gallery["total"], 2)
         self.assertIn("generator", self.review.filter_options("hd", "", include_sources=True)["workflow"])
         filtered = self.review.gallery("", 1, state="hd", include_sources=True, filters={"workflow": {"generator"}})
-        self.assertEqual(filtered["images"], [original])
+        self.assertCountEqual([item["id"] for item in filtered["images"]], [output, original["id"]])
         data = self.review.read(original["id"], True, 1000000, state="hd")[1]
         self.assertEqual(data, self.source.read_bytes())
         self.assertEqual(self.review.verify_reference_origin(data, {"id": original["id"], "state": "hd"})["image"], data)

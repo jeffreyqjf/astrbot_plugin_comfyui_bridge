@@ -91,7 +91,7 @@ H3 Prompt IDE 和 Fantastic H3 Media Loader 默认折叠，点击各自标题展
 | `H3_Candidate_2` | 基准种子 + 1000，例如 2000 |
 | `H3_Candidate_3` | 基准种子 + 2000，例如 3000 |
 
-数值到达种子上限时按 `2^63` 回绕。省略 `--seed` 时，任务详情会记录随机基准种子。QQ 的「单任务最多回传视频数」默认是 1，可设为 3 来收齐候选。三个 MP4 都可在工作台「生成视频」中查看，默认在 ComfyUI 的 `output/videos/`，文件名前缀为 `minimax_h3_seed_hunter_candidate_01` 至 `03`。
+数值到达种子上限时按 `2^63` 回绕。省略 `--seed` 时，任务详情会记录随机基准种子。QQ 的「单任务最多回传视频数」默认是 1，可设为 3 来收齐候选。三个 MP4 都可在工作台「生成视频」中查看，默认在 ComfyUI 的 `output/videos/minimax_h3_seed_hunter/`，文件名前缀为 `minimax_h3_seed_hunter_candidate_01` 至 `03`。
 
 「简易添加」也可以选 **MiniMax H3 · Seed Hunter**，输入描述并加一张可选参考图。QQ 使用带图消息或回复图片，工作台使用上传或收藏选图。参考图在描述中写作 `<Picture 1>`，例如 `Keep the fox from <Picture 1>, with a slow tracking shot through snow.`。
 

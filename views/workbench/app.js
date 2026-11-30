@@ -634,12 +634,19 @@ function updateBranchSummary() {
   get("branch-summary").textContent = `分支开关 · ${count} 项已选${unsaved ? " · 未保存" : ""}`;
 }
 
+function renderOutputLocation(id, output) {
+  const note = get(id);
+  note.hidden = !output;
+  note.textContent = output ? `默认输出目录 ${output.path}。${output.note || ""}` : "";
+}
+
 function render(data, workflow = selected) {
   const sameWorkflow = current?.workflow === data.workflow;
   const anima = Boolean(animaRoute(data.workflow));
   const illustrious = data.workflow === waiWorkflow;
   const reverse = data.kind === "image_to_text";
   get("workflow-title").textContent = workflowTitle(data.workflow);
+  renderOutputLocation("workflow-output-note", data.output_location ?? workflow?.output_location);
   get("workflow-kind").textContent = kinds[data.kind || workflow?.kind] || "工作流";
   const note = get("workflow-note");
   note.textContent = data.requires_image ? (anima && data.reference_source === "auto"
@@ -2590,6 +2597,7 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
   const form = get(isCommand ? "remote-command-form" : "queue-form");
   const controls = get("queue-controlnets");
   const workflow = studio.workflows.find(({ name }) => name === selectedName);
+  if (!isCommand) renderOutputLocation("queue-output-note", workflow?.output_location);
   taskInputs = inputs ?? workflow?.task_inputs ?? {};
   const final = !isCommand && taskInputs.h3_final;
   get("queue-h3-final").hidden = !final;

@@ -567,6 +567,12 @@ button.order-name { border-color: transparent; background: transparent; text-ali
 #image-original-navigation > :is(.image-pages, .image-page-numbers), #task-resource-pages { justify-content: center; }
 #image-original-navigation button { min-height: 44px; }
 #image-original-status:empty { display: none; }
+.image-detail-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(15rem, 2fr); align-items: start; gap: 12px; }
+.image-detail-info { min-width: 0; display: grid; gap: 8px; }
+.image-detail-info h3, .image-detail-info dl { margin: 0; }
+.image-detail-info pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; padding: 8px; background: var(--soft); border-radius: 8px; }
+.image-original-pair.has-control-pair .image-detail-layout { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 710px) { .image-detail-layout { grid-template-columns: minmax(0, 1fr); } }
 #parameter-layout-dialog .order-row { grid-template-columns: auto auto minmax(0, 1fr) auto; }
 #parameter-layout-dialog .order-name { min-width: 0; overflow-wrap: anywhere; }
 #parameter-layout-dialog .pointer-grip { padding: 12px 8px; }

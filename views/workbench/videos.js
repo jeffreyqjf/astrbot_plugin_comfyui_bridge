@@ -82,7 +82,8 @@ export function mountVideos({ get, bridge, showPanel, message, notify, canOpen }
     const project = scope === "project";
     title.textContent = project ? `${item.shot} · ${item.stage || "单采"}` : item.name;
     const info = document.createElement("small");
-    const source = project ? item.project : (sourceLabels[item.source] || "旧版输出目录");
+    const source = project ? item.project : (item.source.startsWith("output/")
+      ? item.source.slice("output/".length) + "/" : sourceLabels[item.source] || "旧版输出目录");
     info.textContent = `${source} · ${date.format(item.modified * 1000)} · ${(item.size / 1048576).toFixed(1)} MB`;
     details.append(title, info);
     const actions = document.createElement("div");

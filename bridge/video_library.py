@@ -1,11 +1,13 @@
 """List generated videos and playable H3 project clips."""
 
 import json
+import os
 from pathlib import PureWindowsPath
 from stat import S_ISREG
 
 from .client import VIDEO_MIME, video_suffix
 from .image_archive import _output_relative_path
+from .video_layout import VIDEO_FOLDER_MOVES, moved_video_path
 from .workflows.workflow import (
     H3_CLIP_FOLDER,
     H3_DUAL,
@@ -16,6 +18,8 @@ from .workflows.workflow import (
 
 PAGE_SIZE = 24
 PROJECT_SOURCE = "h3_project/"
+OUTPUT_SOURCE = "output/"
+VIDEO_TREES = ("h3_long", *VIDEO_FOLDER_MOVES, *dict.fromkeys(VIDEO_FOLDER_MOVES.values()))
 
 
 def h3_clip_video_ref(rows, output, suffix):
@@ -64,18 +68,15 @@ class VideoLibrary:
         relative = _output_relative_path(ref)
         if self.local_output is None or not relative:
             return None
-        path = self.local_output / relative
-        for source, root in self.directories.items():
-            if root not in self.cache_roots and path.parent == root:
-                try:
-                    return self.file(source, path.name)
-                except (OSError, ValueError):
-                    return None
-        if path.is_relative_to(self.local_output / "h3_long") or path.is_relative_to(self.local_output / H3_CLIP_FOLDER):
+        for location in dict.fromkeys((relative, moved_video_path(relative))):
+            path = self.local_output / location
+            if not (path.parent in self.directories.values() and path.parent not in self.cache_roots
+                    or any(path.is_relative_to(self.local_output / folder) for folder in (*VIDEO_TREES, H3_CLIP_FOLDER))):
+                continue
             try:
                 return self._video_file(path)
             except (OSError, ValueError):
-                return None
+                continue
         return None
 
     def file(self, source, filename, version=None):
@@ -89,6 +90,11 @@ class VideoLibrary:
                 and _output_relative_path({"filename": part}) is not None for part in parts
             )):
                 root = self.local_output.joinpath(H3_CLIP_FOLDER, *parts)
+        if source.startswith(OUTPUT_SOURCE) and self.local_output is not None:
+            folder = source.removeprefix(OUTPUT_SOURCE)
+            if (_output_relative_path({"subfolder": folder, "filename": "video.mp4"}) == f"{folder}/video.mp4"
+                    and any(folder == tree or folder.startswith(f"{tree}/") for tree in VIDEO_TREES)):
+                root = self.local_output / folder
         if (
             root is None
             or not isinstance(filename, str) or len(filename) > 255
@@ -115,8 +121,23 @@ class VideoLibrary:
     def _version(stat):
         return f"{stat.st_mtime_ns:x}-{stat.st_size:x}-{stat.st_ino:x}"
 
+    def _generated_directories(self):
+        yield from self.directories.items()
+        if self.local_output is None:
+            return
+        existing = set(self.directories.values())
+        for tree in VIDEO_TREES:
+            root = self.local_output / tree
+            if root.resolve() != root:
+                continue
+            for folder, subdirs, _ in os.walk(root):
+                path = self.local_output / folder
+                subdirs[:] = [name for name in subdirs if (path / name).resolve() == path / name]
+                if path not in existing:
+                    yield OUTPUT_SOURCE + path.relative_to(self.local_output).as_posix(), path
+
     def _generated(self):
-        for source, root in self.directories.items():
+        for source, root in self._generated_directories():
             if root.resolve() != root or not root.is_dir():
                 continue
             for path in root.iterdir():

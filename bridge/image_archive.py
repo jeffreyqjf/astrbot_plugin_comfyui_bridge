@@ -20,6 +20,7 @@ from PIL import Image, ImageOps
 
 from .client import image_suffix, output_refs, video_suffix
 from .controlnet_archive import ASSET_ID, CONTROL_TOKEN
+from .video_layout import moved_video_path
 from .workflows.workflow import H3_CLIP_FOLDER, WorkflowError, image_loras, workflow_slug
 from .workflows.workflow_store import atomic_write, profile_bytes
 
@@ -147,6 +148,12 @@ class ImageFavorites:
         relative, digest, *cache = entry
         root = self.local_output.resolve() if self.local_output is not None and relative else None
         source = self._contained_file(root, relative) if root is not None else None
+        if record_video and source is not None:
+            moved = moved_video_path(relative)
+            if moved != relative and not _matches_digest(source, digest):
+                candidate = self._contained_file(root, moved)
+                if _matches_digest(candidate, digest):
+                    source = candidate
         cached = self._contained_file(self.cache_dir.resolve(), cache[0]) if cache and cache[0] else None
         if source is None and cached is None:
             return None
@@ -222,7 +229,7 @@ JOB_ID = re.compile(r"[0-9a-f]{32}")
 FLAT_IMAGE = re.compile(r"[a-z0-9_]+__([0-9a-f]{32})_[0-9]{4,}_?\.(?:png|jpe?g|webp|gif)", re.I)
 MANUAL_ID = re.compile(rf"manual:({'|'.join(REVIEW_STATES)}):-?[0-9a-f]+:[0-9a-f]+:(.+)")
 UNSAFE_MANUAL_PATH = re.compile(r'[<>:"\\|?*\x00-\x1f]')
-IMAGE_FILTERS = ("preset", "workflow", "lora")
+IMAGE_FILTERS = ("preset", "workflow", "config", "lora")
 
 
 class ImageReviews:
@@ -698,7 +705,8 @@ class ImageReviews:
 
     @staticmethod
     def _item(record, index, legacy=None, *, include_generation=True):
-        item = {"id": f"{record['id']}:{index}", "index": index, "rating": record["directory"].split("/", 1)[0]}
+        item = {"id": f"{record['id']}:{index}", "index": index, "rating": record["directory"].split("/", 1)[0],
+                "created": record["created"], "name": record["files"][index - 1]}
         if not include_generation:
             return item
         generation = record.get("generation")
@@ -709,6 +717,12 @@ class ImageReviews:
             relation = ImageReviews._refinement(record, index)
             if relation:
                 info["refinement"] = {"input_id": relation["input_id"], "linked": bool(relation.get("source"))}
+            origin = generation.get("reference_info") or (relation or {}).get("source_info")
+            if isinstance(origin, dict) and origin.get("id") and origin.get("generation"):
+                source = origin["generation"]
+                inherited = {key: source[key] for key in ("workflow", "workflow_config", "preset", "loras", "seed") if key in source}
+                inherited["id"] = origin["id"]
+                info["inherited"] = [inherited, *source.get("inherited", [])[:7]]
             slots = generation.get("controlnets")
             if isinstance(slots, list) and index <= len(slots):
                 links = _controlnet_links(slots[index - 1])
@@ -770,6 +784,70 @@ class ImageReviews:
             self.legacy_metadata.popitem(last=False)
         return trace
 
+    def details(self, image_id, state):
+        if state is not None and state not in REVIEW_STATES:
+            raise WorkflowError("请选择有效的图集。")
+        with self.lock:
+            record = None
+            if isinstance(image_id, str) and image_id.startswith("manual:"):
+                current, path, item = self._manual_lookup(image_id)
+                if state is not None and current != state:
+                    raise WorkflowError("图片已不在所选图集，请刷新列表。")
+            else:
+                record, index = self._lookup(image_id)
+                name = record["files"][index - 1]
+                paths = (self._path(f"{folder}/{record['directory']}/{name}") for folder in ((state,) if state else REVIEW_STATES))
+                path = next((candidate for candidate in paths if _matches_digest(candidate, record["digests"][name])), None)
+                if path is None:
+                    raise WorkflowError("原图已变更或移走，请刷新列表。")
+                item = self._item(record, index, self._legacy_metadata(record))
+            with Image.open(path) as image:
+                item.update(width=image.width, height=image.height, format=image.format, size=path.stat().st_size)
+                try:
+                    embedded = json.loads(image.info.get("astrbot", "{}"))
+                    graph = json.loads(image.info.get("prompt", "{}"))
+                except (TypeError, ValueError, RecursionError):
+                    embedded, graph = {}, {}
+            item["sha256"] = record["digests"][path.name] if record else _file_digest(path)
+            if not item.get("generation") and isinstance(embedded, dict) and isinstance(embedded.get("workflow"), str):
+                item["generation"] = {"workflow": embedded["workflow"]}
+                if type(embedded.get("seed")) is int:
+                    item["generation"]["seed"] = str(embedded["seed"])
+            if record:
+                trace = self.metadata_dir / f"{record['id']}.json"
+                try:
+                    with trace.open("rb") as stream:
+                        raw = stream.read(16 * 1024 * 1024 + 1)
+                    metadata = json.loads(raw) if len(raw) <= 16 * 1024 * 1024 else {}
+                    if isinstance(metadata, dict):
+                        graph = metadata.get("prompt", graph)
+                        embedded = metadata
+                except (OSError, ValueError, RecursionError):
+                    pass
+            if isinstance(graph, dict):
+                fields = embedded.get("prompt_fields", {}) if isinstance(embedded, dict) else {}
+                prompts = {}
+                for role in ("positive", "negative"):
+                    values = []
+                    pairs = fields.get(role) if isinstance(fields, dict) else None
+                    for pair in pairs if isinstance(pairs, (list, tuple)) else ():
+                        if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not all(isinstance(part, str) for part in pair):
+                            continue
+                        node, key = pair
+                        value = graph.get(node, {}).get("inputs", {}).get(key)
+                        if isinstance(value, str) and value.strip() and value not in values:
+                            values.append(value[:32000])
+                    if values:
+                        prompts[role] = values
+                if not prompts:
+                    values = [node["inputs"]["text"][:8000] for node in graph.values() if isinstance(node, dict)
+                              and str(node.get("class_type", "")).startswith("CLIPTextEncode")
+                              and isinstance(node.get("inputs", {}).get("text"), str) and node["inputs"]["text"].strip()]
+                    if values:
+                        prompts["historical"] = list(dict.fromkeys(values))[:8]
+                item["prompts"] = prompts
+            return item
+
     @staticmethod
     def preset_identity(preset):
         if not preset:
@@ -781,10 +859,12 @@ class ImageReviews:
     @classmethod
     def _filter_values(cls, item):
         info = item.get("generation", {})
+        sources = [info, *info.get("inherited", [])]
         return {
-            "preset": {cls.preset_identity(info.get("preset"))},
-            "workflow": {info.get("workflow") or ""},
-            "lora": {row["name"] for row in info.get("loras", [])} or {""},
+            "preset": {cls.preset_identity(row.get("preset")) for row in sources} - {""} or {""},
+            "workflow": {row.get("workflow") for row in sources if row.get("workflow")} or {""},
+            "config": {row.get("workflow_config") for row in sources if row.get("workflow_config")} or {""},
+            "lora": {lora["name"] for row in sources for lora in row.get("loras", [])} or {""},
         }
 
     @classmethod
@@ -840,7 +920,7 @@ class ImageReviews:
         rating = "NSFW" if relative.parts[0].casefold() == "nsfw" and len(relative.parts) > 1 else "SFW"
         return {
             "id": f"manual:{state}:{stat.st_mtime_ns:x}:{stat.st_size:x}:{relative.as_posix()}",
-            "index": 1, "rating": rating, "name": relative.name,
+            "index": 1, "rating": rating, "name": relative.name, "file_modified": stat.st_mtime,
         }
 
     def _manual_files(self, state, rating=None):
@@ -893,7 +973,7 @@ class ImageReviews:
             raise WorkflowError("图片已更新，请刷新列表。")
         return state, path, item
 
-    def pending(self, limit, *, filters=None, page=None, lora_match="any"):
+    def pending(self, limit, *, filters=None, page=None, lora_match="any", sort=None):
         filters = filters or {}
         with self.lock:
             jobs = []
@@ -909,7 +989,7 @@ class ImageReviews:
             for created, item, _ in self._manual_files("unevaluate"):
                 if not filters or self._matches_filters(item, filters, lora_match):
                     jobs.append((created, item["id"], {"workflow": "手动添加", "images": [item]}))
-            jobs.sort(key=lambda row: row[:2])
+            jobs.sort(key=lambda row: (-row[0] if sort == "newest" else row[0], row[1]))
             start = (page - 1) * limit if page is not None else 0
             end = start + limit
             result = {"jobs": [job for _, _, job in jobs[start:end]], "limit": limit}
@@ -917,7 +997,7 @@ class ImageReviews:
                 result.update(total=len(jobs), page=page, page_size=limit, has_more=len(jobs) > end)
             return result
 
-    def gallery(self, rating, page, size=24, *, state="favourite", filters=None, lora_match="any", include_sources=False, group_sources=False):
+    def gallery(self, rating, page, size=24, *, state="favourite", filters=None, lora_match="any", include_sources=False, group_sources=False, sort=None):
         with self.lock:
             hidden = self._hd_source_paths() if state == "hd" else set()
             start = (page - 1) * size
@@ -936,7 +1016,7 @@ class ImageReviews:
                 if (include_sources and not group_sources or path.relative_to(self.root / state).as_posix() not in hidden)
                 and (not filters or self._matches_filters(item, filters, lora_match))
             )
-            entries.sort(key=lambda row: (-row[0], row[1]["id"]))
+            entries.sort(key=lambda row: (row[0] if sort == "oldest" else -row[0], row[1]["id"]))
             rows = []
             for _, item, record in entries[start:start + size]:
                 if record and not filters:
@@ -997,8 +1077,12 @@ class ImageReviews:
                     item = self._item(record, index, legacy)
                     for key, values in self._filter_values(item).items():
                         for value in values - {""}:
-                            label = item["generation"]["preset"]["name"] if key == "preset" else value
-                            facets[key][value] = label
+                            if key != "preset":
+                                facets[key][value] = value
+                    info = item["generation"]
+                    for origin in (info, *info.get("inherited", [])):
+                        if preset := origin.get("preset"):
+                            facets["preset"][self.preset_identity(preset)] = preset["name"]
             return facets
 
     def _lookup(self, image_id):
@@ -1115,8 +1199,8 @@ class ImageReviews:
                     self._move(record, index, state, source_state=source)
 
     def delete(self, image_id, state):
-        if state not in {"unevaluate", "pass", "hd"}:
-            raise WorkflowError("只能删除待评价、Pass 或高清图集中的图片。")
+        if state not in REVIEW_STATES:
+            raise WorkflowError("请选择有效的图片图集。")
         with self.lock:
             if image_id.startswith("manual:"):
                 current, path, _ = self._manual_lookup(image_id)
