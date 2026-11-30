@@ -2085,15 +2085,6 @@ class StudioSettings:
                 raise WorkflowError("图片列表参数无效。")
             if request.query.get("facets") == "1":
                 facets = await asyncio.to_thread(review.filter_options, state, rating, include_sources=include_sources and not group_sources)
-                facets["preset"], _ = await self._gallery_preset_labels(facets["preset"])
-                counts = {}
-                for label in facets["preset"].values():
-                    counts[label] = counts.get(label, 0) + 1
-                for identity, label in facets["preset"].items():
-                    if counts[label] > 1:
-                        _, _, preset_id = identity[3:].rpartition(":") if identity.startswith("id:") else ("", "", "")
-                        suffix = preset_id[:6] if preset_id else "历史"
-                        facets["preset"][identity] = f"{label} · {suffix}"
                 missing = {"preset": "未使用预设 / 无记录", "workflow": "未记录工作流",
                            "config": "未使用工作流配置 / 无记录", "lora": "未使用 LoRA / 无记录"}
                 return json_response({"facets": {
@@ -2119,19 +2110,15 @@ class StudioSettings:
             items = result.get("images")
             if items is None:
                 items = [item for job in result["jobs"] for item in job["images"]]
-            presets = {}
-            for item in items:
-                preset = item.get("generation", {}).get("preset")
-                if preset:
-                    presets[review.preset_identity(preset)] = preset["name"]
-            names, current_presets = await self._gallery_preset_labels(presets)
+            presets = {review.preset_identity(preset) for item in items if (preset := item.get("generation", {}).get("preset"))}
+            current_presets = await self._current_gallery_presets(presets)
             for item in items:
                 preset = item.get("generation", {}).get("preset")
                 if preset:
                     identity = review.preset_identity(preset)
                     account = preset.get("account")
                     item["generation"]["preset"] = {
-                        "name": names[identity],
+                        "name": preset["name"],
                         **({"id": preset["id"]} if "id" in preset else {}),
                         **({"account": account} if isinstance(account, str) and identity in current_presets else {}),
                     }
@@ -2139,11 +2126,10 @@ class StudioSettings:
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
 
-    async def _gallery_preset_labels(self, fallback):
+    async def _current_gallery_presets(self, identities):
         libraries = {}
-        names = dict(fallback)
         current = set()
-        for key in fallback:
+        for key in identities:
             if not key.startswith("id:"):
                 continue
             account, _, identity = key[3:].rpartition(":")
@@ -2151,13 +2137,12 @@ class StudioSettings:
                 continue
             if account not in libraries:
                 try:
-                    libraries[account] = {row["id"]: row["name"] for row in await self.preset_rows(account)}
+                    libraries[account] = {row["id"] for row in await self.preset_rows(account)}
                 except (OSError, ValueError):
-                    libraries[account] = {}
+                    libraries[account] = set()
             if identity in libraries[account]:
-                names[key] = libraries[account][identity]
                 current.add(key)
-        return names, current
+        return current
 
     async def rate_image(self):
         if not request.username:

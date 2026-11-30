@@ -813,7 +813,8 @@ class ImageReviews:
                 item["generation"] = {"workflow": embedded["workflow"]}
                 if type(embedded.get("seed")) is int:
                     item["generation"]["seed"] = str(embedded["seed"])
-            if record:
+            snapshot = (record or {}).get("generation", {}).get("prompts")
+            if record and not isinstance(snapshot, dict):
                 trace = self.metadata_dir / f"{record['id']}.json"
                 try:
                     with trace.open("rb") as stream:
@@ -824,21 +825,11 @@ class ImageReviews:
                         embedded = metadata
                 except (OSError, ValueError, RecursionError):
                     pass
-            if isinstance(graph, dict):
+            if isinstance(snapshot, dict):
+                item["prompts"] = snapshot
+            elif isinstance(graph, dict):
                 fields = embedded.get("prompt_fields", {}) if isinstance(embedded, dict) else {}
-                prompts = {}
-                for role in ("positive", "negative"):
-                    values = []
-                    pairs = fields.get(role) if isinstance(fields, dict) else None
-                    for pair in pairs if isinstance(pairs, (list, tuple)) else ():
-                        if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not all(isinstance(part, str) for part in pair):
-                            continue
-                        node, key = pair
-                        value = graph.get(node, {}).get("inputs", {}).get(key)
-                        if isinstance(value, str) and value.strip() and value not in values:
-                            values.append(value[:32000])
-                    if values:
-                        prompts[role] = values
+                prompts = generation_prompts(graph, fields)
                 if not prompts:
                     values = [node["inputs"]["text"][:8000] for node in graph.values() if isinstance(node, dict)
                               and str(node.get("class_type", "")).startswith("CLIPTextEncode")
@@ -861,7 +852,8 @@ class ImageReviews:
         info = item.get("generation", {})
         sources = [info, *info.get("inherited", [])]
         return {
-            "preset": {cls.preset_identity(row.get("preset")) for row in sources} - {""} or {""},
+            "preset": {value for row in sources if (preset := row.get("preset"))
+                       for value in (f"name:{preset['name']}", cls.preset_identity(preset))} or {""},
             "workflow": {row.get("workflow") for row in sources if row.get("workflow")} or {""},
             "config": {row.get("workflow_config") for row in sources if row.get("workflow_config")} or {""},
             "lora": {lora["name"] for row in sources for lora in row.get("loras", [])} or {""},
@@ -1082,7 +1074,7 @@ class ImageReviews:
                     info = item["generation"]
                     for origin in (info, *info.get("inherited", [])):
                         if preset := origin.get("preset"):
-                            facets["preset"][self.preset_identity(preset)] = preset["name"]
+                            facets["preset"][f"name:{preset['name']}"] = preset["name"]
             return facets
 
     def _lookup(self, image_id):
@@ -1398,6 +1390,28 @@ class ImageReviews:
             if digest is not None and hashlib.sha256(data).hexdigest() != digest:
                 raise WorkflowError("原图内容已变更。")
             return IMAGE_TYPES[path.suffix.lower()], data
+
+
+def generation_prompts(graph, fields):
+    """Read the exact text from the prompt inputs mapped by the workflow."""
+    prompts = {}
+    for role in ("positive", "negative"):
+        pairs = fields.get(role) if isinstance(fields, dict) else None
+        if not isinstance(pairs, (list, tuple)):
+            continue
+        values = []
+        for pair in pairs:
+            if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not all(isinstance(part, str) for part in pair):
+                continue
+            node, key = pair
+            entry = graph.get(node)
+            inputs = entry.get("inputs") if isinstance(entry, dict) else None
+            value = inputs.get(key) if isinstance(inputs, dict) else None
+            if isinstance(value, str) and value.strip() and value not in values:
+                values.append(value)
+        if values:
+            prompts[role] = values
+    return prompts
 
 
 def _controlnet_links(slot):

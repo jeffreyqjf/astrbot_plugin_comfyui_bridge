@@ -101,7 +101,8 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
             graph = {
                 "0": {"class_type": "LoadImage", "inputs": {"image": "ordinary.png"}},
                 "33": {"class_type": "CLIPTextEncode", "inputs": {"text": "init"}},
-                "44": {"class_type": "KSampler", "inputs": {"positive": ["33", 0], "seed": 0, "latent_image": ["0", 0]}},
+                "34": {"class_type": "CLIPTextEncode", "inputs": {"text": "default negative"}},
+                "44": {"class_type": "KSampler", "inputs": {"positive": ["33", 0], "negative": ["34", 0], "seed": 0, "latent_image": ["0", 0]}},
                 "501": {"class_type": "SaveImage", "inputs": {"images": ["44", 0]}},
                 "121": {"class_type": "LoadImage", "inputs": {"image": "pose.png"}},
                 "123": {"class_type": "LoadImage", "inputs": {"image": "raw.png"}},
@@ -117,7 +118,7 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
             }
             try:
                 job = await service.start(
-                    "studio:fixture", "fixture", workflow, image_data=ordinary,
+                    "studio:fixture", "fixture, entire positive prompt", workflow, image_data=ordinary,
                     control_sources=sources, control_archive=archive,
                 )
                 await job.task
@@ -128,6 +129,11 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual((job.state, job.image_count), ("completed", 1))
                 item = service.image_reviews.pending(5)["jobs"][0]["images"][0]
+                expected_prompts = {"positive": ["fixture, entire positive prompt"], "negative": ["default negative"]}
+                self.assertEqual(service.image_reviews._record(job.id)["generation"]["prompts"], expected_prompts)
+                self.assertNotIn("prompts", item["generation"])
+                (service.metadata_dir / f"{job.id}.json").unlink()
+                self.assertEqual(service.image_reviews.details(item["id"], "unevaluate")["prompts"], expected_prompts)
                 result = item["generation"]["controlnets"]
                 self.assertEqual((result[0]["asset_id"], result[0]["new"]), (reused["asset_id"], False))
                 if missing_preview:

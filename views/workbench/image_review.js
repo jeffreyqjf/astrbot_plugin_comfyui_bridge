@@ -344,6 +344,7 @@ export function mountImageReviews({
       ["工作流", info.workflow ? workflowTitle(info.workflow) : "无记录"],
       ["工作流配置预设", info.workflow_config || "未使用 / 无记录"],
       ["提示词预设", info.preset?.name ?? "未使用 / 无记录"],
+      ...(info.preset ? [["预设 ID", info.preset.id || "历史记录仅保存了名称"]] : []),
       ["LoRA", loras?.length ? loras.join(" · ") : "未使用 / 无记录"],
       ...(info.seed == null ? [] : [["种子", info.seed]]),
     ];
@@ -1390,6 +1391,7 @@ export function mountImageReviews({
   function showList(list, data) {
     discardOldCards(list.items, list.state);
     if (list === galleryList) {
+      get("image-gallery-count").textContent = `${data.total ?? list.items.length} 张图片`;
       get("image-gallery-grid").replaceChildren(...list.items.map((item) => card(item, list)));
       get("image-gallery-empty").hidden = list.items.length !== 0;
       return;
@@ -1406,6 +1408,10 @@ export function mountImageReviews({
         tag.textContent = `ID ${job.id}`;
         title.append(tag);
       }
+      const count = document.createElement("span");
+      count.className = "review-group-count";
+      count.textContent = `${job.images.length} 张`;
+      title.append(count);
       const grid = document.createElement("div");
       grid.className = "review-grid";
       grid.append(...job.images.map((item) => card(item, list)));

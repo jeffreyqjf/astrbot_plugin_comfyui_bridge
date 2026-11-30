@@ -14,7 +14,14 @@ from astrbot.api import logger
 from PIL import Image
 
 from .client import VIDEO_MIME, ComfyCancelled, ComfyClient, ComfyError, output_refs
-from .image_archive import DEFAULT_ARCHIVE, ImageArchive, ImageFavorites, ImageReviews, folder_name
+from .image_archive import (
+    DEFAULT_ARCHIVE,
+    ImageArchive,
+    ImageFavorites,
+    ImageReviews,
+    folder_name,
+    generation_prompts,
+)
 from .studio.reverse_history import ReverseHistory
 from .video_library import VideoLibrary, h3_clip_video_ref
 from .workflows.anima_aio import AIO_MAPPING, AIO_WORKFLOW
@@ -820,7 +827,7 @@ class ComfyService:
                     if links:
                         trace["controlnets"] = links
                     await self._archive_images(job, refs, image_folder, directory, trace["image_loras"], links, refinement,
-                                               reference_info=reference_info)
+                                               reference_info=reference_info, prompts=generation_prompts(graph, trace["prompt_fields"]))
             except (OSError, ValueError, ComfyError) as exc:
                 logger.warning("Could not archive media for %s: %s", job.short_id, exc)
                 if not video:
@@ -896,7 +903,7 @@ class ComfyService:
                 logger.warning("Could not archive control image for %s/%s: %s", job.short_id, branch, exc)
         return links
 
-    async def _archive_images(self, job, refs, image_folder, directory, loras, controlnets=(), refinement=None, *, reference_info=None):
+    async def _archive_images(self, job, refs, image_folder, directory, loras, controlnets=(), refinement=None, *, reference_info=None, prompts=None):
         originals = await asyncio.to_thread(self.image_reviews.originals, image_folder, job.id, refs)
         caches = list(job.paths)
         for index in range(len(caches), len(refs)):
@@ -914,6 +921,7 @@ class ComfyService:
                 "seed": job.seed, "preset": job.preset,
                 "workflow_config": (job.configuration or {}).get("workflow_config"),
                 "loras": [loras[ref["output_node"]] for ref in refs],
+                **({"prompts": prompts} if prompts else {}),
                 **({"reference_info": reference_info} if reference_info else {}),
                 **({"controlnets": [controlnets] * len(refs)} if controlnets else {}),
             },

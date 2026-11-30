@@ -115,6 +115,19 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.assertTrue(source.is_file())
         self.assertEqual(self.review.gallery("", 1)["total"], 0)
 
+    def test_preset_filter_matches_same_name_across_ids_and_history(self):
+        source = self.review.root / "unevaluate/SFW/manual.png"
+        shared = "Shared preset"
+        for key, preset in (("d", {"name": shared, "account": "one", "id": "123"}),
+                            ("e", {"name": shared, "account": "two", "id": "456"}),
+                            ("f", {"name": shared})):
+            self.review.remember(key * 32, "owner", "current", "SFW", [source], [None],
+                                 metadata={"preset": preset, "loras": [[]]})
+        self.assertEqual(self.review.filter_options("unevaluate", "")["preset"], {f"name:{shared}": shared})
+        for key, expected in ((f"name:{shared}", 3), ("id:one:123", 1)):
+            result = self.review.pending(10, filters={"preset": {key}}, page=1)
+            self.assertEqual(result["total"], expected)
+
     def test_old_task_folders_migrate_across_states_without_changing_image_ids(self):
         job = "c" * 32
         old_dir = f"NSFW/scene/{job}"
