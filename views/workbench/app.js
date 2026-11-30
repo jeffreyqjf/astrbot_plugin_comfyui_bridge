@@ -6,6 +6,7 @@ import { mountH3Prompt } from "./h3_prompt.js";
 import { mountH3Toolbox } from "./h3_toolbox.js";
 import { mountTaskFeatures } from "./task_features.js";
 import { mountJobDetails, mountTaskPresets } from "./task_inspect.js";
+import { mountImageTaskCopy } from "./image_task_copy.js";
 import { mountReverseHistory } from "./reverse_history.js";
 import { mountModelCatalog } from "./model_catalog.js";
 import { initializePageMemory } from "./page_memory.js";
@@ -309,7 +310,7 @@ function sviLoraEditor(field, container) {
   return container;
 }
 
-function fieldControl(field) {
+function fieldControl(field, registry = controls) {
   const label = document.createElement(field.editor ? "div" : "label");
   label.className = "field";
   const name = field.label || (field.node === "aio" && field.kind === "BOOLEAN" ? "启用"
@@ -366,7 +367,7 @@ function fieldControl(field) {
     help.textContent = '例如 [{"name":"LoRA 文件名","strength":0.8,"active":true}]';
     label.append(help);
   }
-  controls.set(`${field.node}.${field.name}`, { field, input, original: input.value, name });
+  registry.set(`${field.node}.${field.name}`, { field, input, original: input.value, name });
   return label;
 }
 
@@ -1024,7 +1025,7 @@ function showPanel(id, tab) {
   const gallery = galleryMenu.contains(tab);
   activate(gallery ? galleryEntry : tab);
   galleryWorkspace.hidden = !gallery;
-  for (const panel of ["settings", "archive", "persona", "lora-order", "presets", "queue", "create-task", "exports", "image-review", "image-gallery", "control-gallery", "controlnet-profiles", "videos", "reverse-history", "model-catalog"]) get(panel).hidden = panel !== id;
+  for (const panel of ["settings", "archive", "persona", "lora-order", "presets", "queue", "create-task", "image-task-copy", "exports", "image-review", "image-gallery", "control-gallery", "controlnet-profiles", "videos", "reverse-history", "model-catalog"]) get(panel).hidden = panel !== id;
   if (gallery) {
     galleryMenu.querySelector("[aria-current]")?.removeAttribute("aria-current");
     tab.setAttribute("aria-current", "true");
@@ -1046,9 +1047,13 @@ function showPanel(id, tab) {
 
 const imageReviews = mountImageReviews({
   get, bridge, showPanel, message, notify, workflowTitle,
-  openPreset: openImagePreset,
+  openPreset: openImagePreset, openQueue, copyTask: (query) => imageTaskCopy.open(query),
   onReferenceChange: () => { scheduleCommandControls(); queueDraftSave(); },
   canOpen: () => Boolean(studio && !loading && !get("save").disabled),
+});
+const imageTaskCopy = mountImageTaskCopy({
+  get, bridge, showPanel, openQueue, workflowTitle, renderField: fieldControl, encodeReference, notify,
+  pickGallery: (select, options) => imageReviews.pickResource("gallery", select, options),
 });
 const queueMask = imageReviews.mask;
 mountVideos({

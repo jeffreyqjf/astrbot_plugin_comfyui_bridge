@@ -100,6 +100,18 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.review.reclassify(manual["id"], "unevaluate", "NSFW")
         self.assertTrue((self.review.root / "unevaluate/NSFW/manual.png").is_file())
 
+    def test_replay_legacy_output_resolves_image_slot_and_rejects_ambiguous_history(self):
+        graph = {key: {"class_type": "SaveImage", "inputs": {}} for key in ("a", "b")}
+        trace = {"prompt": graph, "image_loras": {"a": [], "b": []}}
+        self.assertIsNone(self.review._replay_legacy_output(trace, {}, 2, "result_b.png"))
+        trace["comfyui_history"] = {"outputs": {
+            "a": {"images": [{"filename": "first.png"}, {"filename": "second.png"}]},
+            "b": {"images": [{"filename": "result_b.png"}]},
+        }}
+        self.assertEqual(self.review._replay_legacy_output(trace, {}, 2, "archived.png"), "a")
+        self.assertEqual(self.review._replay_legacy_output(trace, {}, 3, "archived.png"), "b")
+        self.assertEqual(self.review._replay_legacy_output(trace, {"recovered_save": True}, 1, "result_b.png"), "b")
+
     def test_pending_recovers_local_save_after_timeout_with_metadata(self):
         identity = "e" * 32
         workflow = "Advanced_Gemma_V40_AstrBot"

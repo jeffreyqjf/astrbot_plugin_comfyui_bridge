@@ -159,6 +159,7 @@ from ..workflows.workflow_store import (
 )
 from .h3_media import H3Media, media_view
 from .h3_toolbox import ToolboxStudio
+from .image_task_copy import ImageTaskCopy
 from .input_library import InputLibrary, InputUnavailable
 from .job_details import describe_configuration
 from .mask_image import apply_mask, reference_body_limit
@@ -2348,6 +2349,67 @@ class StudioSettings:
                 self.service.image_reviews.details, request.query.get("id"), request.query.get("state"),
             ))
         except (OSError, ValueError, KeyError) as exc:
+            return error_response(str(exc), status_code=400)
+
+    async def replay_image(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            if not self.service.config.get("enabled", True):
+                raise ComfyError("ComfyUI 插件已在面板禁用。")
+            body = await request.body()
+            if len(body) > 4096:
+                raise WorkflowError("图片复现请求过大。")
+            data = json.loads(body)
+            if not isinstance(data, dict) or data.keys() - {"id", "state", "seed"} or not isinstance(data.get("id"), str):
+                raise WorkflowError("请选择一张图集图片复现。")
+            seed = data.get("seed", "original")
+            if not isinstance(seed, str):
+                raise WorkflowError("请使用原种子、随机种子或填写十进制种子。")
+            job = await self.service.start_image_replay(f"studio:{request.username}", data["id"], data.get("state"), seed)
+            return json_response({"job": self._queue_row(job)})
+        except (ComfyError, OSError, ValueError, KeyError, RecursionError) as exc:
+            return error_response(str(exc), status_code=400)
+
+    async def image_task_copy(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            editor = ImageTaskCopy(self)
+            if request.method == "GET":
+                trace, _, _, _, graph = await self.service.load_image_replay(
+                    request.query.get("id"), request.query.get("state"),
+                )
+                return json_response(await editor.description(trace, graph))
+            if not self.service.config.get("enabled", True):
+                raise ComfyError("ComfyUI 插件已在面板禁用。")
+            body = await request.body()
+            if len(body) > reference_body_limit(self.service.client.max_image_bytes, controls=3):
+                raise WorkflowError("复制任务的参数或图片数据过大。")
+            data = json.loads(body)
+            if not isinstance(data, dict) or data.keys() - {"id", "state", "revision", "changes", "images"}:
+                raise WorkflowError("复制任务格式无效。")
+
+            async def edit(trace, graph):
+                return await editor.apply(trace, graph, data)
+
+            job = await self.service.start_image_replay(
+                f"studio:{request.username}", data.get("id"), data.get("state"), edit=edit,
+            )
+            return json_response({"job": self._queue_row(job)})
+        except (ComfyError, OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
+            return error_response(str(exc), status_code=400)
+
+    async def image_task_copy_input(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            trace, _, _, _, graph = await self.service.load_image_replay(
+                request.query.get("id"), request.query.get("state"),
+            )
+            return json_response(await ImageTaskCopy(self).preview(trace, graph, request.query.get("node")),
+                                 headers={"Cache-Control": "no-store"})
+        except (ComfyError, OSError, ValueError, KeyError, RecursionError) as exc:
             return error_response(str(exc), status_code=400)
 
     async def image_file(self):

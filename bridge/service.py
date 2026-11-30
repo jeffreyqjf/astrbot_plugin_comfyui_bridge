@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import re
+import secrets
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -40,7 +41,10 @@ from .workflows.workflow import (
     WAI_WORKFLOW,
     Workflow,
     WorkflowError,
+    detect_seed_fields,
     image_loras,
+    is_link,
+    seed_field_max,
 )
 from .workflows.workflow_store import (
     WORKFLOW_ALIASES,
@@ -703,6 +707,7 @@ class ComfyService:
                     "graph": graph, "outputs": list(wf.outputs), "active": list(wf.active),
                     "positive": [(item.node, item.name) for item in wf.positive],
                     "negative": [(item.node, item.name) for item in wf.negative],
+                    "seed_fields": [(item.node, item.name) for item in wf.seeds],
                 },
             )
             job.task = asyncio.create_task(
@@ -720,6 +725,191 @@ class ComfyService:
             jobs.append(job)
         return jobs
 
+    async def load_image_replay(self, image_id, state):
+        if not isinstance(image_id, str):
+            raise WorkflowError("请选择一张图集图片。")
+        trace, output, rating, links = await asyncio.to_thread(self.image_reviews.replay_source, image_id, state)
+        if trace.get("kind") not in {"text_to_image", "image_to_image", "auto_image"}:
+            raise WorkflowError("原任务不是可复现的图片生成任务。")
+        return trace, output, rating, links, self._replay_graph(trace["prompt"], output)
+
+    async def start_image_replay(self, owner, image_id, state, seed_choice="original", *, edit=None):
+        trace, output, rating, links, graph = await self.load_image_replay(image_id, state)
+        workflow, kind = trace["workflow"], trace["kind"]
+        self.check_queue_capacity(workflow, 1)
+        input_images, changed_fields = await edit(trace, graph) if edit else ({}, set())
+        seed_fields = self._replay_seed_fields(workflow, graph, trace.get("seed_fields"))
+        old_seed = trace.get("seed")
+        if edit and any(pair in changed_fields for pair in seed_fields):
+            primary = next((pair for pair in seed_fields if pair in changed_fields), None)
+            if primary:
+                node, field_name = primary
+                old_seed = graph[node]["inputs"][field_name]
+        seed = self._apply_replay_seed(graph, seed_fields, seed_choice, old_seed)
+        branches = CONTROL_BRANCHES.get(workflow, {})
+        stale_control = {key for key, branch in branches.items() if branch.image in input_images
+                         or any(node in {branch.preprocessor, branch.switch} for node, _ in changed_fields)}
+        control_links = [{**link, "new": False} for link in links if link["branch"] not in stale_control
+                         and (branch := branches.get(link["branch"])) and branch.apply in graph]
+        digests = await self._check_replay_inputs(graph, trace, skip=input_images)
+        reference_sha = trace.get("reference_sha256")
+        if input_images:
+            original_digests = self._replay_input_digests(trace)
+            reference_sha = next((hashlib.sha256(raw).hexdigest() for key, raw in input_images.items()
+                                  if reference_sha and original_digests.get(key) == reference_sha), reference_sha)
+        self.check_queue_capacity(workflow, 1)
+        job_id = uuid.uuid4().hex
+        if graph[output]["class_type"] == "SaveImage":
+            folder = self.image_reviews.pending_folder(rating)
+            graph[output]["inputs"]["filename_prefix"] = f"{folder}/{self.image_reviews.filename_prefix(workflow, job_id)}"
+        prompts = trace.get("prompt_fields")
+        prompts = {key: pairs for key, pairs in prompts.items() if isinstance(pairs, list)} if isinstance(prompts, dict) else {}
+        saved_features = trace.get("image_task_features")
+        saved_features = saved_features.get(output) if isinstance(saved_features, dict) else None
+        if not edit and isinstance(saved_features, list):
+            features = {output: saved_features}
+        else:
+            sources = {row["branch"]: row for row in links}
+            for key, branch in branches.items():
+                if any(node in {branch.loader, branch.preprocessor} for node, _ in changed_fields):
+                    sources.pop(key, None)
+            features = image_task_features(workflow, graph, [output], control_sources=sources)
+            if isinstance(saved_features, list):
+                rows = features.setdefault(output, [])
+                rows.extend(row for row in saved_features if "control" not in row)
+        job = Job(
+            job_id, owner, workflow, seed, kind=kind,
+            preset=trace.get("preset"), timeout_seconds=self.generation_timeout(),
+            configuration={
+                "workflow_config": trace.get("workflow_config"), "graph": graph, "outputs": [output],
+                "image_task_features": features, "image_input_digests": digests,
+                "reference_sha256": reference_sha, "replayed_from": image_id,
+                "replay_control_links": control_links, "seed_fields": seed_fields,
+                **{
+                    role: [pair for pair in prompts.get(role, []) if isinstance(pair, list) and len(pair) == 2
+                           and all(isinstance(value, str) for value in pair) and pair[0] in graph
+                           and pair[1] in graph[pair[0]]["inputs"]]
+                    for role in ("positive", "negative")
+                },
+            },
+        )
+        job.task = asyncio.create_task(self._run(
+            job, graph, [output], None, (), image_folder=rating, input_images=input_images,
+        ))
+        self.jobs[job.id] = job
+        return job
+
+    @staticmethod
+    def _replay_graph(source, output):
+        target = source.get(output)
+        if not isinstance(target, dict) or target.get("class_type") not in {"SaveImage", "PreviewImage"}:
+            raise WorkflowError("原任务的图片输出节点不可复现。")
+        graph = {}
+        pending = [output]
+        while pending:
+            key = pending.pop()
+            if key in graph:
+                continue
+            node = source.get(key)
+            if (not isinstance(node, dict) or not isinstance(node.get("class_type"), str)
+                    or not isinstance(node.get("inputs"), dict)):
+                raise WorkflowError("原任务的执行图不完整，无法复现。")
+            graph[key] = node
+            pending.extend(str(value[0]) for value in node["inputs"].values() if is_link(value))
+        return {key: node for key, node in source.items() if key in graph}
+
+    @staticmethod
+    def _replay_seed_fields(workflow, graph, saved_fields):
+        if not isinstance(saved_fields, list):
+            saved_fields = [(field.node, field.name) for field in sorted(
+                detect_seed_fields(workflow, graph, graph), key=lambda field: (field.node, field.name),
+            )]
+        fields = []
+        for pair in saved_fields:
+            if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not all(isinstance(value, str) for value in pair):
+                continue
+            node, input_name = pair
+            if node in graph and type(graph[node]["inputs"].get(input_name)) is int:
+                fields.append((node, input_name))
+        return fields
+
+    @staticmethod
+    def _apply_replay_seed(graph, fields, choice, original_seed):
+        if choice == "original":
+            return original_seed
+        if not fields:
+            raise WorkflowError("原任务的输出没有可更改的种子，请使用原种子复现。")
+        maximum = min(seed_field_max(graph[node], field) for node, field in fields)
+        if choice == "random":
+            originals = {graph[node]["inputs"][field] for node, field in fields}
+            if type(original_seed) is int:
+                originals.add(original_seed)
+            excluded = sorted(seed for seed in originals if 0 <= seed <= maximum)
+            seed = secrets.randbelow(maximum + 1 - len(excluded))
+            for previous in excluded:
+                if seed >= previous:
+                    seed += 1
+        elif isinstance(choice, str) and re.fullmatch(r"[0-9]{1,19}", choice) and int(choice) <= maximum:
+            seed = int(choice)
+        else:
+            raise WorkflowError(f"种子须为 0 到 {maximum} 的十进制整数。")
+        for node, input_name in fields:
+            graph[node]["inputs"][input_name] = seed
+        return seed
+
+    @staticmethod
+    def _replay_input_digests(trace):
+        expected = trace.get("image_input_digests")
+        expected = expected if isinstance(expected, dict) else {}
+        if not expected and isinstance(trace.get("reference_sha256"), str):
+            uploads = [key for key, node in trace.get("prompt", {}).items()
+                       if isinstance(node, dict) and node.get("class_type") == "LoadImage"
+                       and isinstance(node.get("inputs"), dict)
+                       and str(node["inputs"].get("image", "")).startswith("astrbot_bridge/")]
+            if len(uploads) == 1:
+                expected = {uploads[0]: trace["reference_sha256"]}
+        return expected
+
+    @staticmethod
+    def replay_image_ref(node, key):
+        if node["class_type"] not in {"LoadImage", "LoadImageMask", "LoadImageOutput"}:
+            return None
+        image = node["inputs"].get("image")
+        if is_link(image):
+            return None
+        if not isinstance(image, str) or not image:
+            raise WorkflowError(f"原任务的图片输入节点 #{key} 缺少文件名。")
+        match = re.fullmatch(r"(.*?)(?: \[(input|output|temp)\])?", image)
+        path = match[1].replace("\\", "/") if match else ""
+        if any(part in {"", ".", ".."} for part in path.split("/")) or ":" in path or "\0" in path:
+            raise WorkflowError(f"原任务的图片输入节点 #{key} 路径无效。")
+        folder, _, name = path.rpartition("/")
+        return {"filename": name, "subfolder": folder, "type": match[2] or "input"}
+
+    async def read_replay_input(self, ref, key):
+        try:
+            data = await self.client.image_bytes(ref)
+            if not data:
+                raise ComfyError("图片文件为空。")
+        except (ComfyError, OSError, ValueError) as exc:
+            raise WorkflowError(f"原任务的图片输入节点 #{key} 找不到原文件或文件不可读取。") from exc
+        return data
+
+    async def _check_replay_inputs(self, graph, trace, *, skip=()):
+        checked = {}
+        digests = {}
+        expected = self._replay_input_digests(trace)
+        for key, node in graph.items():
+            if key in skip or not (ref := self.replay_image_ref(node, key)):
+                continue
+            identity = (ref["subfolder"], ref["filename"], ref["type"])
+            if identity not in checked:
+                checked[identity] = hashlib.sha256(await self.read_replay_input(ref, key)).hexdigest()
+            if key in expected and expected[key] != checked[identity]:
+                raise WorkflowError(f"原任务的图片输入节点 #{key} 文件内容已变更。")
+            digests[key] = checked[identity]
+        return digests
+
     async def _run(
         self, job, graph, outputs, image_data, image_fields, *, image_folder,
         control_sources=None, control_outputs=None, control_archive=None,
@@ -731,8 +921,12 @@ class ComfyService:
             "id": job.id, "workflow": job.workflow, "kind": job.kind, "seed": job.seed,
             "preset": job.preset, "timeout_seconds": job.timeout_seconds, "started_at_unix": time.time(),
             "workflow_config": (job.configuration or {}).get("workflow_config"),
-            "reference_sha256": hashlib.sha256(image_data).hexdigest() if image_data else None,
+            "reference_sha256": (hashlib.sha256(image_data).hexdigest() if image_data
+                                 else (job.configuration or {}).get("reference_sha256")),
         }
+        input_digests = dict((job.configuration or {}).get("image_input_digests", {}))
+        if replayed_from := (job.configuration or {}).get("replayed_from"):
+            trace["replayed_from"] = replayed_from
         metadata_path = self.metadata_dir / f"{job.id}.json"
         try:
             await self.slots.acquire()
@@ -746,7 +940,7 @@ class ComfyService:
                     raise WorkflowError("归档目录必须位于插件输出目录内。")
                 await asyncio.to_thread(directory.mkdir, exist_ok=True)
             if job.workflow in {DETAILER_WORKFLOW, ANIMA_DETAILER_WORKFLOW} and refinement is None:
-                original = image_data
+                original = image_data or (input_images or {}).get("2")
                 if original is None:
                     image_name = graph.get("2", {}).get("inputs", {}).get("image")
                     if not isinstance(image_name, str):
@@ -760,17 +954,24 @@ class ComfyService:
                 filename = await self.client.upload_image(image_data)
                 for target in image_fields:
                     graph[target.node]["inputs"][target.name] = filename
+                    input_digests[target.node] = trace["reference_sha256"]
             for branch, source in (control_sources or {}).items():
                 image_node = CONTROL_BRANCHES[job.workflow][branch].image
                 graph[image_node]["inputs"]["image"] = await self.client.upload_image(source["data"])
+                input_digests[image_node] = hashlib.sha256(source["data"]).hexdigest()
             uploaded = {}
             for node, data in (input_images or {}).items():
                 digest = hashlib.sha256(data).hexdigest()
                 if digest not in uploaded:
                     uploaded[digest] = await self.client.upload_image(data)
                 graph[node]["inputs"]["image"] = uploaded[digest]
+                input_digests[node] = digest
             if not video:
+                if input_digests:
+                    trace["image_input_digests"] = input_digests
                 trace["image_loras"] = image_loras(graph, outputs)
+                if "seed_fields" in (job.configuration or {}):
+                    trace["seed_fields"] = job.configuration["seed_fields"]
                 if features := (job.configuration or {}).get("image_task_features"):
                     trace["image_task_features"] = features
                 trace["prompt_fields"] = {role: (job.configuration or {}).get(role, []) for role in ("positive", "negative")}
@@ -785,6 +986,8 @@ class ComfyService:
                 types = {node["class_type"] for node in graph.values()} & {"ControlNetLoader", "ModelPatchLoader"}
                 if types:
                     prepare_detailer_models(graph, await self.client.node_schemas(types, cached=True))
+            if replayed_from and input_digests:
+                await self._check_replay_inputs(graph, trace)
             targets = execution_outputs or outputs
             job.prompt_id = await self.client.submit(graph, metadata=embedded,
                                                      outputs=list(dict.fromkeys([*targets, *(control_outputs or {}).values()])))
@@ -835,6 +1038,8 @@ class ComfyService:
                     links = await self._control_links(
                         job, graph, record, control_sources or {}, control_outputs or {}, control_archive,
                     )
+                    if replayed_from:
+                        links = [*(job.configuration or {}).get("replay_control_links", ()), *links]
                     if links:
                         trace["controlnets"] = links
                     await self._archive_images(job, refs, image_folder, directory, trace["image_loras"], links, refinement,
@@ -932,6 +1137,7 @@ class ComfyService:
                 "seed": job.seed, "preset": job.preset,
                 "workflow_config": (job.configuration or {}).get("workflow_config"),
                 "loras": [loras[ref["output_node"]] for ref in refs],
+                "output_nodes": [ref["output_node"] for ref in refs],
                 **({"prompts": prompts} if prompts else {}),
                 **({"task_features": [features.get(ref["output_node"], []) for ref in refs]}
                    if (features := (job.configuration or {}).get("image_task_features")) else {}),

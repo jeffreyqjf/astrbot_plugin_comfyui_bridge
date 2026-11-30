@@ -681,6 +681,8 @@
               <button type="button" id="image-original-pass" hidden>Pass</button>
               <button type="button" id="image-original-move" hidden>移动…</button>
               <button type="button" id="image-original-delete" class="image-delete-action" hidden>删除</button>
+              <button type="button" id="image-original-replay" hidden>复现</button>
+              <button type="button" id="image-original-copy-task" hidden>复制到新建任务</button>
             </div>
             <div id="image-original-navigation" hidden>
               <div class="image-detail-step">
@@ -692,6 +694,28 @@
               <nav id="image-original-pages" class="image-pages" aria-label="预览分页" hidden></nav>
             </div>
           </div>
+        </dialog>
+        <dialog id="image-replay-dialog" aria-labelledby="image-replay-title">
+          <form id="image-replay-form">
+            <h2 id="image-replay-title">复现图片</h2>
+            <label class="field">种子
+              <select id="image-replay-seed-mode" autofocus>
+                <option value="original">使用原种子</option>
+                <option value="random">随机新种子</option>
+                <option value="custom">输入指定种子</option>
+              </select>
+              <small id="image-replay-original-seed" hidden></small>
+            </label>
+            <label id="image-replay-custom" class="field" hidden>指定种子
+              <input type="text" id="image-replay-seed" inputmode="numeric" pattern="[0-9]{1,19}" maxlength="19"
+                autocomplete="off" required disabled>
+            </label>
+            <p id="image-replay-status" role="status" hidden></p>
+            <footer>
+              <button type="button" id="image-replay-cancel">取消</button>
+              <button type="submit" id="image-replay-confirm" class="primary">加入队列</button>
+            </footer>
+          </form>
         </dialog>
         <dialog id="image-delete-dialog" aria-labelledby="image-delete-title">
           <h2 id="image-delete-title">删除图片</h2>
@@ -715,6 +739,22 @@
             </footer>
           </form>
         </dialog>
+        <div id="image-task-copy" hidden>
+          <div class="panel-heading">
+            <div><h2>从图集新建任务</h2><small id="image-task-copy-title"></small></div>
+          </div>
+          <p id="image-task-copy-status" role="status" aria-live="polite"></p>
+          <form id="image-task-copy-form" hidden>
+            <fieldset id="image-task-copy-editor">
+              <div id="image-task-copy-fields"></div>
+              <section aria-label="本次改动">
+                <h2 id="image-task-copy-changes-title"></h2>
+                <ul id="image-task-copy-changes"></ul>
+                <footer><button type="submit" class="primary">加入队列</button></footer>
+              </section>
+            </fieldset>
+          </form>
+        </div>
         <div id="create-task" hidden>
           <div class="panel-heading">
             <h2>新建任务</h2>

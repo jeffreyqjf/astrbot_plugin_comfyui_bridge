@@ -1,5 +1,9 @@
 # API 契约
 
+`GET studio/images/copy-task?id=…&state=…` 根据归档图原执行记录返回工作流、源修订号、可编辑字段和输入图位置。字段按节点定义限制原图可用的标量、提示词和下拉选项。`GET studio/images/copy-task/input` 追加 `node` 获取对应输入图预览和可编辑的原遮罩。POST 接受 `{id,state,revision,changes,images}`，只应用字段差异和输入图替换。替换图可来自上传、图集或控制图集，支持的参考输入接受 PNG 遮罩。入队与「复现」共用原执行图和选定输出。
+
+`POST studio/images/replay` 接受 `{id,state?,seed?}`，需登录。省略种子或传入 `original` 会保留原图各节点的种子。`random` 会生成与原种子不同的值。指定种子须传十进制字符串，范围以输出图中的可写种子节点为准。服务端校验归档原图与内部记录，按原图对应的输出节点执行保存的图，返回 `{job}`。工作台只有在入队成功后打开队列。输入路径和执行图由内部记录提供。
+
 `GET studio/images/details` 在有记录时返回 `generation.task_features`。每项含 `id` 和 `title`，ControlNet 类分支另含 `control`，保存可确认的模型、预设、类型、处理方式、强度、起止比例和预处理参数。这些字段仅用于详情。
 
 从 v4.6.0 起，`GET studio/task-memory` 随 `memory` 返回当前登录用户的草稿分区标识 `scope`。独立工作台用它在浏览器本地保存包含 File 和 Blob 的草稿。POST 继续接受原有文本和数值字段。

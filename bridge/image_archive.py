@@ -903,6 +903,55 @@ class ImageReviews:
             self.legacy_metadata.popitem(last=False)
         return trace
 
+    def replay_source(self, image_id, state):
+        if state is not None and state not in REVIEW_STATES:
+            raise WorkflowError("请选择有效的图集。")
+        if image_id.startswith("manual:"):
+            raise WorkflowError("手动导入的图片没有 AstrBot 执行记录。")
+        with self.lock:
+            record, index = self._lookup(image_id)
+            name = record["files"][index - 1]
+            directory = self._image_directory(record, name)
+            paths = (self._path(f"{folder}/{directory}/{name}") for folder in ((state,) if state else REVIEW_STATES))
+            if not any(_matches_digest(path, record["digests"][name]) for path in paths):
+                raise WorkflowError("原图已变更或移走，请刷新图集。")
+            trace = self._read_trace(self.metadata_dir / f"{record['id']}.json")
+            if (not trace or trace.get("id") != record["id"] or trace.get("workflow") != record["workflow"]
+                    or not trace.get("prompt_id") or not isinstance(trace.get("prompt"), dict)):
+                raise WorkflowError("这张图片没有可用于复现的原任务执行记录。")
+            generation = record.get("generation", {})
+            slots = generation.get("output_nodes")
+            output = slots[index - 1] if isinstance(slots, list) and index <= len(slots) else None
+            if output is None:
+                output = self._replay_legacy_output(trace, record, index, name)
+            if not isinstance(output, str):
+                raise WorkflowError("历史记录无法确认这张图片对应的输出节点。")
+            controls = generation.get("controlnets")
+            links = _controlnet_links(controls[index - 1]) if isinstance(controls, list) and index <= len(controls) else []
+            return trace, output, directory.split("/", 1)[0], links
+
+    @staticmethod
+    def _replay_legacy_output(trace, record, index, name):
+        graph = trace["prompt"]
+        known = trace.get("image_loras")
+        candidates = [
+            key for key, node in graph.items()
+            if isinstance(node, dict) and node.get("class_type") in {"SaveImage", "PreviewImage"}
+            and (key in known if isinstance(known, dict) else not key.startswith("astrbot_controlnet_"))
+        ]
+        if isinstance(known, dict):
+            candidates = [key for key in known if key in candidates]
+        if len(candidates) == 1:
+            return candidates[0]
+        history = trace.get("comfyui_history")
+        if not isinstance(history, dict) or not isinstance(history.get("outputs"), dict):
+            return None
+        refs = output_refs(history, candidates, include_node=True)
+        if record.get("recovered_save"):
+            matches = {ref["output_node"] for ref in refs if ref["filename"] == name}
+            return next(iter(matches)) if len(matches) == 1 else None
+        return refs[index - 1]["output_node"] if index <= len(refs) else None
+
     def details(self, image_id, state):
         if state is not None and state not in REVIEW_STATES:
             raise WorkflowError("请选择有效的图集。")

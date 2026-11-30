@@ -22,7 +22,7 @@ export function setTaskImagePreview(image, source) {
 }
 
 export function mountImageReviews({
-  get, bridge, showPanel, message, notify, canOpen, workflowTitle, openPreset, onReferenceChange,
+  get, bridge, showPanel, message, notify, canOpen, workflowTitle, openPreset, openQueue, copyTask, onReferenceChange,
 }) {
   const pending = get("image-review");
   const gallery = get("image-gallery");
@@ -31,6 +31,15 @@ export function mountImageReviews({
   const originalStatus = get("image-original-status");
   const moveOriginal = get("image-original-move");
   const deleteOriginal = get("image-original-delete");
+  const replayOriginal = get("image-original-replay");
+  const copyOriginal = get("image-original-copy-task");
+  const replayDialog = get("image-replay-dialog");
+  const replayForm = get("image-replay-form");
+  const replayMode = get("image-replay-seed-mode");
+  const replaySeed = get("image-replay-seed");
+  const replayCancel = get("image-replay-cancel");
+  const replayConfirm = get("image-replay-confirm");
+  const replayStatus = get("image-replay-status");
   const resourceTabs = [...get("gallery-list").querySelectorAll("[data-video-resource]")];
   const resourceMove = get("video-resource-move");
   const resourceDestination = get("video-resource-destination");
@@ -1046,8 +1055,10 @@ export function mountImageReviews({
     moveOriginal.hidden = deleteOriginal.hidden = readOnly;
     favouriteOriginal.hidden = readOnly || state === "favourite";
     passOriginal.hidden = readOnly || state === "pass";
+    copyOriginal.hidden = replayOriginal.hidden = readOnly || item.id.startsWith("manual:");
     const busy = reviewing || Boolean(list?.navigating);
-    moveOriginal.disabled = deleteOriginal.disabled = favouriteOriginal.disabled = passOriginal.disabled = busy || loading;
+    copyOriginal.disabled = replayOriginal.disabled = moveOriginal.disabled = deleteOriginal.disabled =
+      favouriteOriginal.disabled = passOriginal.disabled = busy || loading;
     originalNav.hidden = !list;
     if (!list) return;
     const index = list.items.findIndex(({ id }) => id === item.id);
@@ -1061,6 +1072,67 @@ export function mountImageReviews({
     originalPageToggle.disabled = busy;
     originalPager(list.page, list.last, busy);
   }
+
+  copyOriginal.addEventListener("click", () => {
+    if (!dialog.open || !openedImage || copyOriginal.hidden || copyOriginal.disabled) return;
+    const { item, state } = openedImage;
+    dialog.close();
+    copyTask({ id: item.id, state });
+  });
+
+  function renderReplaySeedInput() {
+    const custom = replayMode.value === "custom";
+    get("image-replay-custom").hidden = !custom;
+    replaySeed.disabled = !custom || replayConfirm.disabled;
+  }
+
+  replayOriginal.addEventListener("click", () => {
+    if (!dialog.open || !openedImage || replayOriginal.hidden || replayOriginal.disabled) return;
+    replayForm.reset();
+    renderReplaySeedInput();
+    const oldSeed = get("image-replay-original-seed");
+    oldSeed.hidden = openedImage.seed == null;
+    oldSeed.textContent = oldSeed.hidden ? "" : `原种子 · ${openedImage.seed}`;
+    replayStatus.hidden = true;
+    replayDialog.showModal();
+  });
+  replayMode.addEventListener("change", renderReplaySeedInput);
+  replayCancel.addEventListener("click", () => replayDialog.close());
+  replayDialog.addEventListener("cancel", event => {
+    if (replayConfirm.disabled) event.preventDefault();
+  });
+  replayForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const preview = openedImage;
+    if (!replayDialog.open || !dialog.open || !preview || preview.reviewing) return;
+    const seed = replayMode.value === "custom" ? replaySeed.value : replayMode.value;
+    preview.reviewing = true;
+    replayMode.disabled = replayCancel.disabled = replayConfirm.disabled = true;
+    renderReplaySeedInput();
+    replayStatus.textContent = "正在检查原任务并加入队列…";
+    replayStatus.hidden = false;
+    replayStatus.classList.remove("error");
+    renderOriginalControls();
+    try {
+      const { job } = await bridge.apiPost("studio/images/replay", { id: preview.item.id, state: preview.state, seed });
+      replayDialog.close();
+      if (dialog.open && openedImage === preview) {
+        dialog.close();
+        openQueue();
+      }
+      notify(`复现任务已加入队列 · ${job.id.slice(0, 8)}`);
+    } catch (error) {
+      if (replayDialog.open) {
+        replayStatus.textContent = error.message;
+        replayStatus.classList.add("error");
+      }
+    } finally {
+      preview.reviewing = false;
+      replayMode.disabled = replayCancel.disabled = replayConfirm.disabled = false;
+      renderReplaySeedInput();
+      if (openedImage === preview) renderOriginalControls();
+    }
+  });
 
   function browseOriginalPage(page, pick) {
     if (dialog.open && openedImage?.list && !openedImage.reviewing) {
@@ -1226,7 +1298,7 @@ export function mountImageReviews({
 
   async function openOriginal(item, state, { readOnly = false, list = null } = {}) {
     const version = ++originalVersion;
-    openedImage = { item, state, list, readOnly, loading: true, reviewing: false };
+    openedImage = { item, state, list, readOnly, loading: true, reviewing: false, seed: item.generation?.seed };
     if (!dialog.open) generationSection.open = !compactDetail.matches;
     detailScroll.scrollTop = 0;
     originalPageToggle.setAttribute("aria-expanded", "false");
@@ -1245,6 +1317,7 @@ export function mountImageReviews({
     const query = { id: item.id, ...(state ? {state} : {}) };
     bridge.apiGet("studio/images/details", query).then(detail => {
       if (version !== originalVersion || !dialog.open) return;
+      openedImage.seed ??= detail.generation?.seed;
       if (!item.generation && detail.generation) {
         renderGeneration(generation, detail);
         renderLinkedImages(detail);

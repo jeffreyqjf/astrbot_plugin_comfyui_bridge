@@ -151,6 +151,22 @@ class Field:
         return f"{self.node}.{self.name}"
 
 
+def detect_seed_fields(name, graph, active):
+    seeds = {
+        Field(key, field)
+        for key in active
+        for field in ("seed", "noise_seed")
+        if field in graph[key]["inputs"] and (name != WAI_WORKFLOW or not is_link(graph[key]["inputs"][field]))
+    }
+    if name == WAI_WORKFLOW and "109" in active:
+        seeds.add(Field("109", "value"))
+    return seeds
+
+
+def seed_field_max(node, field):
+    return SEED_FIELD_MAX.get((node["class_type"], field), DEFAULT_SEED_MAX)
+
+
 class Workflow:
     ENCODERS = {
         "CLIPTextEncode",
@@ -237,16 +253,7 @@ class Workflow:
                 positive.update(self._trace_conditioning(str(inputs["conditioning"][0]), set()))
         self.positive = self._override(overrides, "positive", positive)
         self.negative = self._override(overrides, "negative", negative)
-        seeds = {
-            Field(key, name)
-            for key in self.active
-            for name in ("seed", "noise_seed")
-            if name in self.graph[key]["inputs"]
-            and (self.name != WAI_WORKFLOW or not is_link(self.graph[key]["inputs"][name]))
-        }
-        if name == WAI_WORKFLOW and "109" in self.active:
-            seeds.add(Field("109", "value"))
-        self.seeds = self._override(overrides, "seed", seeds)
+        self.seeds = self._override(overrides, "seed", detect_seed_fields(self.name, self.graph, self.active))
         if name == WAI_WORKFLOW and "seed" not in overrides:
             self.seeds.sort(key=lambda field: field.node != "245")
         self.default_seed = -1
@@ -377,7 +384,7 @@ class Workflow:
         return fields
 
     def _seed_max(self, field):
-        return SEED_FIELD_MAX.get((self.graph[field.node]["class_type"], field.name), DEFAULT_SEED_MAX)
+        return seed_field_max(self.graph[field.node], field.name)
 
     def prepare(self, prompt, negative=None, seed=None, image_filename=None, *, image_folder=None, image_prefix=None):
         if not isinstance(prompt, str) or (self.positive and not prompt.strip()):

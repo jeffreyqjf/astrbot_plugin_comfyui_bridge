@@ -24,7 +24,7 @@ ASSETS = (
     "h3_media.js", "h3_media_transport.js", "h3_media_vendor.js", "h3_media_vendor.css", "h3_media_LICENSE.txt",
     "h3_prompt.js", "h3_prompt_transport.js", "h3_prompt_vendor.js", "h3_prompt_vendor.css", "h3_prompt_LICENSE.txt",
     "h3_prompt_ide_core.mjs", "h3_prompt_completion_core.mjs", "h3_prompt_schema_core.mjs",
-    "h3_prompt_ide_settings_core.mjs", "h3_legacy_widget_width.mjs", "task_features.js", "task_inspect.js",
+    "h3_prompt_ide_settings_core.mjs", "h3_legacy_widget_width.mjs", "task_features.js", "task_inspect.js", "image_task_copy.js",
     "h3_toolbox.js", "h3_toolbox.css",
     *(path.relative_to(VIEW).as_posix() for path in sorted((VIEW / "toolbox").rglob("*"))
       if path.is_file() and not path.is_symlink()),
@@ -48,7 +48,8 @@ API_PATHS = frozenset({
     "studio/images/thumbnails", "studio/images/delete", "studio/images/refinement",
     "studio/images/refinement/detach",
     "studio/images/lineage",
-    "studio/images/details",
+    "studio/images/details", "studio/images/replay",
+    "studio/images/copy-task", "studio/images/copy-task/input",
     "studio/task-memory",
     "studio/input", "studio/input/preview", "studio/control-assets", "studio/control-assets/preview",
     "studio/prompt-tags", "studio/prompt-tags/preview",
@@ -230,7 +231,7 @@ class RemoteStudio:
         route = request.path.removeprefix("/api/")
         limit = 2 * 1024 * 1024
         if request.method == "POST":
-            if route in {"studio/queue", "studio/queue/command"}:
+            if route in {"studio/queue", "studio/queue/command", "studio/images/copy-task"}:
                 limit = reference_body_limit(self.plugin.service.client.max_image_bytes, controls=3)
             elif route in {"studio/workflows/import", "studio/workflows/replace", "studio/workflow/configs/import"}:
                 limit = WORKFLOW_UPLOAD_LIMIT

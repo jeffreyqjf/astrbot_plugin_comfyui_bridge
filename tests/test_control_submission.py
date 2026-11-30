@@ -1,17 +1,31 @@
+import base64
 import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+from urllib.parse import urlencode
 
+from astrbot.api.web import PluginRequest, bind_request_context
 from PIL import Image
+from starlette.requests import Request
 
 from bridge.client import ComfyError
 from bridge.controlnet_archive import ControlNetArchive
 from bridge.service import ComfyService
+from bridge.studio.job_details import describe_configuration
+from bridge.studio.studio_settings import StudioSettings
 from bridge.workflows.regional import image_task_features, workbench_features
 from bridge.workflows.v40 import v40_workflow
-from bridge.workflows.workflow import ADVANCED_V40_WORKFLOW, ANIMA_WORKFLOW, Workflow
+from bridge.workflows.workflow import (
+    ADVANCED_V40_WORKFLOW,
+    ANIMA_WORKFLOW,
+    WAI_WORKFLOW,
+    Workflow,
+    WorkflowError,
+)
 
 
 def png(color):
@@ -27,6 +41,9 @@ class TestClient:
     def __init__(self, missing_preview):
         self.upload_calls = []
         self.missing_preview = missing_preview
+        self.changed_input = False
+        self.missing_input = False
+        self.submitted_outputs = None
 
     async def upload_image(self, data):
         self.upload_calls.append(data)
@@ -34,6 +51,7 @@ class TestClient:
 
     async def submit(self, graph, *, metadata, outputs=None):
         self.prompt = graph
+        self.submitted_outputs = outputs
         return "isolated-prompt"
 
     async def wait(self, prompt_id, timeout):
@@ -49,10 +67,29 @@ class TestClient:
         return [path], 1
 
     async def image_bytes(self, ref):
+        if ref.get("subfolder") == "astrbot_bridge":
+            if self.missing_input:
+                raise ComfyError("original reference missing")
+            if self.changed_input:
+                return png("yellow")
+            index = int(Path(ref["filename"]).stem.split("_")[-1])
+            return self.upload_calls[index - 1]
         assert ref["filename"] == "canny.png"
         if self.missing_preview:
             raise ComfyError("test preview missing")
         return png("white")
+
+    async def node_schemas(self, names, *, cached=False):
+        inputs = {
+            "KSampler": {"seed": ["INT"], "steps": ["INT", {"min": 1, "max": 100}], "cfg": ["FLOAT"]},
+            "LoraLoaderModelOnly": {"lora_name": [["illustrious/old.safetensors", "illustrious/new.safetensors"]],
+                                   "strength_model": ["FLOAT"]},
+            "CLIPTextEncode": {"text": ["STRING", {"multiline": True}]},
+            "ControlNetApplyAdvanced": {"strength": ["FLOAT"], "start_percent": ["FLOAT"], "end_percent": ["FLOAT"]},
+            "AIO_Preprocessor": {"preprocessor": [["CannyEdgePreprocessor", "DepthAnythingV2Preprocessor"]],
+                                 "resolution": ["INT"]},
+        }
+        return {name: {"input": {"required": inputs.get(name, {})}} for name in names}
 
     async def close(self):
         pass
@@ -104,7 +141,12 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
                 "0": {"class_type": "LoadImage", "inputs": {"image": "ordinary.png"}},
                 "33": {"class_type": "CLIPTextEncode", "inputs": {"text": "init"}},
                 "34": {"class_type": "CLIPTextEncode", "inputs": {"text": "default negative"}},
-                "44": {"class_type": "KSampler", "inputs": {"positive": ["165", 0], "negative": ["165", 1], "seed": 0, "latent_image": ["0", 0]}},
+                "44": {"class_type": "KSampler", "inputs": {"positive": ["165", 0], "negative": ["165", 1],
+                    "seed": 0, "latent_image": ["0", 0], "mask": ["0", 1], "model": ["51", 0], "steps": 22,
+                    "cfg": 5.5, "api_key": "unlisted-fixture-credential"}},
+                "51": {"class_type": "LoraLoaderModelOnly", "inputs": {
+                    "lora_name": "illustrious/old.safetensors", "strength_model": 0.75,
+                }},
                 "163": {"class_type": "ControlNetApplyAdvanced", "inputs": {
                     "positive": ["33", 0], "negative": ["34", 0], "image": ["121", 0], "control_net": ["171", 0],
                     "strength": 0, "start_percent": 0, "end_percent": 0.65,
@@ -180,8 +222,186 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertEqual([(row["branch"], row["new"]) for row in result], [("openpose", False), ("any", True)])
                     self.assertEqual(archive.lookup(result[1]["asset_id"])["state"], "unevaluated")
+                    await self.check_image_replay(service, client, item, trace)
+                    await self.check_image_copy(service, client, item, trace)
             finally:
                 await service.close()
+
+    async def check_image_replay(self, service, client, item, trace):
+        async def post(data=None, owner="fixture"):
+            async def receive():
+                return {"type": "http.request", "body": json.dumps(data or request_data).encode()}
+
+            incoming = Request({"type": "http", "method": "POST", "path": "/replay", "headers": [], "query_string": b""}, receive)
+            studio = SimpleNamespace(service=service, _queue_row=StudioSettings._queue_row)
+            with bind_request_context(PluginRequest(incoming, username=owner)):
+                return await StudioSettings.replay_image(studio)
+
+        request_data = {"id": item["id"], "state": "unevaluate"}
+        self.assertEqual((await post(owner=None)).status_code, 401)
+        self.assertEqual((await post({**request_data, "prompt": {}})).status_code, 400)
+        self.assertEqual((await post({**request_data, "id": "manual:fixture"})).status_code, 400)
+        client.missing_input = True
+        self.assertEqual((await post()).status_code, 400)
+        client.missing_input = False
+        client.changed_input = True
+        response = await post()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("文件内容已变更", json.loads(response.body)["message"])
+        client.changed_input = False
+        self.assertEqual(len(service.jobs), 1)
+
+        service.config["positive_prefix"] = "different current settings"
+        source_id = item["id"].split(":")[0]
+        original = trace["prompt"]
+        legacy_trace = {**trace, "prompt_fields": {"positive": trace["prompt_fields"]["positive"]}}
+        path = service.metadata_dir / f"{source_id}.json"
+        path.write_text(json.dumps(legacy_trace), encoding="utf-8")
+        response = await post()
+        self.assertEqual(response.status_code, 200)
+        job_id = json.loads(response.body)["job"]["id"]
+        self.assertNotEqual(job_id, source_id)
+        job = service.jobs[job_id]
+        self.assertEqual(job.owner, "studio:fixture")
+        self.assertEqual(describe_configuration(job.configuration)["negative"], [])
+        await job.task
+        self.assertEqual(job.state, "completed")
+        self.assertEqual(client.submitted_outputs, ["501"])
+        self.assertNotIn("astrbot_controlnet_any", client.prompt)
+        for node in ("0", "33", "34", "44", "121", "123", "163", "165", "171", "172", "178"):
+            self.assertEqual(client.prompt[node], original[node])
+        prefix = client.prompt["501"]["inputs"]["filename_prefix"]
+        self.assertTrue(prefix.startswith("unevaluate/SFW/"))
+        self.assertIn(job_id, prefix)
+        copied = service.image_reviews._record(job_id)["generation"]
+        self.assertEqual(copied["seed"], trace["seed"])
+        self.assertEqual(copied["output_nodes"], ["501"])
+        self.assertEqual([(row["branch"], row["new"]) for row in copied["controlnets"][0]],
+                         [("openpose", False), ("any", False)])
+        self.assertEqual(len(client.upload_calls), 3)
+
+        for value in (42, "-1", "1.5", "9223372036854775808"):
+            self.assertEqual((await post({**request_data, "seed": value})).status_code, 400)
+        self.assertEqual(len(service.jobs), 2)
+
+        exact = "9223372036854775807"
+        response = await post({**request_data, "seed": exact})
+        self.assertEqual(response.status_code, 200, response.body)
+        queued = json.loads(response.body)["job"]
+        self.assertEqual(queued["seed"], exact)
+        await service.jobs[queued["id"]].task
+        self.assertEqual(client.prompt["44"]["inputs"]["seed"], int(exact))
+        self.assertEqual(client.prompt["165"], original["165"])
+        saved = json.loads((service.metadata_dir / f"{queued['id']}.json").read_bytes())
+        self.assertEqual(saved["seed_fields"], [["44", "seed"]])
+        self.assertEqual(saved["seed"], int(exact))
+
+        with patch("bridge.service.secrets.randbelow", return_value=original["44"]["inputs"]["seed"]):
+            response = await post({**request_data, "seed": "random"})
+        self.assertEqual(response.status_code, 200, response.body)
+        queued = json.loads(response.body)["job"]
+        await service.jobs[queued["id"]].task
+        self.assertNotEqual(queued["seed"], str(original["44"]["inputs"]["seed"]))
+        self.assertEqual(client.prompt["44"]["inputs"]["seed"], int(queued["seed"]))
+        self.assertEqual(client.prompt["163"], original["163"])
+
+    async def check_image_copy(self, service, client, item, trace):
+        query = {"id": item["id"], "state": "unevaluate"}
+        source_id = item["id"].split(":")[0]
+        path = service.metadata_dir / f"{source_id}.json"
+        path.write_text(json.dumps(trace), encoding="utf-8")
+        before = path.read_bytes()
+        loras = {
+            "old": {"filename": "illustrious/old.safetensors", "category": "C", "number": "C1", "title": "原人物"},
+            "new": {"filename": "illustrious/new.safetensors", "category": "C", "number": "C2", "title": "新人物"},
+        }
+        catalog = SimpleNamespace(task_catalog=lambda: loras)
+        studio = SimpleNamespace(service=service, _queue_row=StudioSettings._queue_row,
+                                 lora_catalog_for=AsyncMock(return_value=catalog))
+
+        async def request_copy(handler, payload=None, owner="fixture", **args):
+            async def receive():
+                return {"type": "http.request", "body": json.dumps(payload).encode()}
+            scope = {"type": "http", "method": "GET" if payload is None else "POST", "path": "/copy",
+                     "headers": [], "query_string": urlencode({**query, **args}).encode()}
+            with bind_request_context(PluginRequest(Request(scope, receive), username=owner)):
+                return await handler(studio)
+
+        self.assertEqual((await request_copy(StudioSettings.image_task_copy, owner=None)).status_code, 401)
+        response = await request_copy(StudioSettings.image_task_copy)
+        self.assertEqual(response.status_code, 200, response.body)
+        form = json.loads(response.body)
+        fields = {field["id"]: field for field in form["fields"]}
+        self.assertEqual(fields["44.seed"]["value"], str(trace["seed"]))
+        self.assertEqual(fields["33.text"]["label"], "正向提示词")
+        self.assertEqual(fields["44.steps"]["group"], "advanced")
+        self.assertEqual(fields["165.strength"]["group"], "control")
+        self.assertEqual(fields["51.lora_name"]["choice_labels"]["illustrious/new.safetensors"], "C2 · 新人物")
+        self.assertNotIn("44.api_key", fields)
+        self.assertNotIn("44.latent_image", fields)
+        self.assertEqual([image["id"] for image in form["images"]], ["0", "121", "123"])
+        response = await request_copy(StudioSettings.image_task_copy_input, node="0")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(json.loads(response.body)["src"].startswith("data:image/png;base64,"))
+
+        payload = {**query, "revision": form["revision"]}
+        self.assertEqual((await request_copy(StudioSettings.image_task_copy, {**payload, "revision": "stale"})).status_code, 400)
+        for modifications in ({"44.api_key": "x"}, {"51.lora_name": "outside.safetensors"}, {"44.steps": "101"},
+                              {"165.start_percent": 0.9, "165.end_percent": 0.2}):
+            response = await request_copy(StudioSettings.image_task_copy, {**payload, "changes": modifications})
+            self.assertEqual(response.status_code, 400, response.body)
+
+        output = io.BytesIO()
+        Image.new("RGBA", (4, 4), (0, 0, 0, 255)).save(output, "PNG")
+        response = await request_copy(StudioSettings.image_task_copy, {
+            **payload, "changes": {"33.text": "new character", "44.steps": "30",
+                                  "51.lora_name": "illustrious/new.safetensors", "165.strength": 0.35},
+            "images": {"0": {"image": base64.b64encode(png("orange")).decode(),
+                             "mask": base64.b64encode(output.getvalue()).decode()}},
+        })
+        self.assertEqual(response.status_code, 200, response.body)
+        queued = json.loads(response.body)["job"]
+        job = service.jobs[queued["id"]]
+        await job.task
+        self.assertEqual(job.state, "completed", job.error)
+        self.assertEqual(queued["seed"], str(trace["seed"]))
+        self.assertEqual(client.prompt["33"]["inputs"]["text"], "new character")
+        self.assertEqual(client.prompt["44"]["inputs"]["steps"], 30)
+        self.assertEqual(client.prompt["44"]["inputs"]["cfg"], 5.5)
+        self.assertEqual(client.prompt["51"]["inputs"]["lora_name"], "illustrious/new.safetensors")
+        self.assertEqual(client.prompt["51"]["inputs"]["strength_model"], 0.75)
+        self.assertEqual(client.prompt["165"]["inputs"]["strength"], 0.35)
+        with Image.open(io.BytesIO(client.upload_calls[-1])) as applied:
+            self.assertEqual(applied.getchannel("A").getextrema(), (0, 0))
+        recorded = service.image_reviews.details(f"{queued['id']}:1", "unevaluate")
+        control = next(row["control"] for row in recorded["generation"]["task_features"] if row["id"] == "controlnet.any")
+        self.assertEqual(control["strength"], 0.35)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_replay_preserves_original_stage_seeds_and_linked_seed_inputs(self):
+        graph = {
+            "first": {"class_type": "KSampler", "inputs": {"seed": 15}},
+            "second": {"class_type": "KSampler", "inputs": {"seed": ["109", 0]}},
+            "109": {"class_type": "PrimitiveInt", "inputs": {"value": 25}},
+            "rg": {"class_type": "Seed (rgthree)", "inputs": {"seed": 35}},
+        }
+        fields = ComfyService._replay_seed_fields(WAI_WORKFLOW, graph, None)
+        self.assertEqual(set(fields), {("first", "seed"), ("109", "value"), ("rg", "seed")})
+        self.assertEqual(ComfyService._apply_replay_seed(graph, fields, "original", 15), 15)
+        self.assertEqual([graph[node]["inputs"][name] for node, name in fields], [25, 15, 35])
+        with self.assertRaisesRegex(WorkflowError, str(2**50)):
+            ComfyService._apply_replay_seed(graph, fields, str(2**50 + 1), 15)
+        self.assertEqual(ComfyService._apply_replay_seed(graph, fields, "0", 15), 0)
+        self.assertEqual([graph[node]["inputs"][name] for node, name in fields], [0, 0, 0])
+        self.assertEqual(graph["second"]["inputs"]["seed"], ["109", 0])
+
+        mapped = ComfyService._replay_seed_fields("custom", graph, [["109", "value"]])
+        self.assertEqual(mapped, [("109", "value")])
+        self.assertEqual(ComfyService._apply_replay_seed(graph, mapped, "918", 0), 918)
+        self.assertEqual(graph["109"]["inputs"]["value"], 918)
+        self.assertEqual(graph["first"]["inputs"]["seed"], 0)
+        with self.assertRaises(WorkflowError):
+            ComfyService._apply_replay_seed(graph, [], "random", None)
 
     def test_feature_snapshot_excludes_disabled_and_unrelated_nodes(self):
         name = ADVANCED_V40_WORKFLOW

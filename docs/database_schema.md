@@ -12,8 +12,8 @@ v3 新增 `regional_prompt_presets.json`：`{version:1,presets:{名称:{regions:
 
 | 存储 | 标识与内容 | 证据 |
 | --- | --- | --- |
-| `generation_metadata/<job_id>.json` | 插件任务 ID、工作流、种子、状态、参考图 SHA-256、已提交 prompt、下游 prompt ID 和可用输出信息 | [service.py](../bridge/service.py) |
-| `image_reviews/<任务 ID 前两位>/<job_id>.json` | 所有者、工作流、创建时间、相对目录、图片槽位、内容摘要及可选生成信息。每张图可保存参与实际输出的任务功能与 ControlNet 参数快照 | [image_archive.py](../bridge/image_archive.py) |
+| `generation_metadata/<job_id>.json` | 插件任务 ID、工作流、种子、状态、参考图 SHA-256、已提交 prompt、下游 prompt ID、已上传图片的节点摘要、种子映射及可用输出信息 | [service.py](../bridge/service.py) |
+| `image_reviews/<任务 ID 前两位>/<job_id>.json` | 所有者、工作流、创建时间、相对目录、图片槽位、内容摘要及可选生成信息。每张图可保存原执行输出节点、参与实际输出的任务功能与 ControlNet 参数快照 | [image_archive.py](../bridge/image_archive.py) |
 | `controlnet_assets/<asset_id>.json` | 按任务、分支和产物槽标识控制图，记录媒体摘要、来源摘要、预处理类型与评价状态 | [controlnet_archive.py](../bridge/controlnet_archive.py) |
 | `task_drafts/<账号摘要>/<草稿键摘要>.json` | 内嵌面板按账号、工作流和添加方式原子覆盖图片草稿。单份沿用参考图请求总大小上限，每个账号最多四倍的单份上限。独立工作台沿用浏览器 IndexedDB。 | [studio_settings.py](../bridge/studio/studio_settings.py) |
 | 图片媒体目录 | `unevaluate` 待评价、`favourite` 收藏、`pass` 通过，各有 `SFW` 和 `NSFW` 分类。可用本机 ComfyUI 输出目录，否则用插件输出目录 | [image_archive.py](../bridge/image_archive.py) |
