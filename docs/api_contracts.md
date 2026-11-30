@@ -1,5 +1,11 @@
 # API 契约
 
+v4.5.0 的 `POST studio/images` 接受 `rating: "SFW" | "NSFW"`。分级操作要求 `source` 和 `state` 指向同一图集。索引内按文件记录分级位置，保留原任务图片 ID。未索引图片的新 ID 按新路径重新计算。
+
+`studio/queue` 和命令添加可在每个 ControlNet 绑定中提交 `adjustments`，支持 `strength`、`start_percent` 和 `end_percent`。单独传入 `adjustments` 时保留工作流中配置的控制图和模型。应用后的节点参数进入本次执行图。
+
+`studio/lora-order` 的工作台列表采用 `light=1`，可用 `id` 读取指定权重的哈希和附带词。轻量列表的修订号依据文件版本与保存设置确定。使用轻量列表的客户端在保存时提交相同的 `light` 值。
+
 从 v4.4.5 起，图片和视频任务持续跟踪 ComfyUI 结果，QQ 在等待提醒时间到达时先发送消息，生成完成后走原有归档和发送流程。队列响应继续提供 `timeout_seconds`，新增 `timeout_scope` 告知其用途，取值为 `qq`、`caption` 或 `null`（工作台生成）。`studio/queue/qq-timeout` 和工作流配置中的原有字段保持兼容。
 
 `GET studio/videos` 接受 `scope=generated`（默认）或 `scope=project`，分页结构保持为 `videos/page/pages`。项目列表读取本机接续库的片段元数据，返回 `project`、`shot`、`stage` 和原有视频字段。`POST studio/videos/play` 用来源标识、文件名和版本播放原片。`POST studio/videos/delete` 拒绝项目库条目。片段的修改和删除由接续控制台处理。

@@ -12,14 +12,14 @@ from starlette.requests import Request
 
 from bridge.client import ComfyClient
 from bridge.studio.h3_media import H3Media, media_view
-from bridge.studio.h3_toolbox import CLIPS, ToolboxStudio
+from bridge.studio.h3_toolbox import CLIPS, LVM, ToolboxStudio
 from bridge.workflows.minimax_h3 import h3_with_media
 from bridge.workflows.workflow import H3_SEED_FULL, WorkflowError
 from bridge.workflows.workflow_store import workflow_from_profile
 
 
 class ToolboxClipDeletionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_authenticated_deletion_uses_the_configured_comfyui_origin(self):
+    async def test_authenticated_toolbox_writes_use_the_configured_comfyui_origin(self):
         with TemporaryDirectory() as folder:
             files = {key: Path(folder) / key for key in ("one", "two", "locked")}
             for file in files.values():
@@ -40,9 +40,22 @@ class ToolboxClipDeletionTests(unittest.IsolatedAsyncioTestCase):
                     files[key].unlink()
                 return web.json_response({"deleted": ids, "locked": ["locked"], "missing": []})
 
+            async def modify(incoming):
+                if urlsplit(incoming.headers.get("Origin", "")).netloc != incoming.host:
+                    return web.json_response({"error": "Only same-origin requests are allowed"}, status=403)
+                return web.json_response({"ok": True})
+
             app = web.Application()
             app.router.add_post(CLIPS + "delete", delete)
             app.router.add_post(CLIPS + "delete_many", delete)
+            routes = (
+                CLIPS + "lock", CLIPS + "project/rename", LVM + "project",
+                LVM + "ref_presets", LVM + "uploads/reorder",
+                "/astrbot_h3_shared/prompts/ph3", "/astrbot_h3_shared/prompts/h3-dual",
+            )
+            for path in routes:
+                app.router.add_post(path, modify)
+            app.router.add_post(LVM + "uploads/import", modify)
             async with TestServer(app) as server:
                 client = ComfyClient(str(server.make_url("/")))
                 self.addAsyncCleanup(client.close)
@@ -50,7 +63,8 @@ class ToolboxClipDeletionTests(unittest.IsolatedAsyncioTestCase):
 
                 async def call(route, body, *, username="tester", origin="http://workbench.test",
                                site="same-origin", content_type="application/json"):
-                    payload = json.dumps({"method": "POST", "path": CLIPS + route, "body": body}).encode()
+                    path = route if route.startswith("/") else CLIPS + route
+                    payload = json.dumps({"method": "POST", "path": path, "body": body}).encode()
 
                     async def receive():
                         return {"type": "http.request", "body": payload}
@@ -87,6 +101,30 @@ class ToolboxClipDeletionTests(unittest.IsolatedAsyncioTestCase):
                 origin = str(server.make_url("/").origin())
                 self.assertEqual(upstream_calls, [(CLIPS + "delete", origin, single),
                                                   (CLIPS + "delete_many", origin, batch)])
+                for path in routes:
+                    with self.subTest(path=path):
+                        response = await call(path, {"entries": []})
+                        self.assertEqual(response.status_code, 200, response.body)
+                        self.assertEqual((await call(path, {}, site="cross-site")).status_code, 403)
+
+                async def receive_upload():
+                    return {"type": "http.request", "body": (
+                        b'--fixture\r\nContent-Disposition: form-data; name="file"; filename="fixture.mp4"\r\n'
+                        b'Content-Type: video/mp4\r\n\r\ndata\r\n--fixture--\r\n'
+                    )}
+
+                incoming = Request({
+                    "type": "http", "method": "POST", "path": "/studio/h3/toolbox/upload",
+                    "headers": [(b"host", b"workbench.test"), (b"origin", b"http://workbench.test"),
+                                (b"content-type", b"multipart/form-data; boundary=fixture")],
+                    "query_string": b"pool=1&project=test",
+                }, receive_upload)
+                try:
+                    with bind_request_context(PluginRequest(incoming, username="tester")):
+                        result = await gateway.upload()
+                finally:
+                    await incoming.close()
+                self.assertEqual(result.status_code, 200, result.body)
 
 
 class H3MediaTests(unittest.TestCase):

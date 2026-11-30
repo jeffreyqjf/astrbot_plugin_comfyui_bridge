@@ -50,6 +50,15 @@ def file_query(params):
     return valid_file(params.get("filename"), params.get("subfolder", ""), params.get("type") or "input")
 
 
+def same_origin(headers):
+    origin = urlsplit(headers.get("origin", ""))
+    return headers.get("sec-fetch-site") not in {"cross-site", "same-site"} and (
+        "origin" not in headers or (
+            origin.scheme in {"http", "https"} and origin.netloc.casefold() == headers.get("host", "").casefold()
+        )
+    )
+
+
 class ToolboxStudio:
     def __init__(self, studio):
         self.studio = studio
@@ -85,6 +94,11 @@ class ToolboxStudio:
                 return json_response({"src": src})
             if method != "POST" or route not in WRITE or not isinstance(body, dict):
                 raise WorkflowError("H3 工具箱接口不支持此操作。")
+            if not same_origin(request.headers):
+                return json_response({"error": "请从当前工作台页面操作 H3 工具箱。"}, status_code=403)
+            content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if content_type != "application/json" and (content_type or route in CLIP_DELETE_ROUTES):
+                return json_response({"error": "H3 修改接口只接受 JSON。"}, status_code=415)
             if route.endswith("/project/open") and not request.plugin_name:
                 raise WorkflowError("请从本机 AstrBot 面板打开项目目录。")
             if route == SOURCE_PREVIEW:
@@ -96,21 +110,9 @@ class ToolboxStudio:
                 for entry in entries:
                     file_query(entry)
             client = self.service.client
-            options = {}
-            if route in CLIP_DELETE_ROUTES:
-                headers = request.headers
-                origin = urlsplit(headers.get("origin", ""))
-                if headers.get("sec-fetch-site") in {"cross-site", "same-site"} or (
-                    "origin" in headers and (
-                        origin.scheme not in {"http", "https"}
-                        or origin.netloc.casefold() != headers.get("host", "").casefold()
-                    )
-                ):
-                    return json_response({"error": "请从当前工作台页面删除片段。"}, status_code=403)
-                if headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-                    return json_response({"error": "删除片段接口只接受 JSON。"}, status_code=415)
-                options["headers"] = {"Origin": str(URL(client.url).origin())}
-            result = await client.request("POST", route, params=params, payload=body, **options)
+            result = await client.request(
+                "POST", route, params=params, payload=body, headers={"Origin": str(URL(client.url).origin())},
+            )
             return json_response(result)
         except ComfyError as exc:
             if route in PROMPT_LIBRARIES and str(exc).startswith("ComfyUI HTTP 404"):
@@ -123,6 +125,8 @@ class ToolboxStudio:
         if not request.username:
             return json_response({"error": "请登录工作台。"}, status_code=401)
         try:
+            if not same_origin(request.headers):
+                return json_response({"error": "请从当前工作台页面上传 H3 素材。"}, status_code=403)
             query = request.query
             pool = query.get("pool") == "1"
             upload = (await request.files()).get("file")
@@ -153,7 +157,9 @@ class ToolboxStudio:
                 form.add_field("subfolder", subfolder)
                 form.add_field("type", "input")
                 route = "/upload/image"
-            return json_response(await client.request("POST", route, form=form))
+            return json_response(await client.request(
+                "POST", route, form=form, headers={"Origin": str(URL(client.url).origin())},
+            ))
         except (OSError, ValueError, TypeError, ComfyError) as exc:
             return json_response({"error": str(exc)}, status_code=400)
 

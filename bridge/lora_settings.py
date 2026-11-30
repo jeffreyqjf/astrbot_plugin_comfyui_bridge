@@ -47,6 +47,8 @@ class LoraSettings:
         self.lora_order_path = service.data_dir / filename
         self.lora_lock = Lock()
         self.lora_hashes = {}
+        self.lora_headers = {}
+        self.lora_versions = {}
         self.pending_loras = {}
         self.submission_locks = WeakValueDictionary()
 
@@ -161,34 +163,45 @@ class LoraSettings:
             return "C"
         return "O"
 
-    def _load_lora_catalog(self, *, hash_files=True):
+    def _lora_metadata(self, path, version):
+        cached = self.lora_headers.get(path)
+        if cached is not None and cached[0] == version:
+            return cached[1]
+        with path.open("rb") as stream:
+            size = int.from_bytes(stream.read(8), "little")
+            if not 0 < size <= 16 * 1024 * 1024:
+                return None
+            header = json.loads(stream.read(size))
+        meta = None
+        if isinstance(header, dict) and any(
+            part in name.lower() for name in header for part in ("lora_", "hada_w", "lokr_w", "oft_blocks")
+        ) and isinstance(header.get("__metadata__", {}), dict):
+            source = header.get("__metadata__", {})
+            meta = {key: source.get(key, "") for key in (
+                "modelspec.title", "modelspec.trigger_phrase", "modelspec.architecture", "ss_base_model_version",
+            )}
+        self.lora_headers[path] = (version, meta)
+        return meta
+
+    def _load_lora_catalog(self, *, hash_files=True, cached_hashes=False):
         order, legacy, tags, categories, strengths = self._read_lora_settings()
         previews = self._read_previews()
         root = (self.workspace / "models/loras").resolve() / self.family
         if root.resolve() != root:
             raise WorkflowError("LoRA 分类目录必须位于 ComfyUI 的 models/loras 下。")
         catalog = {}
-        files = set()
+        files, scanned, versions = set(), set(), {}
         for path in sorted(root.rglob("*.safetensors"), key=lambda item: item.as_posix().casefold()):
             try:
                 resolved = path.resolve()
                 if not resolved.is_relative_to(root):
                     continue
                 version = self._lora_file_version(resolved)
-                with resolved.open("rb") as stream:
-                    size = int.from_bytes(stream.read(8), "little")
-                    if not 0 < size <= 16 * 1024 * 1024:
-                        continue
-                    header = json.loads(stream.read(size))
+                scanned.add(resolved)
+                meta = self._lora_metadata(resolved, version)
             except (OSError, ValueError):
                 continue
-            if not isinstance(header, dict) or not any(
-                part in name.lower() for name in header
-                for part in ("lora_", "hada_w", "lokr_w", "oft_blocks")
-            ):
-                continue
-            meta = header.get("__metadata__", {})
-            if not isinstance(meta, dict):
+            if meta is None:
                 continue
             architecture = " ".join(
                 str(meta.get(field, "")) for field in ("modelspec.architecture", "ss_base_model_version")
@@ -216,16 +229,23 @@ class LoraSettings:
                 tag.strip() if isinstance(tag, str) and len(tag) <= LORA_TAG_LIMIT else "",
             ))
             try:
-                sha256 = self._lora_sha256(resolved, version) if hash_files is True or isinstance(hash_files, set) and key in hash_files else ""
+                cached = self.lora_hashes.get(resolved)
+                if hash_files is True or isinstance(hash_files, set) and key in hash_files:
+                    sha256 = self._lora_sha256(resolved, version)
+                else:
+                    sha256 = cached[1] if cached_hashes and cached and cached[0] == version else ""
             except OSError:
                 continue
             files.add(resolved)
+            versions[key] = version
             catalog[key] = {
                 "id": key, "title": title, "filename": f"{self.family}/{relative}", "sha256": sha256,
                 "default_tag": tag, "category": categories.get(key) or self._default_category(relative, meta),
                 "default_strength": strengths.get(key, 1),
                 "preview": previews.get(key, ""),
             }
+        self.lora_headers = {path: item for path, item in self.lora_headers.items() if path in scanned}
+        self.lora_versions = versions
         if hash_files is True:
             self.lora_hashes = {path: self.lora_hashes[path] for path in files}
         migrated = legacy.keys() & catalog.keys() if hash_files is True else set()
@@ -272,16 +292,29 @@ class LoraSettings:
                     tags.setdefault(catalog[key]["sha256"], legacy[key])
             return self._decorate_catalog(catalog, tags)
 
-    def _lora_order_snapshot(self, catalog, tags):
+    def _lora_order_snapshot(self, catalog, tags, *, light=False, legacy=None):
         entries = list(self._decorate_catalog(catalog, tags).values())
         tag_file = {"version": 1, "tags": tags}
-        revision = hashlib.sha256(json.dumps([entries, tag_file], sort_keys=True).encode()).hexdigest()
+        revision_data = [entries, tag_file]
+        if light:
+            for entry in entries:
+                if entry["tag_override"] is None and entry["id"] in (legacy or {}):
+                    entry["tag"] = entry["tag_override"] = legacy[entry["id"]]
+            revision_data = [[
+                [entry["id"], entry["category"], entry["default_strength"], entry["preview"], self.lora_versions[entry["id"]]]
+                for entry in entries
+            ], tag_file, legacy or {}]
+        revision = hashlib.sha256(json.dumps(revision_data, sort_keys=True).encode()).hexdigest()
         return {"entries": entries, "tag_file": tag_file, "revision": revision}
 
-    def _get_lora_order(self):
+    def _get_lora_order(self, *, light=False, selected=None):
         with self.lora_lock:
-            catalog, _, _, tags, _, _ = self._load_lora_catalog()
-            return self._lora_order_snapshot(catalog, tags)
+            catalog, _, legacy, tags, _, _ = self._load_lora_catalog(
+                hash_files=(set() if selected is None else {selected}) if light else True, cached_hashes=light,
+            )
+            if selected is not None and selected not in catalog:
+                raise WorkflowError("所选 LoRA 已移走或无法读取，请刷新列表。")
+            return self._lora_order_snapshot(catalog, tags, light=light, legacy=legacy)
 
     @staticmethod
     def _lora_tag(tag):
@@ -307,9 +340,12 @@ class LoraSettings:
 
     def _update_lora_order(self, data, *, check_revision=True):
         with self.lora_lock:
-            catalog, order, legacy, tags, categories, strengths = self._load_lora_catalog()
+            light = data.get("light") == "1"
+            key = data.get("id")
+            hashes = ({key} if "tag" in data and isinstance(key, str) else set()) if light and "import_tags" not in data else True
+            catalog, order, legacy, tags, categories, strengths = self._load_lora_catalog(hash_files=hashes, cached_hashes=light)
             previews = self._read_previews()
-            if check_revision and data.get("revision") != self._lora_order_snapshot(catalog, tags)["revision"]:
+            if check_revision and data.get("revision") != self._lora_order_snapshot(catalog, tags, light=light, legacy=legacy)["revision"]:
                 return None
             imported = None
             if "import_tags" in data:
@@ -347,12 +383,13 @@ class LoraSettings:
                     catalog[key]["preview"] = preview
                 if "tag" in data:
                     sha256 = catalog[key]["sha256"]
+                    legacy.pop(key, None)
                     if data["tag"] is None:
                         tags.pop(sha256, None)
                     else:
                         tags[sha256] = self._lora_tag(data["tag"])
             self._write_lora_settings(order, legacy, tags, categories, strengths, previews=previews)
-            snapshot = self._lora_order_snapshot(catalog, tags)
+            snapshot = self._lora_order_snapshot(catalog, tags, light=light, legacy=legacy)
             if imported is not None:
                 snapshot["imported"] = imported
             return snapshot
@@ -361,7 +398,9 @@ class LoraSettings:
         if not request.username:
             return error_response("请登录 AstrBot 面板。", status_code=401)
         try:
-            return json_response(await asyncio.to_thread(self._get_lora_order))
+            return json_response(await asyncio.to_thread(
+                self._get_lora_order, light=request.query.get("light") == "1", selected=request.query.get("id"),
+            ))
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
 

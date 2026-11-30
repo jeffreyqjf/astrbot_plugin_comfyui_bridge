@@ -258,6 +258,15 @@ class ImageReviews:
         directory = record["directory"]
         return f"{directory}/{record['id']}" if record.get("layout") == "flat" else directory
 
+    @staticmethod
+    def _image_directory(record, name):
+        return record.get("directories", {}).get(name, record["directory"])
+
+    @staticmethod
+    def _with_rating(relative, rating):
+        _, _, rest = relative.partition("/")
+        return f"{rating}/{rest}" if rest else rating
+
     def initialize(self):
         for state in REVIEW_STATES:
             for rating in REVIEW_RATINGS:
@@ -271,7 +280,7 @@ class ImageReviews:
                     continue
                 try:
                     record = self._record(entry.stem)
-                    if record and (record.get("layout") != "flat" or "previous_layout" in record):
+                    if record and not record.get("directories") and (record.get("layout") != "flat" or "previous_layout" in record):
                         self._flatten_record(record)
                 except (OSError, ValueError, TypeError, KeyError) as exc:
                     failures.append((entry.stem, str(exc)))
@@ -565,7 +574,8 @@ class ImageReviews:
                     raise WorkflowError("参考图已移走，请重新选择。")
             else:
                 record, index = self._lookup(identity)
-                path = self._path(f"{state}/{record['directory']}/{record['files'][index - 1]}")
+                name = record["files"][index - 1]
+                path = self._path(f"{state}/{self._image_directory(record, name)}/{name}")
             digest = hashlib.sha256(image or b"").hexdigest()
             if not _matches_digest(path, digest):
                 raise WorkflowError("参考图与所选原图不匹配，请重新选择。")
@@ -696,7 +706,7 @@ class ImageReviews:
                 original, index = self._lookup(source["id"])
                 name = original["files"][index - 1]
                 if original["digests"][name] == source["digest"]:
-                    return f"{original['directory']}/{name}"
+                    return f"{self._image_directory(original, name)}/{name}"
             except (OSError, ValueError, KeyError):
                 pass
         relative = source["relative"]
@@ -705,6 +715,17 @@ class ImageReviews:
             _matches_digest(self._path(f"{state}/{recovered}"), source["digest"]) for state in REVIEW_STATES
         ):
             return recovered
+        if source["id"].startswith("manual:") and not any(
+            _matches_digest(self._path(f"{state}/{relative}"), source["digest"]) for state in REVIEW_STATES
+        ):
+            folder = relative.split("/", 1)[0].upper()
+            alternatives = [
+                self._with_rating(relative, rating) if folder in REVIEW_RATINGS else f"{rating}/{relative}"
+                for rating in REVIEW_RATINGS if rating != folder
+            ]
+            for alternative in alternatives:
+                if any(_matches_digest(self._path(f"{state}/{alternative}"), source["digest"]) for state in REVIEW_STATES):
+                    return alternative
         return relative
 
     def detach_refinement(self, image_id, state):
@@ -713,7 +734,7 @@ class ImageReviews:
         with self.lock:
             record, index = self._lookup(image_id)
             name = record["files"][index - 1]
-            if not _matches_digest(self._path(f"{state}/{record['directory']}/{name}"), record["digests"][name]):
+            if not _matches_digest(self._path(f"{state}/{self._image_directory(record, name)}/{name}"), record["digests"][name]):
                 raise WorkflowError("图片已变更或移走，请刷新列表。")
             relation = self._refinement(record, index)
             if not relation:
@@ -778,23 +799,30 @@ class ImageReviews:
                 if not record:
                     seen.add(job)
                     continue
-                directory = self._path(f"{state}/{record['directory']}")
-                if (flat and directory == path.parent and path.name in record["files"] and path.is_file()
-                        or not flat and directory == path and path.is_dir()):
+                if (flat and path.name in record["files"] and path.is_file() and
+                        self._path(f"{state}/{self._image_directory(record, path.name)}") == path.parent
+                        or not flat and path.is_dir() and any(
+                            self._path(f"{state}/{self._image_directory(record, name)}") == path
+                            for name in record["files"] if name
+                        )):
                     seen.add(job)
                     yield record
 
-    def _files(self, record, state):
+    def _files(self, record, state, rating=None):
         for index, name in enumerate(record["files"], 1):
             if name:
-                path = self._path(f"{state}/{record['directory']}/{name}")
+                directory = self._image_directory(record, name)
+                if rating and directory.split("/", 1)[0] != rating:
+                    continue
+                path = self._path(f"{state}/{directory}/{name}")
                 if path.is_file():
                     yield index, path
 
     @staticmethod
     def _item(record, index, legacy=None, *, include_generation=True):
-        item = {"id": f"{record['id']}:{index}", "index": index, "rating": record["directory"].split("/", 1)[0],
-                "created": record["created"], "name": record["files"][index - 1]}
+        name = record["files"][index - 1]
+        item = {"id": f"{record['id']}:{index}", "index": index, "rating": ImageReviews._image_directory(record, name).split("/", 1)[0],
+                "created": record["created"], "name": name}
         if not include_generation:
             return item
         generation = record.get("generation")
@@ -880,7 +908,7 @@ class ImageReviews:
             else:
                 record, index = self._lookup(image_id)
                 name = record["files"][index - 1]
-                paths = (self._path(f"{folder}/{record['directory']}/{name}") for folder in ((state,) if state else REVIEW_STATES))
+                paths = (self._path(f"{folder}/{self._image_directory(record, name)}/{name}") for folder in ((state,) if state else REVIEW_STATES))
                 path = next((candidate for candidate in paths if _matches_digest(candidate, record["digests"][name])), None)
                 if path is None:
                     raise WorkflowError("原图已变更或移走，请刷新列表。")
@@ -958,8 +986,10 @@ class ImageReviews:
             # ComfyUI can write to these task directories before the job is indexed.
             return None
         record = self._record(directory.name)
-        if record and record["directory"] == relative.as_posix():
-            return set(record["files"])
+        if record:
+            names = {name for name in record["files"] if name and self._image_directory(record, name) == relative.as_posix()}
+            if names:
+                return names
         previous = record.get("previous_layout", {}) if record else {}
         if previous.get("directory") == relative.as_posix():
             return set(previous["files"])
@@ -981,7 +1011,7 @@ class ImageReviews:
             record = records[identity]
         if not record:
             return False
-        directory = self._path(f"{state}/{record['directory']}")
+        directory = self._path(f"{state}/{self._image_directory(record, path.name)}")
         if record.get("layout") == "flat":
             return directory == path.parent and path.name in record["files"]
         return directory == path.parent / identity
@@ -1076,7 +1106,7 @@ class ImageReviews:
             page_metadata = {}
             for record in self._records(state, rating):
                 legacy = self._legacy_metadata(record) if filters else None
-                for index, path in self._files(record, state):
+                for index, path in self._files(record, state, rating):
                     if (not include_sources or group_sources) and path.relative_to(self.root / state).as_posix() in hidden:
                         continue
                     item = self._item(record, index, legacy, include_generation=bool(filters))
@@ -1103,7 +1133,8 @@ class ImageReviews:
                         relative = path.relative_to(self.root / state).as_posix()
                     else:
                         record, index = self._lookup(item["id"])
-                        relative = f"{record['directory']}/{record['files'][index - 1]}"
+                        name = record["files"][index - 1]
+                        relative = f"{self._image_directory(record, name)}/{name}"
                         path = self._path(f"{state}/{relative}")
                     try:
                         with Image.open(path) as image:
@@ -1142,7 +1173,7 @@ class ImageReviews:
             facets = {key: {} for key in IMAGE_FILTERS}
             for record in self._records(state, rating):
                 legacy = self._legacy_metadata(record)
-                for index, path in self._files(record, state):
+                for index, path in self._files(record, state, rating):
                     if not include_sources and path.relative_to(self.root / state).as_posix() in hidden:
                         continue
                     item = self._item(record, index, legacy)
@@ -1168,7 +1199,7 @@ class ImageReviews:
     def _move(self, record, index, state, *, source_state="unevaluate", from_pass=False):
         name = record["files"][index - 1]
         digest = record["digests"][name]
-        relative = f"{record['directory']}/{name}"
+        relative = f"{self._image_directory(record, name)}/{name}"
         target = self._path(f"{state}/{relative}")
         if target.is_file():
             if not _matches_digest(target, digest):
@@ -1217,7 +1248,7 @@ class ImageReviews:
                     target.unlink(missing_ok=True)
                 raise
         name = record["files"][index - 1]
-        relative = f"{record['directory']}/{name}"
+        relative = f"{self._image_directory(record, name)}/{name}"
         plans = [(self._path(f"{source_state}/{relative}"), self._path(f"hd/{relative}"), record["digests"][name])]
         origin_relative = self._refinement_relative(record, relation)
         candidates = [self._path(f"{state}/{origin_relative}") for state in REVIEW_STATES]
@@ -1269,6 +1300,59 @@ class ImageReviews:
                 else:
                     self._move(record, index, state, source_state=source)
 
+    def reclassify(self, image_id, state, rating):
+        if state not in REVIEW_STATES or rating not in REVIEW_RATINGS:
+            raise WorkflowError("请选择有效的图片图集与分级。")
+        with self.lock:
+            record = updated = None
+            if image_id.startswith("manual:"):
+                current, source, _ = self._manual_lookup(image_id)
+                if current != state:
+                    raise WorkflowError("图片已移走，请刷新列表。")
+                relative = source.relative_to(self.root / state).as_posix()
+                digest = _file_digest(source)
+            else:
+                record, index = self._lookup(image_id)
+                name = record["files"][index - 1]
+                relative = f"{self._image_directory(record, name)}/{name}"
+                source = self._path(f"{state}/{relative}")
+                digest = record["digests"][name]
+            destination = (self._with_rating(relative, rating) if relative.split("/", 1)[0].upper() in REVIEW_RATINGS
+                           else f"{rating}/{relative}")
+            if not _matches_digest(source, digest):
+                raise WorkflowError("原图已变更或移走，请刷新列表。")
+            if relative == destination:
+                return
+            target = self._path(f"{state}/{destination}")
+            if target.exists() and not _matches_digest(target, digest):
+                raise WorkflowError("目标分级已有不同的同名图片，未覆盖。")
+            if record:
+                updated = deepcopy(record)
+                directories = updated.setdefault("directories", {})
+                directory = destination.rsplit("/", 1)[0]
+                if directory == record["directory"]:
+                    directories.pop(name, None)
+                else:
+                    directories[name] = directory
+                if not directories:
+                    del updated["directories"]
+            placed = not target.exists()
+            if placed:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _place_file(source, target, digest)
+            indexed = False
+            try:
+                if updated:
+                    self._write_record(record["id"], updated)
+                    indexed = True
+                source.unlink()
+            except (OSError, ValueError):
+                if indexed:
+                    self._write_record(record["id"], record)
+                if placed:
+                    target.unlink(missing_ok=True)
+                raise
+
     def delete(self, image_id, state):
         if state not in REVIEW_STATES:
             raise WorkflowError("请选择有效的图片图集。")
@@ -1281,7 +1365,7 @@ class ImageReviews:
             else:
                 record, index = self._lookup(image_id)
                 name = record["files"][index - 1]
-                path = self._path(f"{state}/{record['directory']}/{name}")
+                path = self._path(f"{state}/{self._image_directory(record, name)}/{name}")
                 if not _matches_digest(path, record["digests"][name]):
                     raise WorkflowError("原图已变更或移走，请刷新列表。")
                 thumbnail = self._thumbnail_path(record, index)
@@ -1325,17 +1409,16 @@ class ImageReviews:
             record, _ = self._lookup(f"{matches[0].stem}:{index}")
             if record["owner"] != owner and not is_admin:
                 raise WorkflowError("只能移动自己在本会话生成的媒体，管理员可以移动其他人的媒体。")
-            if record["directory"].split("/", 1)[0] == "NSFW" and not allow_nsfw:
+            if self._item(record, index, include_generation=False)["rating"] == "NSFW" and not allow_nsfw:
                 raise WorkflowError("此图片只能在管理员私聊中收藏。")
             added = self._move(record, index, "favourite", from_pass=True)
             count = 0
             selected = record["created"], record["id"]
             for pending in list(self._records("unevaluate")):
                 order = pending["created"], pending["id"]
-                if (pending["owner"] != record["owner"] or order > selected
-                        or (not allow_nsfw and pending["directory"].split("/", 1)[0] == "NSFW")):
+                if pending["owner"] != record["owner"] or order > selected:
                     continue
-                for earlier, _ in self._files(pending, "unevaluate"):
+                for earlier, _ in self._files(pending, "unevaluate", None if allow_nsfw else "SFW"):
                     if order < selected or earlier < index:
                         count += self._move(pending, earlier, "pass")
             reply = "已将原图移到收藏文件夹。" if added else "这份原图已在收藏文件夹。"
@@ -1351,7 +1434,7 @@ class ImageReviews:
                 "directory": "SFW", "files": [name], "digests": {name: digest},
             }
             name = record["files"][0]
-            target = self._path(f"favourite/{record['directory']}/{name}")
+            target = self._path(f"favourite/{self._image_directory(record, name)}/{name}")
             if _matches_digest(target, digest):
                 return "这张引用图已在收藏文件夹。"
             if target.exists():
@@ -1451,7 +1534,7 @@ class ImageReviews:
                 record, index = self._lookup(image_id)
                 name = record["files"][index - 1]
                 for current in (state,) if state else REVIEW_STATES:
-                    path = self._path(f"{current}/{record['directory']}/{name}")
+                    path = self._path(f"{current}/{self._image_directory(record, name)}/{name}")
                     if path.is_file():
                         break
                 else:

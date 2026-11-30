@@ -806,11 +806,16 @@
                     </select>
                   </label>
                   <div data-control-fields hidden>
-                    <small data-control-inherit hidden>选择新控制图可替换本次输入。留空会沿用配置里的控制图与参数。</small>
+                    <small data-control-inherit hidden>可沿用配置里的控制图，单独调整下方参数。</small>
                     <div class="grid">
                       <label class="field">控制类型 <select data-control-type></select></label>
                       <label class="field" data-control-profile-field hidden>预设 <select data-control-profile></select></label>
                       <label class="field">处理方式 <select data-control-mode></select></label>
+                    </div>
+                    <div class="grid">
+                      <label class="field">强度 <input type="number" inputmode="decimal" step="any" max="10" data-control-value="strength" placeholder="沿用默认"></label>
+                      <label class="field">开始比例 <input type="number" inputmode="decimal" step="any" min="0" max="1" data-control-value="start_percent" placeholder="沿用默认"></label>
+                      <label class="field">结束比例 <input type="number" inputmode="decimal" step="any" min="0" max="1" data-control-value="end_percent" placeholder="沿用默认"></label>
                     </div>
                     <div class="row-actions control-source-actions">
                       <button type="button" data-control-input>浏览 ComfyUI input</button>

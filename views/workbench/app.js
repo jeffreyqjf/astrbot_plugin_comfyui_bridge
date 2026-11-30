@@ -1192,7 +1192,7 @@ function renderOrderList(list, items, {
 }
 
 function loraOrderQuery() {
-  return { family: get("lora-family").value };
+  return { family: get("lora-family").value, light: "1" };
 }
 
 function loraDirectoryOptions() {
@@ -1225,7 +1225,8 @@ function renderLoraOrder(locked = false) {
     list.setAttribute("aria-label", heading.textContent);
     const items = indices.map((index) => {
       const row = entries[index];
-      return { ...row, detail: `${row.filename} · 默认权重 ${row.default_strength ?? 1} · ${row.tag ? "已启用附带词" : "无附带词"}` };
+      const tagStatus = !row.sha256 ? "点击查看附带词" : row.tag ? "已启用附带词" : "无附带词";
+      return { ...row, detail: `${row.filename} · 默认权重 ${row.default_strength ?? 1} · ${tagStatus}` };
     });
     renderOrderList(list, items, {
       locked, onMove: (from, to) => moveLora(indices, from, to),
@@ -1274,9 +1275,26 @@ async function moveLora(indices, from, to) {
   }
 }
 
-function editLoraTag(index) {
+async function editLoraTag(index) {
   if (loading) return;
-  const row = loraOrder.entries[index];
+  let row = loraOrder.entries[index];
+  if (!row.sha256) {
+    const id = row.id;
+    loading = true;
+    message("正在读取所选 LoRA 的哈希和附带词…");
+    try {
+      loraOrder = await bridge.apiGet("studio/lora-order", {...loraOrderQuery(), id});
+      row = loraOrder.entries.find(entry => entry.id === id);
+      if (!row?.sha256) throw new Error("所选 LoRA 已移走或无法读取。");
+      message("");
+    } catch (error) {
+      message(error.message, true);
+      return;
+    } finally {
+      loading = false;
+      renderLoraOrder();
+    }
+  }
   loraTagId = row.id;
   get("lora-tag-name").textContent = `${row.number} · ${row.title}`;
   get("lora-category").value = row.category;
@@ -2419,6 +2437,7 @@ const taskFeatures = mountTaskFeatures({
     settings.row.querySelector("[data-control-inherit]").hidden = !settings.inherited;
     settings.row.hidden = !checked;
     settings.fields.hidden = !checked;
+    for (const input of settings.adjustments) input.disabled = !checked;
     get("queue-controlnets").hidden = ![...taskControlnets.values()].some(item => item.enabled.value === "on");
   },
 });
@@ -2690,10 +2709,12 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
     const chooseGallery = row.querySelector("[data-control-gallery]");
     const upload = row.querySelector("[data-control-upload]");
     const clear = row.querySelector("[data-control-clear]");
-    const file = row.querySelector("input");
+    const file = row.querySelector("input[type=file]");
     const status = row.querySelector("[data-control-source]");
     const thumbnail = row.querySelector("[data-control-thumbnail]");
-    const settings = { enabled, type, profile, mode, thumbnail, row, fields, source: null };
+    const adjustments = [...row.querySelectorAll("[data-control-value]")];
+    adjustments[0].min = branch === "lllite" ? -10 : 0;
+    const settings = { enabled, type, profile, mode, thumbnail, row, fields, adjustments, source: null };
     enabled.closest("label").hidden = true;
     row.hidden = true;
     let sourceVersion = 0;
@@ -2701,7 +2722,9 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
     for (const value of types) type.add(new Option(controlTypeTitle(value), value));
     row.querySelector("[data-control-profile-field]").hidden = !profiles.length;
     function updateModes() {
-      const available = profiles.find(({ id }) => id === profile.value)?.modes ?? modes;
+      const selected = profiles.find(({ id }) => id === profile.value);
+      const available = selected?.modes ?? modes;
+      for (const input of adjustments) input.placeholder = selected?.[input.dataset.controlValue] ?? "沿用默认";
       const previous = mode.value;
       mode.replaceChildren(...available.filter((value) => value !== "preprocess" || studio.input_available)
         .map((value) => new Option(value === "direct" ? "直接使用已处理图片" : "预处理原图", value)));
@@ -2789,13 +2812,21 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
 }
 
 async function queueControlnetPayload() {
-  const entries = [...taskControlnets].filter(([, { enabled, inherited, source }]) =>
-    enabled.value && (!inherited || source));
+  const entries = [...taskControlnets].filter(([, { enabled, inherited, source, adjustments }]) =>
+    enabled.value && (!inherited || source || adjustments.some(input => input.value || input.validity.badInput)));
   if (!entries.length) return {};
-  const controlnets = await Promise.all(entries.map(async ([branch, { enabled, type, profile, mode, source }]) => {
+  const controlnets = await Promise.all(entries.map(async ([branch, { enabled, type, profile, mode, source, inherited, adjustments }]) => {
     if (enabled.value === "off") return [branch, null];
+    const values = {};
+    for (const input of adjustments) {
+      if (!input.checkValidity()) throw new Error(`${controlBranchTitle(branch)} 的强度或生效比例无效。`);
+      if (input.value) values[input.dataset.controlValue] = input.valueAsNumber;
+    }
+    if ((values.start_percent ?? 0) > (values.end_percent ?? 1)) throw new Error("ControlNet 开始比例须小于或等于结束比例。");
+    if (!source && inherited) return [branch, {adjustments: values}];
     if (!source) throw new Error(`请为 ${controlBranchTitle(branch)} 选择控制图。`);
     const binding = { type: type.value, mode: mode.value };
+    if (Object.keys(values).length) binding.adjustments = values;
     if (profile.value) binding.profile = profile.value;
     if (source.file) binding.image = await encodeReference(source.file);
     else if (source.asset_id) binding.asset_id = source.asset_id;

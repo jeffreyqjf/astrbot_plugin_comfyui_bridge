@@ -1,5 +1,14 @@
 # 开发状态
 
+## v4.5.0 · 工作台参数、分级和加载优化
+
+- LoRA 管理页先读取权重文件头，点击条目后读取该权重的 SHA-256 和附带词。任务列表按文件版本复用头信息。本机 Anima 23 项和 Illustrious 16 项冷读分别约 2.17 秒和 0.75 秒，复用文件头的任务列表分别约 0.29 秒和 0.10 秒。
+- 图集支持逐张在 SFW 和 NSFW 之间移动。索引按文件记录分级，并保留生成任务 ID 和元数据。
+- H3 双采和 PH3 的白名单修改操作及上传使用上游 ComfyUI 自身的 Origin，同时检查来自工作台的请求来源。
+- 新建任务可单独设置 OpenPose、Any ControlNet 和 Anima LLLite 的强度及开始、结束比例。已有控制图可以继续使用。
+- Chromium 在 1280 和 390 像素下验证了任务表单提交。Python 128 项中 125 项通过、2 项跳过，既有模型下载测试仍失败。未执行实际 GPU 生成或 QQ 投递。
+- Git Commit Message `feat: streamline LoRA loading and expand workbench controls`
+
 ## v4.4.5 · 分离 QQ 等待提醒和后台生成
 
 - 图片与视频任务提交后持续跟踪 ComfyUI。QQ 达到等待提醒时间时先提示，生成成功后正常归档并自动回传。工作台任务显示实际生成状态。

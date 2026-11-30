@@ -10,6 +10,28 @@ from bridge.workflows.workflow import WorkflowError
 
 
 class LoraPreviewTests(unittest.TestCase):
+    def test_lazy_hash_preserves_revision_and_only_reads_selected_weight(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            family = root / "models/loras/custom"
+            family.mkdir(parents=True)
+            header = json.dumps({"lora_test": {}}).encode()
+            for name in ("first", "second"):
+                (family / f"{name}.safetensors").write_bytes(len(header).to_bytes(8, "little") + header + name.encode())
+            settings = LoraSettings(SimpleNamespace(config={"anima_workspace": str(root)}, data_dir=root), "custom", "custom")
+            with patch.object(settings, "_lora_sha256", wraps=settings._lora_sha256) as hashes:
+                listing = settings._get_lora_order(light=True)
+                hashes.assert_not_called()
+                selected = settings._get_lora_order(light=True, selected="custom/second")
+                self.assertEqual(selected["revision"], listing["revision"])
+                hashes.assert_called_once()
+                updated = settings._update_lora_order({
+                    "id": "custom/second", "tag": "user tag", "light": "1", "revision": selected["revision"],
+                })
+                self.assertEqual(updated["entries"][1]["tag"], "user tag")
+                self.assertNotEqual(updated["revision"], listing["revision"])
+                self.assertEqual({call.args[0].stem for call in hashes.call_args_list}, {"second"})
+
     def test_generation_hashes_only_selected_files_and_preserves_legacy_tags(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

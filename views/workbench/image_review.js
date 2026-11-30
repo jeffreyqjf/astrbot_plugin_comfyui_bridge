@@ -1603,7 +1603,10 @@ export function mountImageReviews({
   let imageToMove;
   function openResourceMove(item, state, button) {
     imageToMove = {item, state, button};
-    const targets = [["hd", "高清"], ...resourceTabs.map(tab => [tab.dataset.videoResource, "视频资源 · " + tab.textContent])];
+    const targets = [
+      ...["SFW", "NSFW"].filter(rating => rating !== item.rating).map(rating => [`rating:${rating}`, `当前图集 · 转为 ${rating}`]),
+      ["hd", "高清"], ...resourceTabs.map(tab => [tab.dataset.videoResource, "视频资源 · " + tab.textContent]),
+    ];
     resourceDestination.replaceChildren(new Option("请选择", ""), ...targets
       .filter(([destination]) => destination !== state).map(([destination, label]) => new Option(label, destination)));
     resourceMoveStatus.textContent = "";
@@ -1621,7 +1624,11 @@ export function mountImageReviews({
     const {item, state, button} = imageToMove;
     resourceMoveConfirm.disabled = resourceMoveCancel.disabled = resourceDestination.disabled = true;
     try {
-      await bridge.apiPost("studio/images", {id: item.id, source: state, state: destination});
+      const classification = destination.startsWith("rating:");
+      await bridge.apiPost("studio/images", {
+        id: item.id, source: state, state: classification ? state : destination,
+        ...(classification ? {rating: destination.slice(7)} : {}),
+      });
       if (dialog.open && openedImage?.item.id === item.id && openedImage.state === state) dialog.close();
       resourceMove.close();
       notify("图片已移动。");

@@ -224,6 +224,25 @@ SCHEMAS = {
 
 
 class ControlNetWorkflowsTest(unittest.TestCase):
+    def test_task_adjustments_apply_to_control_graph_and_inherited_image(self):
+        data = profile(ADVANCED_V40_WORKFLOW)
+        controls = {
+            "openpose": {"type": "openpose", "mode": "direct", "image": "pose.png",
+                         "adjustments": {"strength": 0.77, "start_percent": 0.16, "end_percent": 0.7}},
+            "any": {"adjustments": {"strength": 1.3, "start_percent": 0.25, "end_percent": 0.8}},
+        }
+        workflow = v40_workflow(ADVANCED_V40_WORKFLOW, data["prompt"], data["astrbot"], controlnets=controls, schemas=SCHEMAS)
+        for branch, node_id in (("openpose", "163"), ("any", "165")):
+            for key, value in controls[branch]["adjustments"].items():
+                self.assertEqual(workflow.graph[node_id]["inputs"][key], value)
+        graph = {"131": node("AnimaLLLiteApply", strength=1, start_percent=0.15, end_percent=0.65)}
+        lllite = {"lllite": {"adjustments": {"strength": -0.3, "end_percent": 0.85}}}
+        controlnet_switches(ANIMA_WORKFLOW, lllite)
+        configure_controlnets(ANIMA_WORKFLOW, graph, lllite, {})
+        self.assertEqual(graph["131"]["inputs"], {"strength": -0.3, "start_percent": 0.15, "end_percent": 0.85})
+        with self.assertRaises(WorkflowError):
+            configure_controlnets(ANIMA_WORKFLOW, graph, {"lllite": {"adjustments": {"start_percent": 0.9}}}, {})
+
     def test_custom_type_profile_applies_installed_model_processor_and_signed_strength(self):
         for name, branch, model, loader, field, apply, processor in (
             (ADVANCED_V40_WORKFLOW, "any", "test\\tile.safetensors", "178", "control_net_name", "165", "172"),

@@ -39,6 +39,7 @@ CONTROL_BRANCHES = {
 }
 AIO_PREPROCESSORS = {"canny": "CannyEdgePreprocessor", "depth": "DepthAnythingV2Preprocessor"}
 MODES = ("direct", "preprocess")
+CONTROL_ADJUSTMENTS = ("strength", "start_percent", "end_percent")
 PROFILE_FIELDS = {
     "id", "workflow", "branch", "type", "label", "model", "preprocessor", "resolution",
     "strength", "start_percent", "end_percent",
@@ -50,7 +51,7 @@ def controlnet_capabilities(name, profiles=()):
     result = {}
     for key, branch in CONTROL_BRANCHES.get(name, {}).items():
         saved = [
-            {**{field: row[field] for field in ("id", "type", "label", "model")},
+            {**{field: row[field] for field in ("id", "type", "label", "model", *CONTROL_ADJUSTMENTS)},
              "modes": list(MODES) if row["preprocessor"] else ["direct"]}
             for row in profiles if row["workflow"] == name and row["branch"] == key
         ]
@@ -116,6 +117,19 @@ def controlnet_node_types(name):
     return set()
 
 
+def controlnet_adjustments(name, values):
+    limits = {"strength": (-10 if name == ANIMA_WORKFLOW else 0, 10),
+              "start_percent": (0, 1), "end_percent": (0, 1)}
+    if not isinstance(values, dict) or values.keys() - limits.keys() or any(
+        type(value) not in (int, float) or not limits[field][0] <= value <= limits[field][1]
+        for field, value in values.items()
+    ):
+        raise WorkflowError("ControlNet 强度或生效比例超出范围。")
+    if values.get("start_percent", 0) > values.get("end_percent", 1):
+        raise WorkflowError("ControlNet 开始比例须小于或等于结束比例。")
+    return values
+
+
 def controlnet_switches(name, bindings):
     if bindings is None:
         return {}
@@ -125,14 +139,20 @@ def controlnet_switches(name, bindings):
     switches = {}
     for key, binding in bindings.items():
         branch = branches[key]
+        if isinstance(binding, dict) and set(binding) == {"adjustments"}:
+            if not controlnet_adjustments(name, binding["adjustments"]):
+                raise WorkflowError("请填写本次 ControlNet 参数。")
+            switches[branch.branch] = True
+            continue
         if binding is not None and (
-            not isinstance(binding, dict) or binding.keys() - {"type", "mode", "image", "profile"}
+            not isinstance(binding, dict) or binding.keys() - {"type", "mode", "image", "profile", "adjustments"}
             or not isinstance(binding.get("type"), str)
             or binding.get("mode") not in MODES
             or not isinstance(binding.get("image"), str) or not binding["image"].strip()
         ):
             raise WorkflowError(f"ControlNet 分支「{key}」的图片、类型或处理方式无效。")
         if binding is not None:
+            controlnet_adjustments(name, binding.get("adjustments", {}))
             profile = binding.get("profile")
             if profile is None and binding["type"] not in branch.types:
                 raise WorkflowError(f"ControlNet 分支「{key}」不支持此类型。")
@@ -143,6 +163,17 @@ def controlnet_switches(name, bindings):
                 raise WorkflowError(f"ControlNet 分支「{key}」的预设不适用于所选类型或处理方式。")
         switches[branch.branch] = binding is not None
     return switches
+
+
+def _adjust_apply(name, apply, adjustments):
+    if not adjustments:
+        return
+    interval = {key: adjustments.get(key, apply.get(key, default)) for key, default in (
+        ("start_percent", 0), ("end_percent", 1),
+    )}
+    if all(type(value) in (int, float) for value in interval.values()):
+        controlnet_adjustments(name, interval)
+    apply.update(adjustments)
 
 
 def _node_inputs(graph, node_id, kind):
@@ -193,9 +224,12 @@ def configure_controlnets(name, graph, bindings, schemas):
         if binding is None:
             continue
         branch = branches[key]
+        apply = _node_inputs(graph, branch.apply, apply_kind)
+        if "image" not in binding:
+            _adjust_apply(name, apply, binding["adjustments"])
+            continue
         source = _node_inputs(graph, branch.image, "LoadImage")
         loader = _node_inputs(graph, branch.loader, loader_kind)
-        apply = _node_inputs(graph, branch.apply, apply_kind)
         if apply.get(apply_model) != [branch.loader, 0] or apply.get("image") != [branch.switch or branch.preprocessor, 0]:
             raise WorkflowError(f"ControlNet 分支「{key}」的节点连接已更改。")
 
@@ -205,12 +239,13 @@ def configure_controlnets(name, graph, bindings, schemas):
         if profile:
             validate_controlnet_profile_choices(profile, controlnet_profile_choices(name, key, schemas), preprocess=preprocess)
             model = available[profile["model"]]
-            for field in ("strength", "start_percent", "end_percent"):
+            for field in CONTROL_ADJUSTMENTS:
                 apply[field] = profile[field]
         else:
             model = next((available[path] for path in branch.types[binding["type"]] if path in available), None)
         if model is None:
             raise WorkflowError(f"ComfyUI 未提供 ControlNet 分支「{key}」所需的 {binding['type']} 模型。")
+        _adjust_apply(name, apply, binding.get("adjustments", {}))
 
         preprocessor_kind = "OpenposePreprocessor" if key == "openpose" else "AIO_Preprocessor"
         if branch.switch:
@@ -262,6 +297,10 @@ def add_controlnet_previews(workflow, bindings):
         if binding is None:
             continue
         branch = CONTROL_BRANCHES[workflow.name][key]
+        if "image" not in binding:
+            if branch.apply not in workflow.active:
+                raise WorkflowError(f"ControlNet 分支「{key}」未连接到生成结果。")
+            continue
         preprocess = binding["mode"] == "preprocess"
         expected = branch.preprocessor if preprocess else branch.image
         if (

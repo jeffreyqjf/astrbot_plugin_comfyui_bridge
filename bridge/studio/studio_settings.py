@@ -41,6 +41,7 @@ from ..workflows.anima_aio import (
 )
 from ..workflows.controlnet import (
     PROFILE_FIELDS,
+    controlnet_adjustments,
     controlnet_branch,
     controlnet_capabilities,
     controlnet_node_types,
@@ -1510,8 +1511,15 @@ class StudioSettings:
             if row is None:
                 bindings[branch] = None
                 continue
-            if not isinstance(row, dict) or set(row) - {"type", "mode", "asset_id", "id", "image", "gallery", "profile"}:
+            if not isinstance(row, dict) or set(row) - {
+                "type", "mode", "asset_id", "id", "image", "gallery", "profile", "adjustments",
+            }:
                 raise WorkflowError("ControlNet 参数格式无效。")
+            adjustments = controlnet_adjustments(name, row.get("adjustments", {}))
+            if set(row) == {"adjustments"}:
+                controlnet_switches(name, {branch: row})
+                bindings[branch] = row
+                continue
             selected = set(row) & {"asset_id", "id", "image", "gallery"}
             if len(selected) != 1:
                 raise WorkflowError("每个 ControlNet 分支只能选择一张图片。")
@@ -1521,6 +1529,8 @@ class StudioSettings:
                 raise WorkflowError("请选择 ControlNet 图片。")
             label = ""
             binding = {"type": row.get("type"), "mode": row.get("mode"), "image": "__astrbot_control_pending__.png"}
+            if adjustments:
+                binding["adjustments"] = adjustments
             choices = [profile for profile in profiles if profile["workflow"] == name and profile["branch"] == branch]
             if choices or "profile" in row:
                 profile = next((
@@ -2158,7 +2168,12 @@ class StudioSettings:
             source = data.get("source", "unevaluate")
             if not isinstance(source, str):
                 raise WorkflowError("图片来源格式无效。")
-            await asyncio.to_thread(self.service.image_reviews.rate, data["id"], data["state"], source=source)
+            if "rating" in data:
+                if source != data["state"] or not isinstance(data["rating"], str):
+                    raise WorkflowError("请在当前图集中修改图片分级。")
+                await asyncio.to_thread(self.service.image_reviews.reclassify, data["id"], source, data["rating"])
+            else:
+                await asyncio.to_thread(self.service.image_reviews.rate, data["id"], data["state"], source=source)
             return json_response({})
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)

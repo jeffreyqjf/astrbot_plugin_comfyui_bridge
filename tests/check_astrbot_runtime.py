@@ -245,7 +245,9 @@ async def check_h3_toolbox(instance):
             body = {"name": "Example", "text": "A prompt", "revision": "fixture"}
             response = await call("POST", route, {"method": "POST", "path": path, "body": body})
             assert response.status_code == 200
-            request.assert_awaited_with("POST", path, params={}, payload=body)
+            request.assert_awaited_with(
+                "POST", path, params={}, payload=body, headers={"Origin": instance.service.client.url},
+            )
     print("PASS: native H3 Toolbox task settings, draft/refine routing, PH3 reference, tool isolation and RPC guards")
 
 

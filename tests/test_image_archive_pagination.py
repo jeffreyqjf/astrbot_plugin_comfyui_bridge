@@ -82,6 +82,24 @@ class ImageReviewPaginationTests(unittest.TestCase):
         actual = self.review.read(item["id"], True, 1024 * 1024, state=other)[1]
         self.assertEqual(actual, (self.review.root / other / "SFW" / "manual.png").read_bytes())
 
+    def test_reclassify_one_image_preserves_index_and_other_batch_images(self):
+        one, two = f"{self.new_id}:1", f"{self.new_id}:2"
+        before = self.review.details(one, "unevaluate")
+        self.review.reclassify(one, "unevaluate", "NSFW")
+        self.assertEqual(self.review.details(one, "unevaluate"), {**before, "rating": "NSFW"})
+        self.assertEqual(self.review.details(two, "unevaluate")["rating"], "SFW")
+        with self.assertRaisesRegex(WorkflowError, "管理员私聊"):
+            self.review.favorite_qq(self.new_id[:8], 1, "owner", False, False)
+        self.review.rate(one, "favourite")
+        self.review.rate(two, "favourite")
+        self.assertEqual([row["id"] for row in self.review.gallery("NSFW", 1)["images"]], [one])
+        self.assertEqual([row["id"] for row in self.review.gallery("SFW", 1)["images"]], [two])
+        self.review.reclassify(one, "favourite", "SFW")
+        self.assertEqual(self.review.details(one, "favourite"), before)
+        manual = next(job["images"][0] for job in self.review.pending(10)["jobs"] if job["workflow"] == "手动添加")
+        self.review.reclassify(manual["id"], "unevaluate", "NSFW")
+        self.assertTrue((self.review.root / "unevaluate/NSFW/manual.png").is_file())
+
     def test_pending_recovers_local_save_after_timeout_with_metadata(self):
         identity = "e" * 32
         workflow = "Advanced_Gemma_V40_AstrBot"
