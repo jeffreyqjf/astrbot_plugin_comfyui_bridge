@@ -1647,7 +1647,7 @@ class StudioSettings:
             _, _, kind, _, slots, _ = IP_ADAPTERS[key]
             _, _, graph, _, _, _ = await asyncio.to_thread(self._read, ADVANCED_V40_WORKFLOW)
             schemas = await self.service.client.node_schemas({kind, *IP_ADAPTER_LOADER_TYPES}, cached=True)
-            fields = ip_adapter_fields(graph, key, schemas)
+            fields = ip_adapter_fields(graph, key, schemas, task_only=True)
             return json_response({"fields": list(fields.values()), "slots": slots})
         except (OSError, ValueError, ComfyError) as exc:
             return error_response(str(exc), status_code=400)

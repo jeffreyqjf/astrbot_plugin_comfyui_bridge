@@ -1,4 +1,5 @@
 import { editMask } from "./mask_editor.js";
+import { mountSelectedImage } from "./image_review.js";
 
 const route = "studio/images/copy-task";
 const groups = [
@@ -40,7 +41,8 @@ function valueLabel(value, field) {
   return text.length > 60 ? text.slice(0, 57) + "…" : text;
 }
 
-export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowTitle, renderField, pickGallery, encodeReference, notify}) {
+export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowTitle, renderField, pickGallery,
+  encodeReference, notify, magnify}) {
   const panel = get("image-task-copy");
   const form = get("image-task-copy-form");
   const container = get("image-task-copy-fields");
@@ -80,7 +82,7 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
   }
 
   function renderImageInput(data, spec) {
-    const entry = { spec, preview: "", file: null, selection: null, mask: null };
+    const entry = { spec, file: null, selection: null, mask: null };
     data.images.set(spec.id, entry);
     const card = element("div", "", "copy-task-image");
     const title = element("strong", spec.title);
@@ -95,23 +97,26 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
     const select = button("上传图片");
     const fromGallery = button("从图集选择");
     const view = button("查看原图");
-    const reset = button("还原原图");
+    const resetMask = button("还原原遮罩");
     const changeMask = button("编辑遮罩");
     const localStatus = element("small", "");
     localStatus.setAttribute("role", "status");
     changeMask.hidden = !spec.mask;
-    reset.hidden = true;
+    resetMask.hidden = true;
+    const thumbnail = mountSelectedImage(preview, () => {
+      useImage(null, null);
+      fromGallery.focus();
+    }, src => magnify(src, entry.selection?.entry));
+    entry.dispose = () => thumbnail.show(null);
 
-    function showImage(src) {
-      if (entry.preview.startsWith("blob:")) URL.revokeObjectURL(entry.preview);
-      entry.preview = src ?? "";
-      preview.hidden = !entry.preview;
-      if (entry.preview) preview.src = entry.preview;
-      else preview.removeAttribute("src");
+    function showImage(source) {
+      const replacement = entry.file || entry.selection;
+      const label = entry.file?.name || entry.selection?.label || spec.filename || spec.title;
+      thumbnail.show(source, label, Boolean(source || replacement), Boolean(replacement));
     }
 
     function update() {
-      reset.hidden = !entry.file && !entry.selection && !entry.mask;
+      resetMask.hidden = !entry.mask || Boolean(entry.file || entry.selection);
       filename.textContent = entry.file?.name ?? entry.selection?.label ?? spec.filename;
       if (entry.mask) filename.textContent += " · 已编辑遮罩";
       renderChanges(data);
@@ -121,7 +126,7 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
       entry.file = file;
       entry.selection = selection;
       entry.mask = null;
-      showImage(file ? URL.createObjectURL(file) : "");
+      showImage(file || selection?.src);
       localStatus.textContent = "";
       update();
     }
@@ -133,6 +138,16 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
     fromGallery.onclick = () => pickGallery(selection => {
       if (session !== data || panel.hidden || formFields.disabled) return;
       useImage(null, selection);
+      if (selection.src) return;
+      const {entry: image, kind, state} = selection;
+      const fetch = kind === "controls"
+        ? bridge.apiGet("studio/control-assets/preview", {id: image.asset_id ?? image.id})
+        : bridge.apiGet("studio/images/file", {id: image.id, state});
+      fetch.then(({src}) => {
+        if (session === data && entry.selection === selection) showImage(src);
+      }).catch(error => {
+        if (session === data && entry.selection === selection) localStatus.textContent = error.message;
+      });
     }, {useControls: spec.control, galleryScope: "reference", title: `为${spec.title}选图`});
     const original = () => bridge.apiGet(route + "/input", {...data.query, node: spec.id});
     view.onclick = async () => {
@@ -140,7 +155,7 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
       localStatus.textContent = "正在读取原图…";
       try {
         const {src} = await original();
-        if (!entry.file && !entry.selection) showImage(src);
+        if (session === data && !entry.file && !entry.selection) showImage(src);
         localStatus.textContent = entry.file || entry.selection ? "当前已选择替换图。还原后可查看原输入。" : "";
       } catch (error) { localStatus.textContent = error.message; }
       finally { view.disabled = false; }
@@ -168,19 +183,17 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
       } catch (error) { localStatus.textContent = error.message; }
       finally { changeMask.disabled = false; }
     };
-    reset.onclick = () => useImage(null, null);
+    resetMask.onclick = () => { entry.mask = null; update(); };
     const actions = element("div", "", "row-actions");
-    actions.append(view, select, fromGallery, changeMask, reset);
-    card.append(title, filename, preview, chooser, actions, localStatus);
+    actions.append(view, select, fromGallery, changeMask, resetMask);
+    card.append(title, filename, thumbnail.frame, chooser, actions, localStatus);
     return card;
   }
 
   async function open(query) {
     if (formFields.disabled && session?.posting) return;
     const data = {query, fields: new Map(), images: new Map()};
-    if (session) for (const row of session.images.values()) {
-      if (row.preview.startsWith("blob:")) URL.revokeObjectURL(row.preview);
-    }
+    if (session) for (const row of session.images.values()) row.dispose();
     session = data;
     showPanel("image-task-copy", get("open-create-task"));
     heading.textContent = "";

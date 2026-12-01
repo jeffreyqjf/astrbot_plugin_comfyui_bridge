@@ -1,5 +1,7 @@
+import { mountSelectedImage } from "./image_review.js";
+
 export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, fieldControl, encodeReference,
-  pickAdapterImage, onDraftChange}) {
+  pickAdapterImage, onDraftChange, magnify}) {
   const featureNames = {
     regional: "Regional Prompting",
     "upscale.pre": "Ultimate SD Upscale Pre Detailer",
@@ -22,7 +24,7 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
   const inheritedAdapters = new Set();
   const selected = new Map();
   let entries = [], active = new Set(), defaults = null, replaceRegional = false;
-  const regional = mountRegional({bridge, host: regionHost, pickGallery});
+  const regional = mountRegional({bridge, host: regionHost, pickGallery, onDraftChange, magnify});
   function showRegional() {
     const checked = active.has("regional") && entries.some(item => item.kind === "regional");
     regionalSource.hidden = !checked || !defaults?.regional;
@@ -58,6 +60,7 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
       defaults = configDefaults;
       replaceRegional = false;
       if (!selected.has(name)) selected.set(name, new Set(features.filter(item => item.kind === "ip_adapter" && item.enabled).map(item => item.id)));
+      for (const adapter of adapters.values()) adapter.dispose();
       adapters.clear();
       inheritedAdapters.clear();
       adapterHost.replaceChildren();
@@ -81,7 +84,7 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
         if (feature.kind === "ip_adapter") {
           if (defaults?.[feature.id] ?? feature.enabled) inheritedAdapters.add(feature.id);
           adapters.set(feature.branch, mountAdapter({
-            bridge, host: adapterHost, feature, pickAdapterImage, fieldControl, encodeReference, onDraftChange,
+            bridge, host: adapterHost, feature, pickAdapterImage, fieldControl, encodeReference, onDraftChange, magnify,
           }));
         }
         const apply = () => {
@@ -123,7 +126,7 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
   };
 }
 
-function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, encodeReference, onDraftChange}) {
+function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, encodeReference, onDraftChange, magnify}) {
   const row = document.createElement("fieldset");
   row.className = "task-adapter";
   const title = document.createElement("legend");
@@ -165,37 +168,57 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
 
   function imageSlot(key, label) {
     const group = document.createElement("div");
-    group.className = "field";
+    group.className = "field task-adapter-image";
     const note = document.createElement("small");
     const file = document.createElement("input");
     file.type = "file";
     file.accept = "image/png,image/jpeg,image/webp,image/gif";
-    file.setAttribute("aria-label", label);
+    file.hidden = true;
     const select = document.createElement("button");
     select.type = "button";
-    select.textContent = "从图集选择";
-    const clear = document.createElement("button");
-    clear.type = "button";
-    clear.textContent = "沿用工作流图片";
-    const render = source => {
+    select.textContent = "从图集选图";
+    select.setAttribute("aria-label", `从图集选择${label}`);
+    const upload = document.createElement("button");
+    upload.type = "button";
+    upload.textContent = "上传本地图片";
+    upload.setAttribute("aria-label", `上传${label}`);
+    upload.onclick = () => file.click();
+    const actions = document.createElement("div");
+    actions.className = "row-actions control-source-actions";
+    actions.append(select, upload, file);
+    const image = document.createElement("img");
+    const thumbnail = mountSelectedImage(image, () => {
+      update(null);
+      select.focus();
+    }, src => magnify(src, sources.get(key)));
+    const selection = document.createElement("div");
+    selection.className = "task-image-selection";
+    selection.append(thumbnail.frame, note);
+
+    const render = (source, preview) => {
       note.textContent = source?.label || "沿用工作流图片";
-      clear.disabled = !source;
+      thumbnail.show(preview || source?.file, source?.label || label, Boolean(source));
+      if (!source?.id || preview) return;
+      bridge.apiGet("studio/images/file", {id: source.id, state: source.state}).then(({src}) => {
+        if (row.isConnected && sources.get(key) === source) thumbnail.show(src, source.label);
+      }).catch(() => {
+        if (row.isConnected && sources.get(key) === source) note.textContent = `${source.label} · 预览不可用`;
+      });
     };
-    function update(source) {
+    function update(source, preview) {
       if (source) sources.set(key, source); else sources.delete(key);
-      render(source);
+      render(source, preview);
       onDraftChange();
     }
     file.onchange = () => {
       if (file.files[0]) update({file: file.files[0], label: file.files[0].name});
       file.value = "";
     };
-    clear.onclick = () => update(null);
-    select.onclick = () => pickAdapterImage(({entry, state, label}) => {
-      if (row.isConnected) update({id: entry.id, state, label});
+    select.onclick = () => pickAdapterImage(({entry, state, src}) => {
+      if (row.isConnected) update({id: entry.id, state, rating: entry.rating, label: entry.name || label}, src);
     });
     previews.set(key, render);
-    group.append(label, note, file, select, clear);
+    group.append(label, actions, selection);
     return group;
   }
 
@@ -204,6 +227,7 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
     if (!loading) {
       status.textContent = "正在读取工作流参数…";
       loading = bridge.apiGet("studio/queue/ip-adapter", {branch: feature.branch}).then(data => {
+        if (!row.isConnected) return;
         images.replaceChildren(...Object.entries(data.slots).map(([key, label]) => imageSlot(key, label)));
         fields.replaceChildren(...data.fields.map(field => fieldControl(field, controls)));
         applyDraft();
@@ -227,8 +251,13 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
     },
     restore(draft) {
       restored = draft;
+      sources.clear();
       for (const [key, value] of Object.entries(draft?.images ?? {})) sources.set(key, value);
       if (loaded) applyDraft();
+    },
+    dispose() {
+      sources.clear();
+      for (const render of previews.values()) render(null);
     },
     async payload() {
       await load();
@@ -248,7 +277,7 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
   };
 }
 
-function mountRegional({bridge, host, pickGallery}) {
+function mountRegional({bridge, host, pickGallery, onDraftChange, magnify}) {
   host.innerHTML = `
     <div class="panel-heading"><h3>区域提示词 <small>RGB 三区</small></h3></div>
     <p class="section-note">先涂区域，再填写对应提示词。黑色不分区；参考底图仅辅助绘制。</p>
@@ -273,9 +302,10 @@ function mountRegional({bridge, host, pickGallery}) {
     <div class="regional-stage"><img data-guide alt="绘制参考底图" hidden><canvas width="512" height="512" tabindex="0" aria-label="RGB 区域遮罩画布"></canvas></div>
     <div class="row-actions regional-sources">
       <button type="button" data-local>本地参考底图</button><button type="button" data-gallery>图集参考底图</button>
-      <button type="button" data-remove-guide>移除底图</button><button type="button" data-import>导入 RGB 遮罩</button>
+      <button type="button" data-import>导入 RGB 遮罩</button>
       <input type="file" data-guide-file accept="image/*" hidden><input type="file" data-mask-file accept="image/png" hidden>
     </div>
+    <div class="task-image-selection" data-guide-selection></div>
     <div class="regional-prompts"></div>
     <label class="field regional-base">全局提示词强度<input type="number" data-base value="1" min="0" max="10" step="0.05"></label>`;
   const get = name => host.querySelector(`[data-${name}]`);
@@ -283,7 +313,7 @@ function mountRegional({bridge, host, pickGallery}) {
   const colors = ["#ff0000", "#00ff00", "#0000ff"];
   const names = ["红色区域", "绿色区域", "蓝色区域"];
   const prompts = [], history = [];
-  let channel = 0, tool = "brush", pointer, presetData, busy = false, guideURL, guideSource;
+  let channel = 0, tool = "brush", pointer, presetData, busy = false, guideSource;
   const route = "studio/regional/presets";
   for (let index = 0; index < 3; index++) {
     const card = document.createElement("div");
@@ -370,17 +400,34 @@ function mountRegional({bridge, host, pickGallery}) {
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) canvas.addEventListener(type, event => {
     if (event.pointerId === pointer?.id) pointer = null;
   });
+  const guideImage = document.createElement("img");
+  const guidePreview = mountSelectedImage(guideImage, () => {
+    guide(null);
+    onDraftChange();
+    get("local").focus();
+  }, magnify);
+  get("guide-selection").append(guidePreview.frame);
   function guide(src) {
     guideSource = src;
-    if (guideURL) URL.revokeObjectURL(guideURL);
-    guideURL = src instanceof Blob ? URL.createObjectURL(src) : null;
-    get("guide").src = guideURL || src || ""; get("guide").hidden = !src;
+    guidePreview.show(src, src?.name || "区域参考底图");
+    const background = get("guide");
+    if (src) background.src = guideImage.src; else background.removeAttribute("src");
+    background.hidden = !src;
     canvas.classList.toggle("regional-guided", Boolean(src));
   }
   get("local").onclick = () => get("guide-file").click();
-  get("guide-file").onchange = () => { if (get("guide-file").files[0]) guide(get("guide-file").files[0]); };
-  get("remove-guide").onclick = () => guide(null);
-  get("gallery").onclick = () => pickGallery(({src}) => guide(src));
+  get("guide-file").onchange = () => {
+    const file = get("guide-file").files[0];
+    if (file) {
+      guide(file);
+      onDraftChange();
+    }
+    get("guide-file").value = "";
+  };
+  get("gallery").onclick = () => pickGallery(({src}) => {
+    guide(src);
+    onDraftChange();
+  });
   get("import").onclick = () => { get("mask-file").value = ""; get("mask-file").click(); };
   get("mask-file").onchange = async () => {
     const file = get("mask-file").files[0]; if (!file) return;

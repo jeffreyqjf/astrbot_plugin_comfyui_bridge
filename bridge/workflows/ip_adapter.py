@@ -18,16 +18,18 @@ IP_ADAPTER_FIELDS = {
     "weight_style", "weight_composition", "expand_style", "weight", "weight_type", "combine_embeds",
     "start_at", "end_at", "embeds_scaling", "clip_name", "ipadapter_file",
 }
+IP_ADAPTER_TASK_FIELDS = {"weight", "weight_style", "weight_composition", "start_at", "end_at"}
 IP_ADAPTER_LOADER_TYPES = {"IPAdapterModelLoader", "CLIPVisionLoader"}
 
 
-def ip_adapter_fields(graph, key, schemas):
+def ip_adapter_fields(graph, key, schemas, *, task_only=False):
     _, apply, kind, loaders, _, _ = IP_ADAPTERS[key]
     if (graph.get(apply, {}).get("class_type") != kind or kind not in schemas
             or any(node not in graph or graph[node]["class_type"] not in schemas for node in loaders)):
         raise WorkflowError("当前工作流或 ComfyUI 缺少此 IP-Adapter 分支所需的节点。")
     fields = editable_fields({node: graph[node] for node in (apply, *loaders)}, schemas, v40=True, anima=False)
-    return {field: data for field, data in fields.items() if data["name"] in IP_ADAPTER_FIELDS}
+    names = IP_ADAPTER_TASK_FIELDS if task_only else IP_ADAPTER_FIELDS
+    return {field: data for field, data in fields.items() if data["name"] in names}
 
 
 def prepare_ip_adapters(graph, selections, schemas, limit):

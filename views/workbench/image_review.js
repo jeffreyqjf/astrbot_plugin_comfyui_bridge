@@ -6,7 +6,7 @@ const controlStates = { unevaluated: "待评价", favourite: "收藏", pass: "Pa
 export const controlBranchTitle = (name) => controlBranches[name] ?? name;
 export const controlTypeTitle = (name) => controlTypes[name] ?? name;
 const controlAssetId = (asset) => asset.asset_id ?? asset.id;
-const controlAssetTitle = (asset) => asset.name || `${controlBranchTitle(asset.branch)} · ${controlTypeTitle(asset.type)}`;
+export const controlAssetTitle = (asset) => asset.name || `${controlBranchTitle(asset.branch)} · ${controlTypeTitle(asset.type)}`;
 
 export function splitGallerySource(value) {
   const [kind, ...state] = value.split("/");
@@ -19,6 +19,37 @@ export function setTaskImagePreview(image, source) {
   if (source) image.src = typeof source === "string" ? source : URL.createObjectURL(source);
   else image.removeAttribute("src");
   image.hidden = !source;
+}
+
+export function mountSelectedImage(image, onRemove, onZoom) {
+  const frame = document.createElement("div");
+  frame.className = "selected-image";
+  frame.hidden = true;
+  const zoom = document.createElement("button");
+  zoom.type = "button";
+  zoom.className = "selected-image-zoom";
+  zoom.onclick = () => onZoom(image.src);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "selected-image-remove";
+  remove.textContent = "×";
+  remove.title = "移除此图";
+  remove.onclick = onRemove;
+  image.replaceWith(frame);
+  zoom.append(image);
+  frame.append(zoom, remove);
+  return {
+    frame,
+    show(source, label = "图片", selected = Boolean(source), removable = selected) {
+      setTaskImagePreview(image, source);
+      image.alt = label;
+      frame.hidden = !selected;
+      zoom.disabled = !source;
+      remove.hidden = !removable;
+      zoom.setAttribute("aria-label", `放大查看 ${label}`);
+      remove.setAttribute("aria-label", `移除 ${label}`);
+    },
+  };
 }
 
 export function mountImageReviews({
@@ -65,6 +96,8 @@ export function mountImageReviews({
   const resourceList = get("task-resource-items");
   const resourcePreview = get("task-resource-preview");
   const resourceImage = get("task-resource-image");
+  const resourceZoom = get("task-resource-zoom");
+  const resourceExit = get("task-resource-exit");
   const resourceGallery = get("task-resource-gallery");
   const resourceChoose = get("task-resource-choose");
   const deleteDialog = get("image-delete-dialog");
@@ -102,6 +135,13 @@ export function mountImageReviews({
   original.style.cursor = "zoom-in";
   const batchPreview = document.createElement("div"); batchPreview.className = "reference-batch";
   referenceThumbnail.parentElement.after(batchPreview);
+  const selectedReference = mountSelectedImage(referenceThumbnail, () => {
+    referenceOrigin = null;
+    referenceId.value = referenceFile.value = "";
+    updateReference("");
+    get("queue-reference-upload").focus();
+    notify("参考图已清除。");
+  }, magnify);
   const pendingList = imageList("unevaluate", pending, "image-review-pages");
   const galleryList = imageList("favourite", gallery, "image-gallery-pages");
   const originalPager = makePager("image-original-pages", (page) => browseOriginalPage(page, "first"), false);
@@ -111,7 +151,7 @@ export function mountImageReviews({
   let controlGalleryVersion = 0;
   let controlPage = 1;
   let controlLastPage = 0;
-  let resourceVersion = 0;
+  let resourceVersion = 0, resourcePreviewVersion = 0;
   let resourceRequest;
   let originalVersion = 0;
   let openedImage;
@@ -464,33 +504,40 @@ export function mountImageReviews({
     editReference.disabled = !label || referenceFile.files.length > 1;
     get("queue-count").disabled = referenceFile.files.length > 1;
     if (referenceFile.files.length > 1) get("queue-count").value = "1";
-    get("queue-reference-clear").hidden = !label;
     renderReferenceStatus();
-    setTaskImagePreview(referenceThumbnail, referenceFile.files.length > 1 ? null : preview || referenceFile.files[0]);
+    const single = referenceFile.files.length <= 1;
+    selectedReference.show(single ? preview || referenceFile.files[0] : null, label, single && Boolean(label));
     for (const image of batchPreview.querySelectorAll("img")) setTaskImagePreview(image, null);
     batchPreview.replaceChildren();
     if (referenceFile.files.length > 1) {
       for (const [index, file] of [...referenceFile.files].entries()) {
         const frame = document.createElement("article");
-        const image = document.createElement("img"); image.alt = file.name; setTaskImagePreview(image, file);
-        image.onclick = () => magnify(image.src);
-        const label = document.createElement("small"); label.textContent = `${index + 1}. ${file.name}`;
-        const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "移除";
-        remove.onclick = () => {
+        const image = document.createElement("img");
+        const selection = mountSelectedImage(image, () => {
           const next = new DataTransfer();
-          for (const current of referenceFile.files) if (current !== file) next.items.add(current);
-          referenceFile.files = next.files; updateReference(next.files.length ? `已选择 ${next.files.length} 张图片` : "");
-        };
-        frame.append(image, label, remove); batchPreview.append(frame);
+          [...referenceFile.files].filter((_, position) => position !== index).forEach(current => next.items.add(current));
+          referenceFile.files = next.files;
+          updateReference(referenceFilesLabel());
+          get("queue-reference-upload").focus();
+        }, magnify);
+        selection.show(file, file.name);
+        const caption = document.createElement("small"); caption.textContent = file.name;
+        frame.append(selection.frame, caption); batchPreview.append(frame);
       }
     }
     if (!preview && referenceId.value) {
       bridge.apiGet("studio/images/file", { id: referenceId.value, state: "favourite" }).then(({ src }) => {
-        if (version === sourceVersion) setTaskImagePreview(referenceThumbnail, src);
+        if (version === sourceVersion) selectedReference.show(src, label);
       }).catch(() => {});
     }
     if (!silent) onReferenceChange?.();
     if (label && !silent) notify(label);
+  }
+
+  function referenceFilesLabel() {
+    const {files} = referenceFile;
+    if (files.length === 1) return files[0].name;
+    return files.length ? `已选择 ${files.length} 张图片，每张一个任务` : "";
   }
 
   async function loadReferences(page) {
@@ -557,23 +604,22 @@ export function mountImageReviews({
       try {
         const files = new DataTransfer();
         for (const {entry, kind, state, label} of Array.isArray(selection) ? selection : [selection]) {
-        const {src} = await bridge.apiGet(kind === "controls" ? "studio/control-assets/preview" : "studio/images/file", {
-          id: kind === "controls" ? controlAssetId(entry) : entry.id,
-          ...(kind === "controls" ? {} : {state}), original: "1",
-        });
-        if (version !== sourceVersion) return;
-        const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(src);
-        if (!match) throw new Error("图集原图格式无效。");
-        const suffix = {"image/png":"png","image/jpeg":"jpg","image/webp":"webp","image/gif":"gif"}[match[1]];
-        const bytes = Uint8Array.from(atob(match[2]), value => value.charCodeAt(0));
-        const file = new File([bytes], `${label}.${suffix}`, {type: match[1]});
-        files.items.add(file);
-        if (kind === "images") referenceOrigins.set(file, {id: entry.id, state});
+          const {src, asset} = await readResourcePreview(entry, kind, state, true);
+          if (version !== sourceVersion) return;
+          const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(src);
+          if (!match) throw new Error("图集原图格式无效。");
+          const suffix = {"image/png":"png","image/jpeg":"jpg","image/webp":"webp","image/gif":"gif"}[match[1]];
+          const bytes = Uint8Array.from(atob(match[2]), value => value.charCodeAt(0));
+          const name = kind === "controls" ? controlAssetTitle(asset ?? entry) : entry.name || label;
+          const filename = /\.(?:png|jpe?g|webp|gif)$/i.test(name) ? name : `${name}.${suffix}`;
+          const file = new File([bytes], filename, {type: match[1]});
+          files.items.add(file);
+          if (kind === "images") referenceOrigins.set(file, {id: entry.id, state});
         }
         referenceFile.files = files.files;
         referenceOrigin = null;
         referenceId.value = "";
-        updateReference(`已选择 ${files.files.length} 张图集图片，每张一个任务`);
+        updateReference(referenceFilesLabel());
       } catch (error) { notify(error.message, true); }
       finally { buttons.forEach((button, index) => { button.disabled = disabled[index]; }); }
     }, {useControls: true, gallery: "images/favourite", galleryScope: "reference", title: "从图集选择参考图（支持多选）", multiple: true});
@@ -586,12 +632,7 @@ export function mountImageReviews({
   referenceFile.addEventListener("change", () => {
     if (!referenceFile.files.length) return;
     referenceId.value = "";
-    updateReference(`已选择 ${referenceFile.files.length} 张本地图片 · ${referenceFile.files[0].name}，多图时每张一个任务`);
-  });
-  get("queue-reference-clear").addEventListener("click", () => {
-    referenceId.value = referenceFile.value = "";
-    updateReference("");
-    notify("参考图已清除。");
+    updateReference(referenceFilesLabel());
   });
   removeMask.addEventListener("click", () => {
     mask = null;
@@ -689,11 +730,37 @@ export function mountImageReviews({
   }
 
   function clearResourcePreview() {
-    resourcePreview.hidden = true;
+    resourcePreviewVersion++;
+    resourcePicker.removeAttribute("data-preview");
+    resourceExit.textContent = "关闭";
+    if (resourceRequest) resourceRequest.entry = null;
+    resourceVersions.replaceChildren();
+    resourcePreview.hidden = resourceZoom.hidden = true;
+    resourceChoose.hidden = !resourceRequest?.multiple;
     resourceChoose.disabled = !resourceRequest?.selected?.size;
     resourceImage.removeAttribute("src");
-    protectPreview(resourceImage.parentElement);
+    protectPreview(resourceZoom.parentElement);
+    resourceZoom.inert = false;
     resourceList.hidden = false;
+  }
+
+  function enterResourcePreview(trigger) {
+    resourceRequest.returnTo = {trigger, scroll: resourcePicker.scrollTop};
+    resourcePicker.setAttribute("data-preview", "");
+    resourceExit.textContent = "返回列表";
+    resourceChoose.hidden = false;
+    resourcePreview.hidden = false;
+    resourceList.hidden = true;
+    resourcePicker.scrollTop = 0;
+    resourceExit.focus({preventScroll: true});
+    return ++resourcePreviewVersion;
+  }
+
+  function backToResourceList() {
+    const {trigger, scroll} = resourceRequest.returnTo;
+    clearResourcePreview();
+    trigger.focus({preventScroll: true});
+    resourcePicker.scrollTop = scroll;
   }
 
   function drawResourcePath() {
@@ -725,7 +792,6 @@ export function mountImageReviews({
     };
     const key = pageKey(`resources/${kind}`, query);
     page ??= readPage(key);
-    request.entry = null;
     clearResourcePreview();
     drawResourcePath();
     resourceList.replaceChildren();
@@ -767,7 +833,7 @@ export function mountImageReviews({
             request.path.push(entry);
             loadResources();
           } else if (entry.variants?.length > 1) {
-            chooseResourceVersion(entry, kind, state);
+            chooseResourceVersion(entry, kind, state, button);
           } else if (request.multiple) {
             const key = `${kind}/${state}/${entry.id}`;
             if (request.selected.has(key)) request.selected.delete(key);
@@ -779,7 +845,7 @@ export function mountImageReviews({
             resourceChoose.disabled = !request.selected.size;
             resourceChoose.textContent = "确认";
             resourceChoose.setAttribute("aria-label", `确认选择 ${request.selected.size} 张图片`);
-          } else previewResource(entry, kind, state);
+          } else previewResource(entry, kind, state, button);
         });
         if (request.multiple) {
           button.setAttribute("aria-pressed", String(request.selected.has(`${kind}/${state}/${entry.id}`)));
@@ -790,9 +856,7 @@ export function mountImageReviews({
           preview.onclick = async () => {
             preview.disabled = true;
             try {
-              const path = kind === "controls" ? "studio/control-assets/preview" : "studio/images/file";
-              const id = kind === "controls" ? controlAssetId(entry) : entry.id;
-              const {src} = await bridge.apiGet(path, {id, state, original: "1"});
+              const {src} = await readResourcePreview(entry, kind, state, true);
               if (version === resourceVersion && resourcePicker.open) magnify(src, entry);
             } catch (error) { status.textContent = error.message; }
             finally { preview.disabled = false; }
@@ -834,22 +898,22 @@ export function mountImageReviews({
 
   function resourceLabel(entry, kind) {
     if (kind === "input") return entry.name;
-    return kind === "controls" ? entry.source_label || controlAssetTitle(entry)
+    return kind === "controls" ? controlAssetTitle(entry)
       : `${entry.refinement_source ? "修复前原图 · " : ""}${imageLabel(entry)}`;
   }
 
-  function readResourcePreview(entry, kind, state) {
-    if (kind === "input") return bridge.apiGet("studio/input/preview", { id: entry.id });
-    if (kind === "controls") return bridge.apiGet("studio/control-assets/preview", { id: controlAssetId(entry) });
-    return bridge.apiGet("studio/images/file", { id: entry.id, state });
+  function readResourcePreview(entry, kind, state, original = false) {
+    if (kind === "input") return bridge.apiGet("studio/input/preview", {id: entry.id});
+    const format = original ? {original: "1"} : {};
+    if (kind === "controls") return bridge.apiGet("studio/control-assets/preview", {id: controlAssetId(entry), ...format});
+    return bridge.apiGet("studio/images/file", {id: entry.id, state, ...format});
   }
 
   const resourceVersions = document.createElement("div"); resourceVersions.className = "resource-versions";
   resourcePreview.prepend(resourceVersions);
-  function chooseResourceVersion(group, kind, state) {
-    const version = ++resourceVersion;
+  function chooseResourceVersion(group, kind, state, trigger) {
+    const version = enterResourcePreview(trigger);
     const request = resourceRequest;
-    resourceList.hidden = true; resourcePreview.hidden = false; resourceImage.hidden = true;
     resourceVersions.replaceChildren();
     resourceChoose.disabled = request.multiple ? !request.selected.size : true;
     get("task-resource-preview-status").textContent = "请选择此图片的版本";
@@ -865,10 +929,12 @@ export function mountImageReviews({
       button.append(image, title, dimensions);
       resourceVersions.append(protectThumbnail(button, entry, image));
       readResourcePreview(entry, kind, state).then(({src}) => {
-        if (version === resourceVersion && resourcePicker.open) image.src = src;
-      }).catch(error => { if (version === resourceVersion) get("task-resource-preview-status").textContent = error.message; });
+        if (version !== resourcePreviewVersion || !resourcePicker.open) return;
+        image.src = src;
+        if (request.entry?.entry.id === entry.id) request.entry.src = src;
+      }).catch(error => { if (version === resourcePreviewVersion) get("task-resource-preview-status").textContent = error.message; });
       button.onclick = () => {
-        const selection = {entry, kind, state, label: `${imageLabel(group)} · ${variant.name}`};
+        const selection = {entry, kind, state, src: image.getAttribute("src"), label: `${imageLabel(group)} · ${variant.name}`};
         if (request.multiple) {
           if (!request.selected.has(key) && request.selected.size >= 32) { notify("每次最多选择 32 张图片。", true); return; }
           if (request.selected.get(key)?.entry.id === entry.id) request.selected.delete(key);
@@ -884,32 +950,37 @@ export function mountImageReviews({
     }
   }
 
-  async function previewResource(entry, kind, state) {
-    resourceVersions.replaceChildren();
-    const version = ++resourceVersion;
+  async function previewResource(entry, kind, state, trigger) {
+    const version = enterResourcePreview(trigger);
     const request = resourceRequest;
     const status = get("task-resource-preview-status");
-    resourceList.hidden = true;
-    resourcePreview.hidden = false;
     resourceChoose.disabled = true;
-    resourceImage.hidden = true;
-    resourceImage.alt = resourceLabel(entry, kind);
-    protectPreview(resourceImage.parentElement);
     status.textContent = "正在读取预览…";
-    resourcePager(1, 0, false);
     try {
-      const { src } = await readResourcePreview(entry, kind, state);
-      if (version !== resourceVersion || !resourcePicker.open) return;
-      protectPreview(resourceImage.parentElement, entry);
+      const {src, asset} = await readResourcePreview(entry, kind, state);
+      if (version !== resourcePreviewVersion || !resourcePicker.open) return;
+      entry = kind === "controls" ? asset ?? entry : entry;
+      const label = resourceLabel(entry, kind);
+      protectPreview(resourceZoom.parentElement, entry, resourceZoom);
       resourceImage.src = src;
-      resourceImage.hidden = false;
-      request.entry = { entry, kind, state, src, label: resourceImage.alt };
+      resourceImage.alt = label;
+      resourceZoom.hidden = false;
+      request.entry = {entry, kind, state, src, label};
       resourceChoose.disabled = false;
-      status.textContent = resourceImage.alt;
+      status.textContent = label;
     } catch (error) {
-      if (version === resourceVersion && resourcePicker.open) status.textContent = error.message;
+      if (version === resourcePreviewVersion && resourcePicker.open) status.textContent = error.message;
     }
   }
+
+  resourceZoom.onclick = async () => {
+    const version = resourcePreviewVersion;
+    const {entry, kind, state, src} = resourceRequest.entry;
+    let image = src;
+    try { image = (await readResourcePreview(entry, kind, state, true)).src; }
+    catch { /* The list preview is available. */ }
+    if (version === resourcePreviewVersion && resourcePicker.open) magnify(image, entry);
+  };
 
   function pickResource(source, select, { type, useControls = false, title, gallery, galleryScope, multiple = false } = {}) {
     resourceRequest = { source, select, type, galleryScope, multiple, selected: new Map(), path: [{ name: "ComfyUI input", id: "" }] };
@@ -940,7 +1011,16 @@ export function mountImageReviews({
     changeResourceGallery();
   });
   get("task-resource-rating").addEventListener("change", changeResourceGallery);
-  get("task-resource-back").addEventListener("click", () => loadResources(resourceRequest.page));
+  resourceExit.onclick = () => {
+    if (resourcePreview.hidden) resourcePicker.close();
+    else backToResourceList();
+  };
+  resourcePicker.addEventListener("cancel", event => {
+    if (!resourcePreview.hidden) {
+      event.preventDefault();
+      backToResourceList();
+    }
+  });
   resourceChoose.addEventListener("click", () => {
     if (resourceRequest?.multiple) {
       if (!resourceRequest.selected.size) return;
@@ -998,7 +1078,7 @@ export function mountImageReviews({
         const footer = document.createElement("div");
         footer.className = "review-card-footer";
         const label = document.createElement("small");
-        label.textContent = [controlAssetTitle(asset), asset.source_label].filter(Boolean).join(" · ");
+        label.textContent = controlAssetTitle(asset);
         footer.append(label);
         frame.append(button, footer);
         grid.append(frame);
@@ -1984,7 +2064,7 @@ export function mountImageReviews({
     if (!controlPreview.open) controlPreviewAsset.replaceChildren();
   });
   setInterval(() => refreshList(pendingList, pendingList.page, { background: true }), 5000);
-  return { mask: () => mask, pickFavourite, pickResource, openOriginal, previews,
+  return { mask: () => mask, pickFavourite, pickResource, openOriginal, previews, magnify,
     referenceDraft() {
       return {id: referenceId.value, label: referenceLabel, mask, files: [...referenceFile.files].map(file => ({
         file, origin: referenceOrigins.get(file),

@@ -1,4 +1,4 @@
-import { controlBranchTitle, controlTypeTitle, mountImageReviews, setTaskImagePreview, splitGallerySource } from "./image_review.js";
+import { controlAssetTitle, controlBranchTitle, controlTypeTitle, mountImageReviews, mountSelectedImage, splitGallerySource } from "./image_review.js";
 import { mountPromptLibrary } from "./prompt_library.js";
 import { mountVideos } from "./videos.js";
 import { mountH3Media } from "./h3_media.js";
@@ -317,7 +317,8 @@ function fieldControl(field, registry = controls) {
   const label = document.createElement(field.editor ? "div" : "label");
   label.className = "field";
   const name = field.label || (field.node === "aio" && field.kind === "BOOLEAN" ? "启用"
-    : field.node === "aio" || field.name === "value" ? field.title : titles[field.name] || field.name);
+    : field.node === "aio" || field.name === "value" ? field.title
+    : field.class_type === "CLIPVisionLoader" && field.name === "clip_name" ? "CLIP Vision 模型" : titles[field.name] || field.name);
   const source = document.createElement("small");
   source.textContent = ["aio", "svi", "lightning"].includes(field.node) ? "" :
     (name === field.title || field.title === field.groupTitle ? "" : field.title + " · ")
@@ -1056,6 +1057,7 @@ const imageReviews = mountImageReviews({
 });
 const imageTaskCopy = mountImageTaskCopy({
   get, bridge, showPanel, openQueue, workflowTitle, renderField: fieldControl, encodeReference, notify,
+  magnify: imageReviews.magnify,
   pickGallery: (select, options) => imageReviews.pickResource("gallery", select, options),
 });
 const queueMask = imageReviews.mask;
@@ -1388,7 +1390,11 @@ async function renderLoraPreview() {
 get("lora-preview-select").addEventListener("click", () => imageReviews.pickResource("gallery", ({entry}) => {
   loraPreview = entry.id; renderLoraPreview();
 }, {galleryScope: "lora-preview", title: "选择 LoRA 效果图"}));
-get("lora-preview-clear").addEventListener("click", () => { loraPreview = ""; renderLoraPreview(); });
+get("lora-preview-clear").addEventListener("click", () => {
+  loraPreview = "";
+  renderLoraPreview();
+  get("lora-preview-select").focus();
+});
 get("lora-preview-open").addEventListener("click", () => openLoraPreview(loraPreview, get("lora-tag-name").textContent));
 get("open-lora-order").addEventListener("click", openLoraOrder);
 get("lora-order-refresh").addEventListener("click", openLoraOrder);
@@ -2042,6 +2048,7 @@ get("preset-preview-clear").addEventListener("click", () => {
   presetPreview = "";
   renderPresetPreview();
   updatePresetDraft();
+  get("preset-preview-select").focus();
 });
 get("preset-preview-open").addEventListener("click", () => {
   if (presetPreview) imageReviews.openOriginal({
@@ -2459,7 +2466,7 @@ let queueLoraRequest = 0;
 let queueLoraEntries;
 const taskControlnets = new Map();
 const taskFeatures = mountTaskFeatures({
-  bridge, host: get("queue-features"), fieldControl, encodeReference,
+  bridge, host: get("queue-features"), fieldControl, encodeReference, magnify: imageReviews.magnify,
   onDraftChange: queueDraftSave,
   pickAdapterImage: select => imageReviews.pickResource("gallery", select, {
     gallery: "images/favourite", galleryScope: "reference", title: "选择 IP-Adapter 参考图",
@@ -2733,7 +2740,7 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
   const defaults = configEnabled && Object.fromEntries(features.map(({id, workflow_branch}) => [id, configEnabled.has(workflow_branch)]));
   get("queue-feature-defaults-note").hidden = !defaults;
   const branches = get("queue-controlnet-branches");
-  for (const { thumbnail } of taskControlnets.values()) setTaskImagePreview(thumbnail, null);
+  for (const {setSource} of taskControlnets.values()) setSource(null, null, false);
   branches.replaceChildren();
   taskControlnets.clear();
   controls.hidden = true;
@@ -2750,13 +2757,15 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
     const browseOnWeb = remote || matchMedia("(hover: none) and (pointer: coarse)").matches;
     const chooseGallery = row.querySelector("[data-control-gallery]");
     const upload = row.querySelector("[data-control-upload]");
-    const clear = row.querySelector("[data-control-clear]");
     const file = row.querySelector("input[type=file]");
     const status = row.querySelector("[data-control-source]");
-    const thumbnail = row.querySelector("[data-control-thumbnail]");
+    const thumbnail = mountSelectedImage(row.querySelector("[data-control-thumbnail]"), () => {
+      setSource(null);
+      upload.focus();
+    }, imageReviews.magnify);
     const adjustments = [...row.querySelectorAll("[data-control-value]")];
     adjustments[0].min = branch === "lllite" ? -10 : 0;
-    const settings = { enabled, type, profile, mode, thumbnail, row, fields, adjustments, source: null, setSource };
+    const settings = { enabled, type, profile, mode, row, fields, adjustments, source: null, setSource };
     enabled.closest("label").hidden = true;
     row.hidden = true;
     let sourceVersion = 0;
@@ -2786,16 +2795,22 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
       sourceVersion++;
       settings.source = source;
       file.value = "";
-      clear.hidden = !source;
-      status.textContent = source?.label ?? (!studio.input_available ? "当前无法浏览 ComfyUI input。" : "");
-      setTaskImagePreview(thumbnail, preview || source?.file);
+      const label = source?.asset_id && !preview ? "正在读取控制图…" : source?.label ?? "";
+      status.textContent = label || (!studio.input_available ? "当前无法浏览 ComfyUI input。" : "");
+      thumbnail.show(preview || source?.file, label, Boolean(source));
       if (source && !source.file && !preview) {
         const [route, query] = source.id ? ["studio/input/preview", {id: source.id}]
           : source.asset_id ? ["studio/control-assets/preview", {id: source.asset_id}]
           : ["studio/images/file", source.gallery];
-        bridge.apiGet(route, query).then(({ src }) => {
-          if (row.isConnected && settings.source === source) setTaskImagePreview(thumbnail, src);
-        }).catch(() => {});
+        bridge.apiGet(route, query).then(({src, asset}) => {
+          if (!row.isConnected || settings.source !== source) return;
+          const label = asset ? controlAssetTitle(asset) : source.label;
+          settings.source = {...source, label};
+          status.textContent = label;
+          thumbnail.show(src, label);
+        }).catch(error => {
+          if (row.isConnected && settings.source === source) status.textContent = error.message;
+        });
       }
       if (remember) queueDraftSave();
     }
@@ -2807,7 +2822,7 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
     type.addEventListener("change", updateProfiles);
     profile.addEventListener("change", updateModes);
     const pickInputOnWeb = () => imageReviews.pickResource("input", ({ entry, src }) => {
-      setSource({ id: entry.id, label: entry.id }, src);
+      setSource({ id: entry.id, label: entry.name || entry.id }, src);
     });
     browse.addEventListener("click", async () => {
       if (browseOnWeb || !studio.input_file_dialog) {
@@ -2840,7 +2855,6 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
       const image = file.files[0];
       if (image) setSource({ file: image, label: image.name });
     });
-    clear.addEventListener("click", () => setSource(null));
     branches.append(row);
   }
   taskFeatures.configure(selectedName, features, defaults);

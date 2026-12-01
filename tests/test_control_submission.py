@@ -17,7 +17,7 @@ from bridge.controlnet_archive import ControlNetArchive
 from bridge.service import ComfyService
 from bridge.studio.job_details import describe_configuration
 from bridge.studio.studio_settings import StudioSettings
-from bridge.workflows.ip_adapter import prepare_ip_adapters
+from bridge.workflows.ip_adapter import ip_adapter_fields, prepare_ip_adapters
 from bridge.workflows.regional import image_task_features, workbench_features
 from bridge.workflows.v40 import v40_workflow
 from bridge.workflows.workflow import (
@@ -426,6 +426,10 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
             fields = {name: ["FLOAT", {"min": -2, "max": 2}] if type(value) in (float, int) else [[value]]
                       for name, value in node["inputs"].items() if not isinstance(value, list)}
             schemas[node["class_type"]] = {"input": {"required": fields}}
+        self.assertEqual(set(ip_adapter_fields(graph, "style_composition", schemas, task_only=True)),
+                         {"118.weight_style", "118.weight_composition", "118.start_at", "118.end_at"})
+        self.assertEqual(set(ip_adapter_fields(graph, "advanced", schemas, task_only=True)),
+                         {"175.weight", "175.start_at", "175.end_at"})
         image = base64.b64encode(png("blue")).decode()
         style = {"images": {"116": image, "117": image},
                  "fields": {"118.weight_style": 0.6, "118.end_at": 0.9}}
@@ -439,6 +443,10 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
             patched, switches, uploads = prepare_ip_adapters(graph, selections, schemas, 1000)
             wf = v40_workflow(ADVANCED_V40_WORKFLOW, patched, settings, options=switches)
             self.assertEqual(wf.active & {"118", "175"}, expected)
+            fields = StudioSettings._fields(wf, schemas, settings, graph)
+            advanced_fields = {"175.weight_type", "175.combine_embeds", "118.embeds_scaling",
+                               "174.clip_name", "183.ipadapter_file"}
+            self.assertEqual(advanced_fields - fields.keys(), set())
             self.assertEqual(set(uploads), ({"116", "117"} if "118" in expected else set())
                              | ({"173"} if "175" in expected else set()))
             titles = {row["id"] for row in workbench_features(wf) if row["kind"] == "ip_adapter"}
