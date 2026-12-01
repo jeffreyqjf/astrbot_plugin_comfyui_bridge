@@ -22,7 +22,7 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
   regionHost.after(adapterHost);
   const adapters = new Map();
   const inheritedAdapters = new Set();
-  const selected = new Map();
+  const overrides = new Map();
   let entries = [], active = new Set(), defaults = null, replaceRegional = false;
   const regional = mountRegional({bridge, host: regionHost, pickGallery, onDraftChange, magnify});
   function showRegional() {
@@ -55,16 +55,35 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
       showRegional();
       await regional.restoreDraft(draft?.editor);
     },
-    configure(name, features = [], configDefaults = null) {
+    featureOverrides() {
+      return Object.fromEntries(overrides);
+    },
+    restoreFeatureChoices(values, {legacy = false} = {}) {
+      overrides.clear();
+      if (!legacy) {
+        for (const [id, checked] of Object.entries(values ?? {})) {
+          if (typeof checked === "boolean") overrides.set(id, checked);
+        }
+      }
+      for (const input of choices.querySelectorAll("[data-feature]")) {
+        const checked = values?.[input.dataset.feature];
+        if (typeof checked === "boolean" && checked !== input.checked) {
+          input.checked = checked;
+          input.dispatchEvent(new Event("change"));
+        }
+      }
+    },
+    configure(features = [], configDefaults = null) {
       entries = features;
       defaults = configDefaults;
       replaceRegional = false;
-      if (!selected.has(name)) selected.set(name, new Set(features.filter(item => item.kind === "ip_adapter" && item.enabled).map(item => item.id)));
+      overrides.clear();
       for (const adapter of adapters.values()) adapter.dispose();
       adapters.clear();
       inheritedAdapters.clear();
       adapterHost.replaceChildren();
-      active = defaults === null ? selected.get(name) : new Set(features.filter(({id}) => defaults[id]).map(({id}) => id));
+      active = new Set(features.filter(({id, kind, enabled}) => defaults === null
+        ? kind === "ip_adapter" && enabled : defaults[id]).map(({id}) => id));
       detailerNote.textContent = features.some(item => item.id.startsWith("anima_detailer."))
         ? "Mask Detailer 使用参考图遮罩；In/Outpaint 共用原版分支，扩展量在工作流参数中设置。Hires 和放大沿用保存的模型、倍率与采样参数。"
         : "Inpaint / Mask Detailer 使用参考图遮罩，可在参考图预览中绘制；Outpaint 的四边扩展量及采样、放大参数沿用工作流设置。";
@@ -94,6 +113,7 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
           if (feature.kind === "ip_adapter") adapters.get(feature.branch).show(input.checked);
         };
         input.addEventListener("change", () => {
+          overrides.set(feature.id, input.checked);
           if (input.checked) active.add(feature.id); else active.delete(feature.id);
           apply();
         });

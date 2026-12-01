@@ -1106,7 +1106,8 @@
       <h2 id="workflow-config-dialog-title"></h2>
       <p id="workflow-config-dialog-note" hidden></p>
       <label class="field" id="workflow-config-title-field">配置名称
-        <input id="workflow-config-title" maxlength="64" placeholder="例如 快速出图、精细修复">
+        <input id="workflow-config-title" maxlength="64" placeholder="例如 快速出图、精细修复" aria-describedby="workflow-config-title-help">
+        <small id="workflow-config-title-help" class="section-note">1–64 个字符，可用中文、英文字母、数字、空格、短横线和下划线等。禁止使用 <code>&lt; &gt; : &quot; / \ | ? *</code>、控制字符和 CON、NUL 等系统保留名。名称末尾不能用 <code>.</code>。</small>
       </label>
       <label class="toggle" id="workflow-config-overwrite-field" hidden>
         <input type="checkbox" id="workflow-config-overwrite"> 覆盖同名配置

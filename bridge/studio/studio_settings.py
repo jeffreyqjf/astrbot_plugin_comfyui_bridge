@@ -40,6 +40,7 @@ from ..workflows.anima_aio import (
     aio_options,
     aio_workflow,
 )
+from ..workflows.anima_settings import branch_groups
 from ..workflows.controlnet import (
     PROFILE_FIELDS,
     controlnet_adjustments,
@@ -832,7 +833,7 @@ class StudioSettings:
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
 
-    def task_inputs(self, workflow):
+    def task_inputs(self, workflow, *, profile=None):
         full_h3 = workflow.name == H3_SEED_FULL
         reference = bool(workflow.image_inputs) or workflow.name == AIO_WORKFLOW or (
             workflow.name in H3_WORKFLOWS and "5" in workflow.active
@@ -841,12 +842,15 @@ class StudioSettings:
             len(workflow.image_inputs) <= 1 or workflow.shared_reference
         )
         image_workflow = workflow
-        if workflow.name == AIO_WORKFLOW:
-            _, _, graph, settings, _, mapping = self._read(AIO_WORKFLOW)
-            image_workflow = aio_workflow(graph, settings, True, mapping=mapping)
-        if workflow.name in DETAILER_WORKFLOWS:
-            _, _, graph, settings, _, mapping = self._read(workflow.name)
-            if "v40" in settings:
+        if workflow.name in DETAILER_WORKFLOWS | {AIO_WORKFLOW}:
+            if profile is None:
+                _, _, graph, settings, _, mapping = self._read(workflow.name)
+            else:
+                graph, settings = profile
+                mapping = workflow.mapping
+            if workflow.name == AIO_WORKFLOW:
+                image_workflow = aio_workflow(graph, settings, True, mapping=mapping)
+            elif "v40" in settings:
                 branches = ANIMA_DETAILER_TASK_BRANCHES if workflow.name == ANIMA_DETAILER_WORKFLOW else DETAILER_TASK_BRANCHES
                 image_workflow = v40_workflow(workflow.name, graph, settings, mapping, {branch: True for branch in branches.values()})
         mask = any(
@@ -868,6 +872,16 @@ class StudioSettings:
             "video_duration": timing.describe() if timing else None,
             "h3_toolbox": toolbox_panels(workflow) if workflow.name in TOOLBOX_WORKFLOWS else None,
             "features": workbench_features(workflow),
+        }
+
+    def _workflow_summary(self, workflow, *, profile=None):
+        return {
+            **workflow.describe(),
+            "output_location": workflow.output_location(self.service.image_reviews.pending_folder(self.service.archive.default_folder)),
+            "task_inputs": self.task_inputs(workflow, profile=profile),
+            **({"supports_reference": "5" in workflow.active} if workflow.name in H3_WORKFLOWS else {}),
+            "sweep_lora_family": workflow.sweep_lora_family,
+            **({"kind": "auto_image", "requires_image": False} if workflow.name == AIO_WORKFLOW else {}),
         }
 
     async def get(self):
@@ -894,14 +908,8 @@ class StudioSettings:
                 {
                     "workflows": [
                         {
-                            **workflow.describe(),
-                            "output_location": workflow.output_location(self.service.image_reviews.pending_folder(self.service.archive.default_folder)),
+                            **self._workflow_summary(workflow),
                             "controlnets": controlnet_capabilities(workflow.name, control_profiles),
-                            "task_inputs": self.task_inputs(workflow),
-                            **({"supports_reference": True}
-                               if workflow.name in H3_WORKFLOWS and "5" in workflow.active else {}),
-                            "sweep_lora_family": workflow.sweep_lora_family,
-                            **({"kind": "auto_image", "requires_image": False} if workflow.name == AIO_WORKFLOW else {}),
                         }
                         for workflow in self.service.workflows.values()
                     ],
@@ -1160,8 +1168,14 @@ class StudioSettings:
         try:
             await self.service.initialize()
             async with self.service.workflow_lock:
-                directory = self._config_directory(request.query.get("workflow"))
-                return json_response({"names": self._config_names(directory)})
+                name = request.query.get("workflow")
+                directory = self._config_directory(name)
+                result = {"names": self._config_names(directory)}
+                if request.query.get("task") == "1":
+                    current = read_profile(workflow_path(self.service.workflow_dir, name))
+                    canvas = read_profile(self.anima.canvas_source()) if name == ANIMA_WORKFLOW else None
+                    result["revision"] = workflow_revision(current, canvas)
+                return json_response(result)
         except (OSError, ValueError, TypeError, RecursionError) as exc:
             return error_response(str(exc), status_code=400)
 
@@ -1190,6 +1204,7 @@ class StudioSettings:
                 raise WorkflowError("请选择工作流配置操作。")
             await self.service.initialize()
             name, action = data.get("workflow"), data["action"]
+            task_only = data.get("task") is True
             async with self.service.workflow_lock:
                 directory = self._config_directory(name)
                 path = self._config_path(directory, data.get("name"))
@@ -1251,17 +1266,24 @@ class StudioSettings:
                             raise WorkflowError("Anima 画布目录无效。")
                         canvas_dir.mkdir(exist_ok=True)
                         files[workflow_path(canvas_dir, name)] = canvas_raw
-                    described = await self.anima.describe_profile(
-                        workflow_revision(raw, canvas_raw), graph, settings, incoming, cached=True,
-                    )
+                    revision = workflow_revision(raw, canvas_raw)
+                    if task_only:
+                        described = {"revision": revision, "branches": self.anima.describe_branches(settings, branch_groups(incoming))}
+                    else:
+                        described = await self.anima.describe_profile(revision, graph, settings, incoming)
                 else:
                     if name == LIGHTNING_WORKFLOW:
                         add_lightning_output_nodes(graph)
                         candidate = workflow_from_profile(name, profile, candidate.mapping)
-                    schemas = await self._node_schemas(
-                        candidate, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS else None, cached=True,
-                    )
-                    described = self._describe(workflow_revision(raw), settings, candidate, schemas, graph)
+                    revision = workflow_revision(raw)
+                    if task_only:
+                        described = {"revision": revision, "branches": self._workflow_branches(settings, candidate, graph)}
+                    else:
+                        schemas = await self._node_schemas(
+                            candidate, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS else None, cached=True,
+                        )
+                        described = self._describe(revision, settings, candidate, schemas, graph)
+                summary = self._workflow_summary(candidate, profile=(graph, settings))
                 async with self.service.state_lock:
                     timeouts = self.service.updated_qq_timeouts(candidate, saved["qq_timeout_seconds"])
                     if timeouts != self.service.qq_timeouts:
@@ -1273,9 +1295,6 @@ class StudioSettings:
                         canvas is not None and read_profile(self.anima.canvas_source()) != canvas
                     ):
                         return error_response("工作流已更新，请刷新参数页后重试。", status_code=409)
-                    summary = candidate.describe()
-                    if name == AIO_WORKFLOW:
-                        summary.update(kind="auto_image", requires_image=False)
                     response = json_response({"settings": described, "workflow": summary, "name": path.stem})
                     replace_workflow_files({path: data for path, data in files.items() if path != live or data != current})
                     self.service.workflows[name] = candidate
@@ -2848,6 +2867,24 @@ class StudioSettings:
         ):
             low["start_at_step"] = high["end_at_step"]
 
+    @staticmethod
+    def _workflow_branches(settings, workflow, raw_graph):
+        if workflow.name in V40_WORKFLOWS and "v40" in settings:
+            return [
+                {"id": key, "title": branch_title(workflow.name, key, row["title"]),
+                 "category": row["category"], "enabled": row["enabled"]}
+                for key, row in settings["v40"]["branches"].items()
+            ]
+        if workflow.name == WAI_WORKFLOW:
+            branches = wai_branches(settings)
+            return [
+                {"id": key, "title": title, "category": "Illustrious 生成阶段", "enabled": branches[key]}
+                for key, (title, _) in WAI_BRANCHES.items()
+            ]
+        if workflow.name == DETAILER_WORKFLOW and (switch := feet_switch(raw_graph)):
+            return [{"id": "feet", "title": "Feet ADetailer", "category": "局部修复", "enabled": switch["switch"]}]
+        return []
+
     def _describe(self, revision, settings, workflow, schemas, raw_graph=None):
         data = {
             "revision": revision,
@@ -2856,7 +2893,7 @@ class StudioSettings:
             "output_location": workflow.output_location(self.service.image_reviews.pending_folder(self.service.archive.default_folder)),
             "short_name": self.service.workflow_short_name(workflow.name),
             "kind": "auto_image" if workflow.name == AIO_WORKFLOW else workflow.kind,
-            "branches": [],
+            "branches": self._workflow_branches(settings, workflow, raw_graph),
             "task_features": workbench_features(workflow),
             "fields": list(self._fields(workflow, schemas, settings, raw_graph).values()),
             "positive_prefix": settings.get("positive_prefix", ""),
@@ -2870,22 +2907,6 @@ class StudioSettings:
 
         if workflow.name in V40_WORKFLOWS and "v40" in settings:
             data["image_inputs"] = [field.label() for field in workflow.image_inputs]
-            data["branches"] = [
-                {"id": key, "title": branch_title(workflow.name, key, row["title"]), "category": row["category"], "enabled": row["enabled"]}
-                for key, row in settings["v40"]["branches"].items()
-            ]
-        elif workflow.name == WAI_WORKFLOW:
-            branches = wai_branches(settings)
-            data["branches"] = [
-                {"id": key, "title": title, "category": "Illustrious 生成阶段", "enabled": branches[key]}
-                for key, (title, _) in WAI_BRANCHES.items()
-            ]
-        elif workflow.name == DETAILER_WORKFLOW:
-            switch = feet_switch(raw_graph)
-            if switch:
-                data["branches"] = [{
-                    "id": "feet", "title": "Feet ADetailer", "category": "局部修复", "enabled": switch["switch"],
-                }]
         elif workflow.name in SEGMENTED_VIDEO_WORKFLOWS:
             data["svi_lora_files"] = svi_lora_files(schemas)
         return data
@@ -2897,7 +2918,7 @@ class StudioSettings:
             await self.service.initialize()
             _, revision, graph, settings, workflow, _ = await asyncio.to_thread(self._read, request.query.get("name"))
             schemas = await self._node_schemas(
-                workflow, graph if workflow.name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS else None,
+                workflow, graph if workflow.name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS else None, cached=True,
             )
             return json_response(self._describe(revision, settings, workflow, schemas, graph))
         except (OSError, ValueError, KeyError, ComfyError) as exc:
@@ -2952,7 +2973,7 @@ class StudioSettings:
                 if payload.get("revision") != revision:
                     return error_response("工作流已更新，请刷新后重试。", status_code=409)
                 schemas = await self._node_schemas(
-                    workflow, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS else None,
+                    workflow, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS else None, cached=True,
                 )
                 fields = self._fields(workflow, schemas, settings, graph)
                 changes = payload["changes"]
@@ -3042,7 +3063,7 @@ class StudioSettings:
                         else (),
                     )
                 if name == H3_SEED_FULL and "h3_v3.mode" in changes:
-                    schemas = await self._node_schemas(candidate)
+                    schemas = await self._node_schemas(candidate, cached=True)
                 before = read_profile(path)
                 if workflow_revision(before) != revision:
                     return error_response("工作流已更新，请刷新后重试。", status_code=409)

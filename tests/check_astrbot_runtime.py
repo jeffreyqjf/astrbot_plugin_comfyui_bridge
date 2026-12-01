@@ -29,6 +29,64 @@ class PluginContext:
         self.routes.update((method, path) for method in methods)
 
 
+async def check_task_workflow_configs(instance):
+    from urllib.parse import unquote
+
+    from astrbot.api.web import PluginRequest, bind_request_context
+    from starlette.requests import Request
+
+    route = "studio/workflow/configs"
+
+    async def call(method, path=route, *, query=b"", payload=None):
+        async def receive():
+            return {"type": "http.request", "body": json.dumps(payload).encode()}
+
+        incoming = Request({"type": "http", "method": method, "path": "/" + path, "headers": [],
+                            "query_string": query}, receive)
+        with bind_request_context(PluginRequest(incoming, username="test")):
+            return await instance.remote_studio.routes[method, path]()
+
+    service = instance.service
+    with patch.object(service.client, "node_schemas", side_effect=AssertionError("Unnecessary schema fetch")):
+        for name in ("Advanced_Gemma_V40_AstrBot", "Anima_T2I_AstrBot"):
+            query = f"workflow={name}&task=1".encode()
+            initial = await call("GET", query=query)
+            assert initial.status_code == 200, initial.body
+            revision = json.loads(initial.body)["revision"]
+            payload = {"workflow": name, "name": "任务测试", "revision": revision}
+            saved = await call("POST", payload={**payload, "action": "save"})
+            assert saved.status_code == 200, saved.body
+            apply = {**payload, "action": "apply", "task": True}
+            conflict = await call("POST", payload={**apply, "revision": "outdated"})
+            assert conflict.status_code == 409, conflict.body
+            applied = await call("POST", payload=apply)
+            assert applied.status_code == 200, applied.body
+            data = json.loads(applied.body)
+            assert set(data["settings"]) == {"revision", "branches"}
+            assert data["settings"]["branches"]
+            assert data["workflow"]["task_inputs"] == instance.studio.task_inputs(service.workflows[name])
+            latest = await call("GET", query=query)
+            assert json.loads(latest.body)["revision"] == data["settings"]["revision"]
+    def schema(method, path):
+        assert method == "GET" and path.startswith("/object_info/"), (method, path)
+        return {unquote(path.removeprefix("/object_info/")): {"input": {}}}
+
+    for name, path in (("SDXL_Turbo_T2I_AstrBot", "studio/workflow"), ("Anima_T2I_AstrBot", "anima/settings")):
+        with patch.object(service.client, "schema_cache", {}), patch.object(service.client, "request", side_effect=schema) as requests:
+            opened = await call("GET", path, query=f"name={name}".encode())
+            assert opened.status_code == 200, opened.body
+            assert requests.await_count > 0
+            revision = json.loads(opened.body)["revision"]
+            before = requests.await_count
+            saved = await call("POST", path, payload={"workflow": name, "revision": revision, "changes": {},
+                                                      "branches": {}, "rebuild": False, "positive_prefix": "fixture",
+                                                      "use_canvas_seed": False})
+            assert saved.status_code == 200, saved.body
+            assert requests.await_count == before
+            assert json.loads(saved.body)["positive_prefix"] == "fixture"
+    print("PASS: task config apply skips schema fetches and settings saves reuse cached schemas")
+
+
 async def check_qq_reply_timeout(instance, module):
     from PIL import Image
 
@@ -922,6 +980,7 @@ async def check(root, archive, core, *, anima_workspace=None, anima_schemas=None
             graph = run.call_args.args[1]
             assert graph["16"]["inputs"]["seed"] == 3000
             assert graph["365"]["inputs"]["prompt"] == "A fox"
+        await check_task_workflow_configs(instance)
         print(f"Loaded {len(service.workflows)} workflows and {len(context.routes)} web routes.")
     finally:
         await instance.terminate()

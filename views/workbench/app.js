@@ -963,6 +963,7 @@ async function save(rebuild) {
   updateWorkflowConfigButtons();
   try {
     if (configName && !rebuild && !unsaved.length) {
+      message(`正在保存配置「${configName}」…`);
       await bridge.apiPost(workflowConfigRoute, {
         action: "update", name: configName, workflow: current.workflow, revision: current.revision,
       });
@@ -1581,7 +1582,10 @@ async function editWorkflowConfig(action) {
   const controls = [...get("settings").querySelectorAll("button, input, select, textarea")]
     .filter((control) => !control.disabled);
   controls.forEach((control) => { control.disabled = true; });
-  message(action === "apply" ? `正在应用配置「${name}」…` : "");
+  message({
+    apply: `正在应用配置「${name}」…`, save: `正在保存配置「${name}」…`,
+    rename: `正在重命名配置「${name}」…`, delete: `正在删除配置「${name}」…`,
+  }[action]);
   try {
     const result = await bridge.apiPost(workflowConfigRoute, {
       action, name, workflow: current.workflow, revision: current.revision, replace: configOverwrite.checked,
@@ -2363,6 +2367,7 @@ const queueMode = get("queue-create-mode");
 const queueWorkflow = get("queue-workflow");
 const queueConfig = get("queue-workflow-config");
 let queueConfigReady = Promise.resolve();
+let queueConfigRevision;
 let queueConfigError = "";
 let appliedQueueConfig;
 const queueConfigKey = name => `comfy-task-config:${name}`;
@@ -2392,11 +2397,13 @@ async function applyQueueConfig() {
   try {
     if (name) {
       if (unsaved.length) throw new Error("工作流参数尚未保存，请先保存或放弃更改。");
-      const route = animaRoute(workflow);
-      const settings = await bridge.apiGet(route ? route + "/settings" : "studio/workflow", {name: workflow});
-      const result = await bridge.apiPost(workflowConfigRoute, {action: "apply", workflow, name, revision: settings.revision});
-      const refreshed = await bridge.apiGet("studio");
-      Object.assign(studio.workflows.find(row => row.name === workflow), refreshed.workflows.find(row => row.name === workflow) ?? result.workflow);
+      createTaskMessage(`正在应用配置「${name}」…`);
+      queueConfigRevision ??= (await bridge.apiGet(workflowConfigRoute, {workflow, task: "1"})).revision;
+      const result = await bridge.apiPost(workflowConfigRoute, {
+        action: "apply", workflow, name, revision: queueConfigRevision, task: true,
+      });
+      queueConfigRevision = result.settings.revision;
+      Object.assign(studio.workflows.find(row => row.name === workflow), result.workflow);
       activeConfigs.set(workflow, result.name);
       appliedQueueConfig = {
         workflow, name, enabled: new Set(result.settings.branches.filter(branch => branch.enabled).map(branch => branch.id)),
@@ -2414,6 +2421,7 @@ async function applyQueueConfig() {
     rememberQueueConfig(workflow, name);
     createTaskMessage(name ? `已选用「${name}」，下次继续使用。` : "使用当前参数，可调整本次功能。");
   } catch (error) {
+    queueConfigRevision = undefined;
     queueConfigError = error.message;
     createTaskMessage(`配置未应用：${error.message}，请重新选择或选择当前参数。`, true);
   } finally {
@@ -2427,7 +2435,8 @@ async function loadQueueConfigs() {
   queueConfigError = "";
   queueWorkflow.disabled = queueConfig.disabled = get("queue-add").disabled = true;
   try {
-    const {names} = await bridge.apiGet(workflowConfigRoute, {workflow});
+    const {names, revision} = await bridge.apiGet(workflowConfigRoute, {workflow, task: "1"});
+    queueConfigRevision = revision;
     const cached = rememberedQueueConfig(workflow);
     queueConfig.replaceChildren(new Option("当前参数（自行调整）", ""), ...names.map(name => new Option(name, name)));
     if (cached && !names.includes(cached)) queueConfig.add(new Option(`${cached}（已失效，请重新选择）`, cached));
@@ -2442,7 +2451,8 @@ async function loadQueueConfigs() {
   }
 }
 queueConfig.addEventListener("change", () => {
-  saveRichTaskDraft(queueMode.value, rememberedQueueConfig(queueWorkflow.value));
+  clearTimeout(draftTimer);
+  saveRichTaskDraft(queueMode.value);
   queueConfigReady = applyQueueConfig().then(async () => {
     queueWorkflow.disabled = queueConfig.disabled = get("queue-add").disabled = true;
     try { await restoreRichTaskDraft(); }
@@ -2450,6 +2460,7 @@ queueConfig.addEventListener("change", () => {
       queueWorkflow.disabled = queueConfig.disabled = false;
       get("queue-add").disabled = Boolean(queueConfigError) || queueWriting;
     }
+    saveTaskDraft();
   });
 });
 const queueLora = get("queue-lora");
@@ -2629,7 +2640,7 @@ async function resolveCommandControls() {
   const hasReference = commandHasReference();
   if (!command) {
     commandControlsRequest = undefined;
-    saveRichTaskDraft("command", "");
+    saveRichTaskDraft("command");
     renderTaskControlnets(null);
     return true;
   }
@@ -2643,7 +2654,7 @@ async function resolveCommandControls() {
     if (request !== commandControlsRequest || queueMode.value !== "command"
         || command !== queueCommand.value.trim() || hasReference !== commandHasReference()) return false;
     const changed = taskControlWorkflow !== workflow;
-    if (changed) saveRichTaskDraft("command", "");
+    if (changed) saveRichTaskDraft("command");
     renderTaskControlnets(workflow, inputs);
     if (changed) await restoreRichTaskDraft();
     if (taskInputs.h3_prompt) await h3Prompt.show(workflow, positive);
@@ -2857,7 +2868,7 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
     });
     branches.append(row);
   }
-  taskFeatures.configure(selectedName, features, defaults);
+  taskFeatures.configure(features, defaults);
   const status = get("queue-controlnet-config-status");
   status.textContent = studio.controlnet_profile_error || "";
   status.hidden = !status.textContent;
@@ -3086,18 +3097,12 @@ function saveTaskDraft(mode = queueMode.value) {
     });
     return;
   }
-  const saved = taskMemory.read(`workflow:${taskMemoryWorkflow}`);
-  const value = {config: rememberedQueueConfig(taskMemoryWorkflow)};
+  const value = {config: rememberedQueueConfig(taskMemoryWorkflow), featureOverrides: taskFeatures.featureOverrides()};
   for (const id of rememberedFields) {
     if (!taskInputs.presets && queuePresetFields.includes(id)) continue;
     value[`field:${id}`] = get(id).value;
   }
   for (const [id, input] of queueLoras) if (Number.isFinite(input.valueAsNumber)) value[`lora:${id}`] = input.valueAsNumber;
-  if (queueConfig.value) {
-    for (const [key, checked] of Object.entries(saved)) if (key.startsWith("feature:")) value[key] = checked;
-  } else {
-    for (const input of get("queue-features").querySelectorAll("[data-feature]")) value[`feature:${input.dataset.feature}`] = input.checked;
-  }
   for (const [branch, settings] of taskControlnets) for (const field of ["type", "profile", "mode"]) value[`control:${branch}:${field}`] = settings[field].value;
   value["open:queue-lora"] = queueLora.open;
   taskMemory.save(`workflow:${taskMemoryWorkflow}`, value);
@@ -3108,19 +3113,17 @@ function richDraftKey(mode) {
   return workflow ? `${mode}:${workflow}` : "";
 }
 
-function saveRichTaskDraft(mode, config = queueConfig.value) {
+function saveRichTaskDraft(mode) {
   const key = richDraftKey(mode);
   if (!key || !["simple", "command"].includes(mode) || restoringTaskMemory || queueConfigError || queueConfig.disabled) return;
   const controls = Object.fromEntries([...taskControlnets].map(([branch, row]) => [branch, {
     type: row.type.value, profile: row.profile.value, mode: row.mode.value, source: row.source,
     values: Object.fromEntries(row.adjustments.map(input => [input.dataset.controlValue, input.value])),
   }]));
-  const features = Object.fromEntries([...get("queue-features").querySelectorAll("[data-feature]")]
-    .map(input => [input.dataset.feature, input.checked]));
   const final = Object.fromEntries([...get("queue-h3-final").querySelectorAll("[data-final]")]
     .map(input => [input.dataset.final, input.value]));
   taskMemory.saveDraft(key, {
-    config, reference: imageReviews.referenceDraft(), controls, features, final,
+    reference: imageReviews.referenceDraft(), controls, featureOverrides: taskFeatures.featureOverrides(), final,
     nsfw: get("queue-image-nsfw").checked, regional: taskFeatures.draft(),
     toolbox: mode === "simple" ? h3Toolbox.draft() : undefined, h3Media: h3Media.draft(),
   });
@@ -3137,12 +3140,15 @@ async function restoreRichTaskDraft() {
   try {
     imageReviews.restoreReference(draft?.reference);
     if (!get("queue-image-nsfw").disabled) get("queue-image-nsfw").checked = Boolean(draft?.nsfw);
-    for (const input of get("queue-features").querySelectorAll("[data-feature]")) {
-      const checked = draft?.features?.[input.dataset.feature];
-      if ((mode === "command" || draft?.config === queueConfig.value) && typeof checked === "boolean" && checked !== input.checked) {
-        input.checked = checked;
-        input.dispatchEvent(new Event("change"));
-      }
+    const memory = mode === "simple" ? taskMemory.read(`workflow:${queueWorkflow.value}`) : {};
+    const overrides = draft?.featureOverrides ?? memory.featureOverrides;
+    if (overrides) taskFeatures.restoreFeatureChoices(overrides);
+    else if (draft?.features && (mode === "command" || draft.config === queueConfig.value)) {
+      taskFeatures.restoreFeatureChoices(draft.features, {legacy: true});
+    } else if (mode === "simple" && !queueConfig.value) {
+      const choices = Object.fromEntries(Object.entries(memory).filter(([key]) => key.startsWith("feature:"))
+        .map(([key, checked]) => [key.slice("feature:".length), checked]));
+      taskFeatures.restoreFeatureChoices(choices, {legacy: true});
     }
     for (const [branch, row] of taskControlnets) {
       const saved = draft?.controls?.[branch];
@@ -3209,12 +3215,6 @@ async function restoreTaskDraft() {
     }
     await h3Toolbox.restorePrompt();
     if (!current()) return;
-    if (queueMode.value === "simple" && !queueConfig.value) {
-      for (const input of get("queue-features").querySelectorAll("[data-feature]")) {
-        const checked = value[`feature:${input.dataset.feature}`];
-        if (typeof checked === "boolean" && checked !== input.checked) { input.checked = checked; input.dispatchEvent(new Event("change", {bubbles: true})); }
-      }
-    }
     for (const [branch, settings] of taskControlnets) for (const field of ["type", "profile", "mode"]) {
       restore(settings[field], value[`control:${branch}:${field}`]);
       settings[field].dispatchEvent(new Event("change", {bubbles: true}));

@@ -290,10 +290,10 @@ class AnimaSettings(LoraSettings):
             "reference_source": workflow.reference_source,
         }
 
-    def _describe(self, revision, graph, settings, canvas, schemas):
+    @staticmethod
+    def describe_branches(settings, branches):
         switches = settings.get("branches", {})
-        branches = branch_groups(canvas)
-        groups = [
+        return [
             {
                 "id": key,
                 "title": title,
@@ -302,6 +302,10 @@ class AnimaSettings(LoraSettings):
             }
             for key, (title, nodes) in branches.items()
         ]
+
+    def _describe(self, revision, graph, settings, canvas, schemas):
+        branches = branch_groups(canvas)
+        groups = self.describe_branches(settings, branches)
         fields = all_fields(graph, canvas, schemas)
         node_groups = {
             str(node["id"]): key
@@ -378,12 +382,15 @@ class AnimaSettings(LoraSettings):
             )
         return json.loads(stdout)
 
-    async def describe_profile(self, revision, graph, settings, canvas, *, cached=False):
+    async def _settings_schemas(self, graph, canvas):
         node_types = {node["class_type"] for node in graph.values()}
         node_types.update(
             node["type"] for node in canvas["nodes"] if node["mode"] == 4 and node.get("widgets_values_named")
         )
-        schemas = await self.service.client.node_schemas(node_types, cached=cached)
+        return await self.service.client.node_schemas(node_types, cached=True)
+
+    async def describe_profile(self, revision, graph, settings, canvas):
+        schemas = await self._settings_schemas(graph, canvas)
         return await asyncio.to_thread(self._describe, revision, graph, settings, canvas, schemas)
 
     async def get(self):
@@ -630,7 +637,10 @@ class AnimaSettings(LoraSettings):
                 revision, graph, settings, canvas = self._read()
                 if payload.get("revision") != revision:
                     return error_response("工作流已更新，请刷新参数页后重试。", status_code=409)
-                schemas = await self.service.client.request("GET", "/object_info")
+                if payload.get("rebuild") is True or payload.get("branches"):
+                    schemas = await self.service.client.request("GET", "/object_info")
+                else:
+                    schemas = await self._settings_schemas(graph, canvas)
                 profile, workflow = await self._prepare(payload, graph, settings, canvas, schemas)
                 before = read_profile(self.path)
                 canvas_raw = read_profile(self.canvas_source())
