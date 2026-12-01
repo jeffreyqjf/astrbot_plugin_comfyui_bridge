@@ -239,6 +239,16 @@
               <input id="lora-default-strength" type="number" min="-100" max="100" step="any" required>
               <small>命令省略权重时和遍历 LoRA 时使用。</small>
             </label>
+            <div id="lora-tag-presets" class="lora-tag-presets">
+              <label class="field">默认触发词预设
+                <select id="lora-tag-preset"></select>
+              </label>
+              <div class="row-actions">
+                <input id="lora-tag-preset-name" maxlength="40" aria-label="新建触发词预设名称" placeholder="输入预设名称">
+                <button type="button" id="lora-tag-preset-add">新增预设</button>
+                <button type="button" id="lora-tag-preset-remove" class="image-delete-action" hidden>删除预设</button>
+              </div>
+            </div>
             <label class="field">随正向提示词发送
               <textarea id="lora-tag-text" rows="4" maxlength="1000" spellcheck="false" placeholder="例如 watercolor, soft lighting"></textarea>
             </label>
@@ -252,7 +262,7 @@
                 <button type="button" id="lora-preview-select">从图集选图</button>
               </div></div>
             </div>
-            <small class="section-note">留空保存可停用插件补词。恢复默认可重新使用 LoRA 自带的触发词。</small>
+            <small class="section-note">保存后使用当前选中的预设。触发词留空可停用这套预设的补词。</small>
             <p id="lora-tag-error" role="alert" class="error" hidden></p>
             <footer>
               <button type="button" id="lora-tag-cancel">取消</button>
@@ -537,6 +547,18 @@
                   </div>
                 </details>
               </div>
+              <div data-image-batch-slot>
+                <div id="image-batch" class="image-batch">
+                  <button type="button" id="image-batch-toggle" aria-controls="image-batch-actions" aria-expanded="false">批量选择</button>
+                  <div id="image-batch-actions" class="row-actions" hidden>
+                    <small id="image-batch-count" role="status"></small>
+                    <button type="button" id="image-batch-page">全选本页</button>
+                    <button type="button" id="image-batch-clear">清空选择</button>
+                    <button type="button" id="image-batch-move" class="primary">移动</button>
+                    <button type="button" id="image-batch-delete" class="image-delete-action">删除</button>
+                  </div>
+                </div>
+              </div>
               <p id="image-review-empty" class="image-gallery-empty" hidden>暂无待评价图片。</p>
               <div id="image-review-jobs"></div>
               <nav id="image-review-pages" class="image-pages" aria-label="待评价任务分页" hidden></nav>
@@ -575,6 +597,7 @@
                 <label class="field">生成时间<select id="image-gallery-sort"><option value="newest">最新优先</option><option value="oldest">最早优先</option></select></label>
                 <button type="button" id="image-gallery-thumbnails">生成缺失缩略图</button>
               </div>
+              <div data-image-batch-slot></div>
               <p id="image-gallery-thumbnail-status" role="status"></p>
               <div id="image-gallery-grid" class="review-grid"></div>
               <p id="image-gallery-empty" class="image-gallery-empty" hidden>暂无收藏图片。</p>
@@ -590,6 +613,7 @@
                   <option value="unevaluated">待评价</option><option value="favourite">收藏</option><option value="pass">Pass</option>
                 </select>
               </label>
+              <div data-image-batch-slot></div>
               <p id="control-gallery-status" role="status"></p>
               <div id="control-gallery-grid" class="review-grid"></div>
               <nav id="control-gallery-pages" class="image-pages" aria-label="控制图集分页" hidden></nav>
@@ -724,7 +748,7 @@
         <dialog id="image-delete-dialog" aria-labelledby="image-delete-title">
           <h2 id="image-delete-title">删除图片</h2>
           <p id="image-delete-name"></p>
-          <p>仅删除当前图片，关联原图及其他结果不会一同删除。</p>
+          <p>删除范围为已选图片。</p>
           <p>删除归档中的原图后无法在工作台恢复。</p>
           <p id="image-delete-status" role="status"></p>
           <footer>

@@ -579,6 +579,8 @@ async def check_queue_loras(instance, root, name):
         with bind_request_context(PluginRequest(incoming, username="remote")):
             return await instance.remote_studio.routes[method, route]()
 
+    entries["alpha"].update(tag_presets={"制服": "uniform trigger", "便装": ""},
+                            tag_preset="便装")
     options = {"input": {"required": {"lora_name": [[row["filename"] for row in entries.values()]]}}}
     with patch.object(studio.lora_families["illustrious"], "lora_catalog", return_value=entries), patch.object(
         service.client, "request", return_value={"LoraLoader": options}
@@ -588,6 +590,11 @@ async def check_queue_loras(instance, root, name):
         catalog = await call("GET", "studio/queue/loras", f"workflow={name}".encode())
         assert catalog.status_code == 200, catalog.body
         assert [row["id"] for row in json.loads(catalog.body)["entries"]] == list(entries)
+        assert json.loads(catalog.body)["entries"][0]["tag_presets"] == ["制服", "便装"]
+        variants = await studio._queue_lora_variants(service.workflows[name], [{"id": "alpha", "tag_preset": "制服"}],
+                                                     False, 1, {})
+        assert "uniform trigger" in variants[0].positive_prefix
+        assert entries["alpha"]["tag"] == ""
         stacked = [{"id": "alpha", "strength": 0.4}, {"id": "style", "strength": -0.25}]
         response = await call("POST", "studio/queue", data={"workflow": name, "positive": "fixture", "loras": stacked})
         assert response.status_code == 200, response.body
@@ -806,6 +813,36 @@ async def check_gallery_export(instance, root):
         assert page["total"] == 1 and page["assets"][0]["type"] == control_type
     (reviews.root / "pass" / "NSFW" / "自定义" / "原图.png").unlink()
     assert (await export("images", "pass")).status_code == 400
+
+    async def batch(data, username="test"):
+        route = "studio/images/batch"
+
+        async def receive():
+            return {"type": "http.request", "body": json.dumps(data).encode()}
+
+        incoming = Request({"type": "http", "method": "POST", "path": f"/api/{route}", "headers": [],
+                            "query_string": b""}, receive)
+        with bind_request_context(PluginRequest(incoming, username=username)):
+            return await instance.remote_studio.routes["POST", route]()
+
+    payload = {"kind": "images", "source": "favourite", "action": "move", "destination": "pass"}
+    assert (await batch({**payload, "ids": [f"{job}:1", f"{job}:1"]})).status_code == 400
+    assert (await batch({**payload, "ids": [f"{job}:1"]}, username=None)).status_code == 401
+    moved = json.loads((await batch({**payload, "ids": [f"{job}:1", "missing:1"]})).body)
+    assert moved["completed"] == [f"{job}:1"] and [row["id"] for row in moved["failed"]] == ["missing:1"]
+    assert reviews.read(f"{job}:1", True, 1000000, state="pass")[1] == pixels
+    deleted = json.loads((await batch({"kind": "images", "source": "pass", "action": "delete", "ids": [f"{job}:1"]})).body)
+    assert deleted == {"completed": [f"{job}:1"], "failed": []}
+    pose = control_archive.record(job, "openpose", 0, pixels, control_type="openpose")["asset_id"]
+    payload = {"kind": "controls", "source": "unevaluated", "ids": [pose]}
+    moved = json.loads((await batch({**payload, "action": "move", "destination": "favourite"})).body)
+    assert moved == {"completed": [pose], "failed": []}
+    stale = json.loads((await batch({**payload, "action": "delete"})).body)
+    assert not stale["completed"] and stale["failed"][0]["id"] == pose
+    assert control_archive.lookup(pose)["state"] == "favourite"
+    removed = json.loads((await batch({**payload, "source": "favourite", "action": "delete"})).body)
+    assert removed == {"completed": [pose], "failed": []}
+    print("PASS: image batch operations report per-item failures and reject stale control states")
 
 
 async def check_controlnet_profiles(instance, root, name):

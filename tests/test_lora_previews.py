@@ -49,6 +49,40 @@ class LoraPreviewTests(unittest.TestCase):
             self.assertEqual(catalog["custom/selected"]["tag"], "legacy tag")
             self.assertEqual(catalog["custom/unused"]["sha256"], "")
 
+    def test_trigger_presets_preserve_the_base_tag_and_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = root / "models/loras/custom/style.safetensors"
+            model.parent.mkdir(parents=True)
+            header = json.dumps({"__metadata__": {"modelspec.trigger_phrase": "model tag"}, "lora_test": {}}).encode()
+            model.write_bytes(len(header).to_bytes(8, "little") + header)
+            service = SimpleNamespace(config={"anima_workspace": str(root)}, data_dir=root)
+            settings = LoraSettings(service, "custom", "custom")
+            identity = "custom/style"
+            original = settings._get_lora_order(light=True, selected=identity)
+            update = {"id": identity, "light": "1", "revision": original["revision"],
+                      "tag": "legacy tag", "tag_presets": {"items": {"制服": "uniform", "便装": "casual"}, "active": "便装"}}
+            selected = settings._update_lora_order(update)
+            entry = selected["entries"][0]
+            self.assertEqual((entry["tag"], entry["tag_override"]), ("casual", "legacy tag"))
+            self.assertIsNone(settings._update_lora_order(update))
+            with patch.object(settings, "_lora_sha256", side_effect=AssertionError("task listing must not hash")):
+                self.assertEqual(set(settings.task_catalog()[identity]["tag_presets"]), {"制服", "便装"})
+            alternative = {"id": identity, "tag_preset": "制服"}
+            rows = settings.parse_loras([alternative], settings.generation_catalog([alternative]))
+            self.assertEqual(rows[0]["tag_preset"], "制服")
+            with self.assertRaises(WorkflowError):
+                settings.generation_catalog([{"id": identity, "tag_preset": "不存在"}])
+            backup = settings.saved_tags()
+            settings.lora_order_path.unlink()
+            self.assertEqual(settings.import_tags(backup)["presets"], 2)
+            effective = settings.lora_catalog()[identity]
+            self.assertEqual((effective["tag"], effective["tag_override"]), ("casual", "legacy tag"))
+            fresh = settings._get_lora_order()
+            settings._update_lora_order({"id": identity, "revision": fresh["revision"],
+                                         "tag_presets": {**backup["tag_presets"][identity], "active": None}})
+            self.assertEqual(settings.lora_catalog()[identity]["tag"], "legacy tag")
+
     def test_previews_survive_settings_and_fast_catalog_in_each_family(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -34,6 +34,7 @@ LORA_CATEGORY_FOLDERS = {
     "o": "O", "other": "O", "others": "O", "其他": "O",
 }
 LORA_TAG_LIMIT = 1000
+LORA_TAG_PRESET_LIMIT = 20
 LORA_SETTINGS_LIMIT = 2 * 1024 * 1024
 
 
@@ -70,7 +71,7 @@ class LoraSettings:
             _, legacy, tags, _, _ = self._read_lora_settings()
             if legacy:
                 _, _, _, tags, _, _ = self._load_lora_catalog()
-        return {"version": 1, "tags": tags}
+            return self._tag_file(tags)
 
     def _read_lora_settings(self):
         try:
@@ -104,6 +105,42 @@ class LoraSettings:
         previews = saved.get("previews", {}) if isinstance(saved, dict) else {}
         return {key: value for key, value in previews.items() if isinstance(value, str)} if isinstance(previews, dict) else {}
 
+    @classmethod
+    def _tag_preset_settings(cls, value):
+        if not isinstance(value, dict) or value.keys() != {"items", "active"}:
+            raise WorkflowError("LoRA 触发词预设格式无效。")
+        items, active = value["items"], value["active"]
+        if not isinstance(items, dict) or len(items) > LORA_TAG_PRESET_LIMIT:
+            raise WorkflowError(f"每个 LoRA 最多保存 {LORA_TAG_PRESET_LIMIT} 条触发词预设。")
+        names = set()
+        for name in items:
+            if (not isinstance(name, str) or not 1 <= len(name) <= 40 or name != name.strip()
+                    or not name.isprintable() or name.casefold() in names):
+                raise WorkflowError("触发词预设名称须为 1 到 40 个可显示字符，且不能重名。")
+            names.add(name.casefold())
+        if active is not None and (not isinstance(active, str) or active not in items):
+            raise WorkflowError("请选择可用的 LoRA 默认触发词预设。")
+        return {"items": {name: cls._lora_tag(tag) for name, tag in items.items()}, "active": active}
+
+    def _read_tag_presets(self):
+        try:
+            saved = json.loads(self.lora_order_path.read_bytes())
+        except (OSError, ValueError):
+            return {}
+        rows = saved.get("tag_presets") if isinstance(saved, dict) else None
+        presets = {}
+        if isinstance(rows, dict):
+            for key, row in rows.items():
+                try:
+                    presets[key] = self._tag_preset_settings(row)
+                except WorkflowError:
+                    continue
+        return presets
+
+    def _tag_file(self, tags):
+        presets = self._read_tag_presets()
+        return {"version": 1, "tags": tags, **({"tag_presets": presets} if presets else {})}
+
     @staticmethod
     def _preview(value):
         if value is None or value == "":
@@ -114,11 +151,14 @@ class LoraSettings:
             raise WorkflowError("请选择有效的 LoRA 图集预览图。")
         return value
 
-    def _write_lora_settings(self, order, legacy, tags, categories, strengths, *, previews=None):
+    def _write_lora_settings(self, order, legacy, tags, categories, strengths, *, previews=None, presets=None):
         temp = self.lora_order_path.with_suffix(".tmp")
         if temp.resolve() != temp.absolute():
             raise WorkflowError("LoRA 设置临时文件必须位于插件数据目录。")
         data = {"order": order, "tags_by_sha256": tags}
+        presets = self._read_tag_presets() if presets is None else presets
+        if presets:
+            data["tag_presets"] = presets
         previews = self._read_previews() if previews is None else previews
         if previews:
             data["previews"] = previews
@@ -186,6 +226,7 @@ class LoraSettings:
     def _load_lora_catalog(self, *, hash_files=True, cached_hashes=False):
         order, legacy, tags, categories, strengths = self._read_lora_settings()
         previews = self._read_previews()
+        presets = self._read_tag_presets()
         root = (self.workspace / "models/loras").resolve() / self.family
         if root.resolve() != root:
             raise WorkflowError("LoRA 分类目录必须位于 ComfyUI 的 models/loras 下。")
@@ -244,6 +285,9 @@ class LoraSettings:
                 "default_strength": strengths.get(key, 1),
                 "preview": previews.get(key, ""),
             }
+            preset_row = presets.get(key)
+            catalog[key].update(tag_presets=preset_row["items"] if preset_row else {},
+                                tag_preset=preset_row["active"] if preset_row else None)
         self.lora_headers = {path: item for path, item in self.lora_headers.items() if path in scanned}
         self.lora_versions = versions
         if hash_files is True:
@@ -265,8 +309,11 @@ class LoraSettings:
             code = entry["category"]
             counts[code] += 1
             override = tags.get(entry["sha256"])
-            entry.update(number=f"{code}{counts[code]}", tag=entry["default_tag"] if override is None else override,
-                         tag_override=override)
+            active = entry.get("tag_preset")
+            tag = entry["default_tag"] if override is None else override
+            if active:
+                tag = entry["tag_presets"][active]
+            entry.update(number=f"{code}{counts[code]}", tag=tag, tag_override=override)
         return catalog
 
     def lora_catalog(self):
@@ -294,12 +341,14 @@ class LoraSettings:
 
     def _lora_order_snapshot(self, catalog, tags, *, light=False, legacy=None):
         entries = list(self._decorate_catalog(catalog, tags).values())
-        tag_file = {"version": 1, "tags": tags}
+        tag_file = self._tag_file(tags)
         revision_data = [entries, tag_file]
         if light:
             for entry in entries:
                 if entry["tag_override"] is None and entry["id"] in (legacy or {}):
-                    entry["tag"] = entry["tag_override"] = legacy[entry["id"]]
+                    entry["tag_override"] = legacy[entry["id"]]
+                    if not entry.get("tag_preset"):
+                        entry["tag"] = entry["tag_override"]
             revision_data = [[
                 [entry["id"], entry["category"], entry["default_strength"], entry["preview"], self.lora_versions[entry["id"]]]
                 for entry in entries
@@ -333,7 +382,12 @@ class LoraSettings:
             if not re.fullmatch(r"[0-9a-fA-F]{64}", sha256) or sha256.lower() in tags:
                 raise WorkflowError("LoRA 附带词 JSON 包含无效或重复的 SHA-256。")
             tags[sha256.lower()] = self._lora_tag(tag)
-        return tags
+        presets = data.get("tag_presets", {})
+        if not isinstance(presets, dict) or any(
+            not 1 <= len(key) <= 1024 or not key.isprintable() for key in presets
+        ):
+            raise WorkflowError("LoRA 预设备份的模型 ID 无效。")
+        return tags, {key: self._tag_preset_settings(row) for key, row in presets.items()}
 
     def import_tags(self, tags):
         return self._update_lora_order({"import_tags": tags}, check_revision=False)["imported"]
@@ -345,14 +399,20 @@ class LoraSettings:
             hashes = ({key} if "tag" in data and isinstance(key, str) else set()) if light and "import_tags" not in data else True
             catalog, order, legacy, tags, categories, strengths = self._load_lora_catalog(hash_files=hashes, cached_hashes=light)
             previews = self._read_previews()
+            presets = self._read_tag_presets()
             if check_revision and data.get("revision") != self._lora_order_snapshot(catalog, tags, light=light, legacy=legacy)["revision"]:
                 return None
             imported = None
             if "import_tags" in data:
-                incoming = self._parse_lora_tag_file(data["import_tags"])
+                incoming, imported_presets = self._parse_lora_tag_file(data["import_tags"])
                 matched = incoming.keys() & {entry["sha256"] for entry in catalog.values()}
                 imported = {"matched": len(matched), "missing": len(incoming) - len(matched)}
                 tags.update(incoming)
+                presets.update(imported_presets)
+                for key in imported_presets.keys() & catalog.keys():
+                    catalog[key].update(tag_presets=presets[key]["items"], tag_preset=presets[key]["active"])
+                if imported_presets:
+                    imported["presets"] = sum(len(row["items"]) for row in imported_presets.values())
             elif "order" in data:
                 order = data["order"]
                 if not isinstance(order, list) or any(not isinstance(key, str) for key in order):
@@ -362,7 +422,7 @@ class LoraSettings:
                 catalog = {key: catalog[key] for key in order}
             else:
                 key = data.get("id")
-                if not isinstance(key, str) or key not in catalog or not {"tag", "category", "default_strength", "preview"} & data.keys():
+                if not isinstance(key, str) or key not in catalog or not {"tag", "tag_presets", "category", "default_strength", "preview"} & data.keys():
                     raise WorkflowError("请选择目录中的 LoRA，并指定要修改的设置。")
                 if "category" in data:
                     code = data["category"]
@@ -388,7 +448,14 @@ class LoraSettings:
                         tags.pop(sha256, None)
                     else:
                         tags[sha256] = self._lora_tag(data["tag"])
-            self._write_lora_settings(order, legacy, tags, categories, strengths, previews=previews)
+                if "tag_presets" in data:
+                    row = self._tag_preset_settings(data["tag_presets"])
+                    if row["items"]:
+                        presets[key] = row
+                    else:
+                        presets.pop(key, None)
+                    catalog[key].update(tag_presets=row["items"], tag_preset=row["active"])
+            self._write_lora_settings(order, legacy, tags, categories, strengths, previews=previews, presets=presets)
             snapshot = self._lora_order_snapshot(catalog, tags, light=light, legacy=legacy)
             if imported is not None:
                 snapshot["imported"] = imported
@@ -451,6 +518,11 @@ class LoraSettings:
             if type(strength) not in (int, float) or not -100 <= strength <= 100:
                 raise WorkflowError("LoRA 强度必须是 -100 到 100 的数值。")
             row = {"id": key, "strength": strength}
+            if "tag_preset" in item:
+                preset = item["tag_preset"]
+                if not isinstance(preset, str) or preset not in catalog[key].get("tag_presets", {}):
+                    raise WorkflowError(f"LoRA「{catalog[key]['title']}」的触发词预设已不可用，请重新选择。")
+                row["tag_preset"] = preset
             if self.family == "illustrious" and "clip_strength" in item:
                 clip_strength = item["clip_strength"]
                 if type(clip_strength) not in (int, float) or not -100 <= clip_strength <= 100:
@@ -483,7 +555,7 @@ class LoraSettings:
                 if len(matches) == 1:
                     entry = matches[0]
             if entry:
-                tags.append(entry["tag_override"] if canvas else entry["tag"])
+                tags.append(entry["tag_override"] if canvas and not entry.get("tag_preset") else entry["tag"])
         prefix = ", ".join(dict.fromkeys(filter(None, [workflow.positive_prefix, *tags])))
         if prefix == workflow.positive_prefix:
             return workflow

@@ -22,6 +22,7 @@ from starlette.responses import Response
 
 from .. import PACKAGE_ROOT
 from ..client import ComfyError, image_suffix
+from ..controlnet_archive import STATES as CONTROL_ASSET_STATES
 from ..controlnet_archive import ControlNetArchive
 from ..image_archive import GALLERY_STATES, IMAGE_FILTERS, MANUAL_ID, REVIEW_RATINGS, REVIEW_STATES
 from ..lora_settings import LORA_SETTINGS_LIMIT, LoraSettings
@@ -1683,7 +1684,8 @@ class StudioSettings:
             catalog = await asyncio.to_thread(family.task_catalog)
             return json_response({"entries": [
                 {**{key: entry[key] for key in ("id", "number", "title", "category", "default_strength")},
-                 "preview": entry.get("preview", "")}
+                 "preview": entry.get("preview", ""), "tag_presets": list(entry.get("tag_presets", ())),
+                 "tag_preset": entry.get("tag_preset")}
                 for entry in catalog.values()
             ]})
         except (OSError, ValueError) as exc:
@@ -1695,6 +1697,11 @@ class StudioSettings:
         family = await self.lora_catalog_for(workflow.sweep_lora_family)
         catalog = await asyncio.to_thread(family.generation_catalog, loras, sweep)
         rows = family.parse_loras(loras, catalog)
+        catalog = dict(catalog)
+        for row in rows:
+            if (preset := row.get("tag_preset")) is not None:
+                entry = catalog[row["id"]]
+                catalog[row["id"]] = {**entry, "tag": entry["tag_presets"][preset]}
         if sweep:
             characters = [row for row in rows if catalog[row["id"]]["category"] == "C"]
             fixed = [row for row in rows if catalog[row["id"]]["category"] != "C"]
@@ -2289,6 +2296,66 @@ class StudioSettings:
                 raise WorkflowError("图片删除格式无效。")
             await asyncio.to_thread(self.service.image_reviews.delete, data["id"], data["state"])
             return json_response({})
+        except (OSError, ValueError) as exc:
+            return error_response(str(exc), status_code=400)
+
+    async def batch_images(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            body = await request.body()
+            if len(body) > 256 * 1024:
+                raise WorkflowError("批量图片请求过大。")
+            data = json.loads(body)
+            if not isinstance(data, dict) or data.get("action") not in ("move", "delete"):
+                raise WorkflowError("请选择批量移动或删除。")
+            ids, kind, source = data.get("ids"), data.get("kind"), data.get("source")
+            if (not isinstance(ids, list) or not 1 <= len(ids) <= 100
+                    or any(not isinstance(item, str) or not 1 <= len(item) <= 2048 for item in ids)
+                    or len(ids) != len(set(ids))):
+                raise WorkflowError("请选取 1 到 100 张不同的图片。")
+            if kind not in ("images", "controls"):
+                raise WorkflowError("图集类型无效。")
+            control = kind == "controls"
+            sources = CONTROL_ASSET_STATES if control else REVIEW_STATES
+            if not isinstance(source, str) or source not in sources:
+                raise WorkflowError("来源图集无效。")
+            destination = data.get("destination")
+            deleting = data["action"] == "delete"
+            rating = None
+            if not deleting:
+                if not isinstance(destination, str):
+                    raise WorkflowError("目标图集无效。")
+                if not control and destination.startswith("rating:"):
+                    rating = destination.removeprefix("rating:")
+                    if rating not in REVIEW_RATINGS:
+                        raise WorkflowError("目标图片分级无效。")
+                elif destination == source or destination not in (CONTROL_ASSET_STATES if control else GALLERY_STATES):
+                    raise WorkflowError("目标图集无效。")
+
+            def apply():
+                archive = self._control_archive() if control else self.service.image_reviews
+                completed, failed = [], []
+                for identity in ids:
+                    try:
+                        if deleting:
+                            if control:
+                                archive.delete(identity, source=source)
+                            else:
+                                archive.delete(identity, source)
+                        elif rating is not None:
+                            archive.reclassify(identity, source, rating)
+                        else:
+                            archive.rate(identity, destination, source=source)
+                    except (OSError, ValueError) as exc:
+                        failed.append({"id": identity, "message": str(exc)})
+                    else:
+                        completed.append(identity)
+                return {"completed": completed, "failed": failed}
+
+            return json_response(await asyncio.to_thread(apply))
+        except InputUnavailable as exc:
+            return error_response(str(exc), status_code=503)
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
 

@@ -144,6 +144,12 @@ export function mountImageReviews({
   }, magnify);
   const pendingList = imageList("unevaluate", pending, "image-review-pages");
   const galleryList = imageList("favourite", gallery, "image-gallery-pages");
+  const controlList = {panel: controlGallery, state: "unevaluated", items: [], loading: false};
+  const batchToolbar = get("image-batch");
+  const batchToggle = get("image-batch-toggle");
+  const batchPage = get("image-batch-page");
+  const batch = {list: pendingList, state: pendingList.state, active: false, selected: new Map()};
+  const batchLimit = 100;
   const originalPager = makePager("image-original-pages", (page) => browseOriginalPage(page, "first"), false);
   const controlPager = makePager("control-gallery-pages", loadControlGallery);
   const resourcePager = makePager("task-resource-pages", loadResources);
@@ -729,6 +735,79 @@ export function mountImageReviews({
     return list;
   }
 
+  function showBatchContext(list) {
+    if (batch.list !== list || batch.state !== list.state) {
+      batch.list.panel.classList.remove("is-image-batch");
+      batch.list = list;
+      batch.state = list.state;
+      batch.active = false;
+      batch.selected.clear();
+    }
+    list.panel.querySelector("[data-image-batch-slot]").append(batchToolbar);
+    renderBatch();
+  }
+
+  function renderBatch() {
+    const {list, active, selected} = batch;
+    list.panel.classList.toggle("is-image-batch", active);
+    batchToggle.setAttribute("aria-expanded", String(active));
+    batchToggle.textContent = active ? "退出批量选择" : "批量选择";
+    get("image-batch-actions").hidden = !active;
+    get("image-batch-count").textContent = `已选 ${selected.size} 张`;
+    batchPage.textContent = list.items.length && list.items.every(({id}) => selected.has(id)) ? "取消本页" : "全选本页";
+    batchPage.disabled = list.loading || !list.items.length;
+    for (const action of ["clear", "move", "delete"]) get(`image-batch-${action}`).disabled = !selected.size;
+    for (const checkbox of list.panel.querySelectorAll(".image-batch-check input")) {
+      checkbox.parentElement.hidden = !active;
+      checkbox.checked = active && selected.has(checkbox.value);
+      checkbox.closest(".review-card").classList.toggle("is-selected", checkbox.checked);
+    }
+  }
+
+  function selectBatchItem(item) {
+    if (batch.selected.has(item.id)) batch.selected.delete(item.id);
+    else if (batch.selected.size < batchLimit) batch.selected.set(item.id, item);
+    else notify(`每次最多选择 ${batchLimit} 张图片。`, true);
+    renderBatch();
+  }
+
+  function addBatchCheckbox(frame, item, label) {
+    const box = document.createElement("label");
+    box.className = "image-batch-check";
+    box.hidden = true;
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = item.id;
+    input.setAttribute("aria-label", `选择 ${label}`);
+    input.onchange = () => selectBatchItem(item);
+    box.append(input);
+    frame.append(box);
+  }
+
+  batchToggle.onclick = () => {
+    batch.active = !batch.active;
+    if (!batch.active) batch.selected.clear();
+    renderBatch();
+  };
+  batchPage.onclick = () => {
+    const items = batch.list.items;
+    if (items.every(({id}) => batch.selected.has(id))) {
+      for (const {id} of items) batch.selected.delete(id);
+    } else {
+      for (const item of items) {
+        if (batch.selected.size >= batchLimit) {
+          notify(`每次最多选择 ${batchLimit} 张图片。`, true);
+          break;
+        }
+        batch.selected.set(item.id, item);
+      }
+    }
+    renderBatch();
+  };
+  get("image-batch-clear").onclick = () => { batch.selected.clear(); renderBatch(); };
+  get("image-batch-move").onclick = event => openMove([...batch.selected.values()], batch.state, batch.list, event.currentTarget, true);
+  get("image-batch-delete").onclick = () => openDeletion([...batch.selected.values()], batch.state, batch.list, true);
+
   function clearResourcePreview() {
     resourcePreviewVersion++;
     resourcePicker.removeAttribute("data-preview");
@@ -1044,8 +1123,15 @@ export function mountImageReviews({
     page ??= readPage(key);
     const status = get("control-gallery-status");
     const grid = get("control-gallery-grid");
-    for (const image of grid.querySelectorAll("img")) previews.unobserve(image);
-    grid.replaceChildren();
+    if (controlList.state !== state) {
+      controlList.state = state;
+      controlList.items = [];
+      for (const image of grid.querySelectorAll("img")) previews.unobserve(image);
+      grid.replaceChildren();
+    }
+    showBatchContext(controlList);
+    controlList.loading = true;
+    renderBatch();
     controlPager(page, controlLastPage, true);
     status.textContent = "正在读取控制图集…";
     try {
@@ -1058,7 +1144,10 @@ export function mountImageReviews({
       }
       controlPage = data.page;
       savePage(key, controlPage);
-      for (const asset of data.assets) {
+      for (const image of grid.querySelectorAll("img")) previews.unobserve(image);
+      const fragment = document.createDocumentFragment();
+      controlList.items = data.assets.map(asset => ({...asset, id: controlAssetId(asset)}));
+      for (const asset of controlList.items) {
         const frame = document.createElement("article");
         frame.className = "review-card";
         const button = document.createElement("button");
@@ -1071,6 +1160,7 @@ export function mountImageReviews({
         image.decoding = "async";
         button.append(image);
         button.addEventListener("click", () => {
+          if (batch.active && batch.list === controlList) return selectBatchItem(asset);
           controlPreviewAsset.replaceChildren();
           controlPreview.showModal();
           showControlAsset(asset, controlPreviewAsset, () => controlPreview.open);
@@ -1081,14 +1171,22 @@ export function mountImageReviews({
         label.textContent = controlAssetTitle(asset);
         footer.append(label);
         frame.append(button, footer);
-        grid.append(frame);
+        addBatchCheckbox(frame, asset, controlAssetTitle(asset));
+        fragment.append(frame);
         previews.observe(image);
       }
+      const top = window.scrollY;
+      grid.replaceChildren(fragment);
+      window.scrollTo({top, behavior: "instant"});
       status.textContent = data.assets.length ? "" : "该状态暂无控制图。";
     } catch (error) {
       if (version === controlGalleryVersion && !controlGallery.hidden) status.textContent = error.message;
     } finally {
-      if (version === controlGalleryVersion) controlPager(controlPage, controlLastPage, false);
+      if (version === controlGalleryVersion) {
+        controlList.loading = false;
+        controlPager(controlPage, controlLastPage, false);
+        if (batch.list === controlList) renderBatch();
+      }
     }
   }
 
@@ -1474,11 +1572,20 @@ export function mountImageReviews({
     return section;
   }
 
-  function confirmImageDeletion(item, state) {
-    imageToDelete = {item, state};
-    get("image-delete-name").textContent = imageLabel(item);
+  function imageOperationLabel(item, list) {
+    return list === controlList ? controlAssetTitle(item) : imageLabel(item);
+  }
+
+  function openDeletion(items, state, list, multiple) {
+    if (!items.length) return;
+    imageToDelete = {items, state, list, multiple};
+    get("image-delete-name").textContent = multiple ? `将删除 ${items.length} 张图片` : imageOperationLabel(items[0], list);
     deleteStatus.textContent = "";
     deleteDialog.showModal();
+  }
+
+  function confirmImageDeletion(item, state) {
+    openDeletion([item], state, state === "unevaluate" ? pendingList : galleryList, false);
   }
 
   async function openOriginal(item, state, { readOnly = false, list = null } = {}) {
@@ -1654,7 +1761,10 @@ export function mountImageReviews({
     image.dataset.image = item.id;
     image.decoding = "async";
     preview.append(image);
-    preview.addEventListener("click", () => openOriginal(item, state, { list }));
+    preview.addEventListener("click", () => {
+      if (batch.active && batch.list === list && batch.state === state) selectBatchItem(item);
+      else openOriginal(item, state, { list });
+    });
     const footer = document.createElement("div");
     footer.className = "review-card-footer";
     const caption = document.createElement("div");
@@ -1705,7 +1815,7 @@ export function mountImageReviews({
         try {
           await bridge.apiPost("studio/images", {id: item.id, source: state, state: destination});
           notify(destination === "favourite" ? "图片已收藏。" : "图片已移到 Pass。");
-          await refreshAfterRemoval(item, state);
+          await refreshAfterRemoval([item], state);
         } catch (error) {
           message(error.message, true);
         } finally {
@@ -1726,6 +1836,7 @@ export function mountImageReviews({
     actions.append(move, remove);
     footer.append(actions);
     frame.append(protectThumbnail(preview, item), footer);
+    addBatchCheckbox(frame, item, item.name || imageLabel(item));
     cards.set(key, frame);
     previews.observe(image);
     return frame;
@@ -1787,6 +1898,7 @@ export function mountImageReviews({
     list.loading = true;
     list.navigating = !background;
     list.pager(list.page, list.last, list.navigating);
+    if (batch.list === list && batch.active) renderBatch();
     if (pick) originalStatus.textContent = `正在读取第 ${next} 页…`;
     if (preview?.list === list) renderOriginalControls();
     try {
@@ -1810,7 +1922,9 @@ export function mountImageReviews({
       if (snapshot !== list.snapshot) {
         list.snapshot = snapshot;
         list.items = data.images ?? data.jobs.flatMap((job) => job.images);
+        const top = window.scrollY;
         showList(list, data);
+        window.scrollTo({top, behavior: "instant"});
       }
 
       if (!keepPreview && dialog.open && openedImage?.list === list) {
@@ -1839,6 +1953,7 @@ export function mountImageReviews({
       if (version === list.version) {
         list.loading = list.navigating = false;
         list.pager(list.page, list.last, false);
+        if (batch.list === list) renderBatch();
         if (dialog.open && openedImage?.list === list) renderOriginalControls();
       }
     }
@@ -1848,6 +1963,7 @@ export function mountImageReviews({
     if (!canOpen()) return;
     showPanel("image-review", get("open-image-review"));
     placeFilters("image-review-filter-slot");
+    showBatchContext(pendingList);
     message("");
     pendingList.snapshot = "";
     refreshList(pendingList);
@@ -1867,6 +1983,7 @@ export function mountImageReviews({
     get("image-gallery-empty").textContent = `${title}暂无图片。`;
     showPanel("image-gallery", tab);
     placeFilters("image-gallery-filter-slot");
+    showBatchContext(galleryList);
     message("");
     refreshList(galleryList);
   }
@@ -1923,16 +2040,69 @@ export function mountImageReviews({
     loadFacets();
     refreshList(galleryList);
   });
-  async function refreshAfterRemoval(item, state) {
-    const list = state === "unevaluate" ? pendingList : galleryList;
+  async function refreshAfterRemoval(items, state, {
+    list = state === "unevaluate" ? pendingList : galleryList, top = window.scrollY,
+  } = {}) {
     if (list.panel.hidden || list.state !== state) return;
-    const refreshed = await refreshList(list);
-    if (!refreshed && !list.loading && !list.panel.hidden && list.state === state) {
-      cards.get(`${state}:${item.id}`)?.remove();
-      list.snapshot = "";
-      if (dialog.open && openedImage?.list === list && openedImage.item.id === item.id) dialog.close();
+    if (list === controlList) {
+      await loadControlGallery(controlPage);
+    } else {
+      const refreshed = await refreshList(list, list.page);
+      if (!refreshed && !list.loading && !list.panel.hidden && list.state === state) {
+        for (const {id} of items) cards.get(`${state}:${id}`)?.remove();
+        list.snapshot = "";
+        if (dialog.open && openedImage?.list === list && items.some(({id}) => id === openedImage.item.id)) dialog.close();
+      }
+      loadFacets();
     }
-    loadFacets();
+    if (!list.panel.hidden && list.state === state) window.scrollTo({top, behavior: "instant"});
+  }
+
+  async function changeImages({items, state, list, multiple}, action, destination) {
+    if (multiple) {
+      return bridge.apiPost("studio/images/batch", {
+        kind: list === controlList ? "controls" : "images", ids: items.map(({id}) => id),
+        source: state, action, ...(destination ? {destination} : {}),
+      });
+    }
+    const id = items[0].id;
+    if (action === "delete") {
+      await bridge.apiPost("studio/images/delete", {id, state});
+    } else {
+      const rating = destination.startsWith("rating:") ? destination.slice(7) : null;
+      await bridge.apiPost("studio/images", {
+        id, source: state, state: rating ? state : destination, ...(rating ? {rating} : {}),
+      });
+    }
+    return {completed: [id], failed: []};
+  }
+
+  async function finishImageChange(operation, action, {completed, failed}, modal, status) {
+    const {items, state, list, multiple} = operation;
+    const top = window.scrollY;
+    const changed = items.filter(({id}) => completed.includes(id));
+    const verb = action === "delete" ? "删除" : "移动";
+    if (!failed.length) {
+      modal.close();
+      if (action === "move" && dialog.open && openedImage?.state === state &&
+          changed.some(({id}) => id === openedImage.item.id)) dialog.close();
+      notify(multiple ? `已${verb} ${changed.length} 张图片。` : `图片已${verb}。`);
+    } else {
+      const failures = new Map(failed.map(({id, message}) => [id, message]));
+      operation.items = items.filter(({id}) => failures.has(id));
+      status.textContent = [
+        `已${verb} ${changed.length} 张，${failed.length} 张失败。再次确认可重试失败项。`,
+        ...operation.items.slice(0, 5).map(item => `${imageOperationLabel(item, list)}：${failures.get(item.id)}`),
+        ...(failed.length > 5 ? [`另有 ${failed.length - 5} 张失败。`] : []),
+      ].join("\n");
+      if (action === "delete") get("image-delete-name").textContent = `将重试 ${operation.items.length} 张图片`;
+      else get("video-resource-move-title").textContent = `移动 ${operation.items.length} 张图片`;
+    }
+    if (multiple && batch.list === list && batch.state === state) {
+      for (const {id} of changed) batch.selected.delete(id);
+      renderBatch();
+    }
+    if (changed.length) await refreshAfterRemoval(changed, state, {list, top});
   }
 
   deleteDialog.addEventListener("cancel", (event) => {
@@ -1940,33 +2110,42 @@ export function mountImageReviews({
   });
   deleteConfirm.addEventListener("click", async () => {
     if (deleteConfirm.disabled || !imageToDelete) return;
-    const { item, state } = imageToDelete;
     deleteConfirm.disabled = deleteCancel.disabled = true;
     deleteStatus.textContent = "正在删除…";
     try {
-      await bridge.apiPost("studio/images/delete", { id: item.id, state });
-      deleteDialog.close();
-      notify("图片已删除。");
-      await refreshAfterRemoval(item, state);
+      const result = await changeImages(imageToDelete, "delete");
+      await finishImageChange(imageToDelete, "delete", result, deleteDialog, deleteStatus);
     } catch (error) {
       deleteStatus.textContent = error.message;
     } finally {
       deleteConfirm.disabled = deleteCancel.disabled = false;
     }
   });
+
   let imageToMove;
-  function openResourceMove(item, state, button) {
-    imageToMove = {item, state, button};
-    const targets = [
-      ...["SFW", "NSFW"].filter(rating => rating !== item.rating).map(rating => [`rating:${rating}`, `当前图集 · 转为 ${rating}`]),
+  function openMove(items, state, list, button, multiple) {
+    if (!items.length) return;
+    imageToMove = {items, state, list, button, multiple};
+    const targets = list === controlList ? [
+      ["unevaluated", "待评价控制图"], ["favourite", "收藏控制图"], ["pass", "Pass 控制图"],
+    ] : [
+      ...["SFW", "NSFW"].filter(rating => items.some(item => item.rating !== rating))
+        .map(rating => [`rating:${rating}`, `当前图集 · 转为 ${rating}`]),
+      ...(multiple ? [["favourite", "收藏"], ["pass", "Pass"]] : []),
       ["hd", "高清"], ...resourceTabs.map(tab => [tab.dataset.videoResource, "视频资源 · " + tab.textContent]),
     ];
+    get("video-resource-move-title").textContent = multiple ? `移动 ${items.length} 张图片` : "移动图片";
     resourceDestination.replaceChildren(new Option("请选择", ""), ...targets
       .filter(([destination]) => destination !== state).map(([destination, label]) => new Option(label, destination)));
     resourceMoveStatus.textContent = "";
     resourceMove.showModal();
-    resourceDestination.focus();
+    resourceDestination.focus({preventScroll: true});
   }
+
+  function openResourceMove(item, state, button) {
+    openMove([item], state, state === "unevaluate" ? pendingList : galleryList, button, false);
+  }
+
   resourceMoveCancel.addEventListener("click", () => resourceMove.close());
   resourceMove.addEventListener("cancel", (event) => {
     if (resourceMoveConfirm.disabled) event.preventDefault();
@@ -1975,23 +2154,17 @@ export function mountImageReviews({
     event.preventDefault();
     const destination = resourceDestination.value;
     if (!imageToMove || !destination || resourceMoveConfirm.disabled) return;
-    const {item, state, button} = imageToMove;
+    const operation = imageToMove;
     resourceMoveConfirm.disabled = resourceMoveCancel.disabled = resourceDestination.disabled = true;
+    resourceMoveStatus.textContent = "正在移动…";
     try {
-      const classification = destination.startsWith("rating:");
-      await bridge.apiPost("studio/images", {
-        id: item.id, source: state, state: classification ? state : destination,
-        ...(classification ? {rating: destination.slice(7)} : {}),
-      });
-      if (dialog.open && openedImage?.item.id === item.id && openedImage.state === state) dialog.close();
-      resourceMove.close();
-      notify("图片已移动。");
-      await refreshAfterRemoval(item, state);
+      const result = await changeImages(operation, "move", destination);
+      await finishImageChange(operation, "move", result, resourceMove, resourceMoveStatus);
     } catch (error) {
       resourceMoveStatus.textContent = error.message;
     } finally {
       resourceMoveConfirm.disabled = resourceMoveCancel.disabled = resourceDestination.disabled = false;
-      if (button.isConnected && !resourceMove.open) button.focus();
+      if (operation.button.isConnected && !resourceMove.open) operation.button.focus({preventScroll: true});
     }
   });
   moveOriginal.addEventListener("click", () => {
@@ -2018,7 +2191,7 @@ export function mountImageReviews({
         originalStatus.textContent = state === "hd" ? "成品已移入高清图集。" : state === "favourite" ? "生成图已收藏。" : "生成图已移到 Pass。";
         if (preview.list) await refreshList(preview.list, preview.list.page, { keepPreview: true });
         loadFacets();
-      } else await refreshAfterRemoval(item, source);
+      } else await refreshAfterRemoval([item], source);
     } catch (error) {
       if (dialog.open && openedImage === preview) originalStatus.textContent = error.message;
       else if (preview.list && !preview.list.panel.hidden) message(error.message, true);

@@ -45,7 +45,7 @@ API_PATHS = frozenset({
     "studio/queue/templates", "studio/queue/cancel",
     "studio/queue/qq-timeout", "studio/queue/loras", "studio/queue/ip-adapter",
     "studio/queue/cancel-all", "studio/images", "studio/images/file", "studio/images/export",
-    "studio/images/thumbnails", "studio/images/delete", "studio/images/refinement",
+    "studio/images/thumbnails", "studio/images/delete", "studio/images/batch", "studio/images/refinement",
     "studio/images/refinement/detach",
     "studio/images/lineage",
     "studio/images/details", "studio/images/replay",

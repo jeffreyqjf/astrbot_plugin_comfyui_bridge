@@ -84,6 +84,7 @@ let presets;
 let presetIndex = -1;
 let loraOrder;
 let loraTagId;
+let loraTagDraft;
 let loraPreview = "";
 let loraPreviewRequest = 0;
 let selected;
@@ -1250,7 +1251,8 @@ function renderLoraOrder(locked = false) {
     list.setAttribute("aria-label", heading.textContent);
     const items = indices.map((index) => {
       const row = entries[index];
-      const tagStatus = !row.sha256 ? "点击查看附带词" : row.tag ? "已启用附带词" : "无附带词";
+      const tagStatus = row.tag_preset ? `触发词 · ${row.tag_preset}` :
+        !row.sha256 ? "点击查看附带词" : row.tag ? "已启用附带词" : "无附带词";
       return { ...row, detail: `${row.filename} · 默认权重 ${row.default_strength ?? 1} · ${tagStatus}` };
     });
     renderOrderList(list, items, {
@@ -1325,7 +1327,14 @@ async function editLoraTag(index) {
   get("lora-category").value = row.category;
   get("lora-default-strength").value = row.default_strength ?? 1;
   get("lora-tag-hash").textContent = `SHA-256 · ${row.sha256}`;
-  get("lora-tag-text").value = row.tag;
+  loraTagDraft = {
+    base: row.tag_override ?? null,
+    modelTag: row.default_tag || "",
+    presets: new Map(Object.entries(row.tag_presets ?? {})),
+    selected: row.tag_preset || "",
+  };
+  get("lora-tag-preset-name").value = "";
+  renderLoraTagPreset();
   loraPreview = row.preview || "";
   renderLoraPreview();
   get("lora-tag-default").textContent = row.default_tag ? `默认触发词 · ${row.default_tag}` : "这个 LoRA 没有默认触发词。";
@@ -1334,7 +1343,58 @@ async function editLoraTag(index) {
   get("lora-tag-text").focus();
 }
 
-async function saveLoraTag(tag, category, defaultStrength) {
+function renderLoraTagPreset() {
+  const {base, modelTag, presets, selected} = loraTagDraft;
+  const select = get("lora-tag-preset");
+  select.replaceChildren(new Option("基础触发词", ""), ...[...presets.keys()].map(name => new Option(name, name)));
+  select.value = selected;
+  get("lora-tag-text").value = selected ? presets.get(selected) : base ?? modelTag;
+  get("lora-tag-preset-remove").hidden = !selected;
+}
+
+function rememberLoraTagText() {
+  const value = get("lora-tag-text").value;
+  if (loraTagDraft.selected) loraTagDraft.presets.set(loraTagDraft.selected, value);
+  else if (loraTagDraft.base !== null || value !== loraTagDraft.modelTag) loraTagDraft.base = value;
+}
+
+get("lora-tag-preset").onchange = event => {
+  rememberLoraTagText();
+  loraTagDraft.selected = event.target.value;
+  renderLoraTagPreset();
+};
+get("lora-tag-preset-add").onclick = () => {
+  const input = get("lora-tag-preset-name");
+  const name = input.value.trim();
+  const error = get("lora-tag-error");
+  if (!name || loraTagDraft.presets.size >= 20 ||
+      [...loraTagDraft.presets.keys()].some(item => item.toLowerCase() === name.toLowerCase())) {
+    error.textContent = "请输入不同的预设名称。每个 LoRA 最多保存 20 条。";
+    error.hidden = false;
+    input.focus();
+    return;
+  }
+  rememberLoraTagText();
+  loraTagDraft.presets.set(name, get("lora-tag-text").value);
+  loraTagDraft.selected = name;
+  input.value = "";
+  error.hidden = true;
+  renderLoraTagPreset();
+  get("lora-tag-text").focus();
+};
+get("lora-tag-preset-name").onkeydown = event => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault();
+  get("lora-tag-preset-add").click();
+};
+get("lora-tag-preset-remove").onclick = () => {
+  loraTagDraft.presets.delete(loraTagDraft.selected);
+  loraTagDraft.selected = "";
+  renderLoraTagPreset();
+  get("lora-tag-preset").focus();
+};
+
+async function saveLoraTag({reset = false} = {}) {
   if (loading) return;
   loading = true;
   const dialog = get("lora-tag-dialog");
@@ -1343,11 +1403,16 @@ async function saveLoraTag(tag, category, defaultStrength) {
   get("lora-category").disabled = true;
   get("lora-default-strength").readOnly = true;
   get("lora-tag-text").readOnly = true;
+  get("lora-tag-presets").inert = true;
   buttons.forEach((button) => { button.disabled = true; });
   errorText.hidden = true;
   try {
+    rememberLoraTagText();
     loraOrder = await bridge.apiPost("studio/lora-order", {
-      ...loraOrderQuery(), id: loraTagId, tag, category, preview: loraPreview, default_strength: defaultStrength, revision: loraOrder.revision,
+      ...loraOrderQuery(), id: loraTagId, tag: reset ? null : loraTagDraft.base,
+      tag_presets: {items: Object.fromEntries(loraTagDraft.presets), active: reset ? null : loraTagDraft.selected || null},
+      ...(reset ? {} : {category: get("lora-category").value, default_strength: get("lora-default-strength").valueAsNumber}),
+      preview: loraPreview, revision: loraOrder.revision,
     });
     dialog.close();
     renderLoraOrder();
@@ -1355,7 +1420,7 @@ async function saveLoraTag(tag, category, defaultStrength) {
     queueLoraRequest++;
     const row = [...get("lora-order-list").querySelectorAll(".order-row")].find((item) => item.dataset.id === loraTagId);
     row?.querySelector(".order-name")?.focus();
-    completed(tag === null ? "已恢复 LoRA 的默认触发词。" : "已保存 LoRA 设置。");
+    completed(reset ? "已恢复 LoRA 自带的触发词。" : "已保存 LoRA 设置。");
   } catch (error) {
     errorText.textContent = error.message;
     errorText.hidden = false;
@@ -1364,6 +1429,7 @@ async function saveLoraTag(tag, category, defaultStrength) {
     get("lora-category").disabled = false;
     get("lora-default-strength").readOnly = false;
     get("lora-tag-text").readOnly = false;
+    get("lora-tag-presets").inert = false;
     buttons.forEach((button) => { button.disabled = false; });
   }
 }
@@ -1405,10 +1471,10 @@ get("lora-tag-dialog").addEventListener("cancel", (event) => {
   if (loading) event.preventDefault();
 });
 get("lora-tag-cancel").addEventListener("click", () => get("lora-tag-dialog").close());
-get("lora-tag-reset").addEventListener("click", () => saveLoraTag(null));
+get("lora-tag-reset").addEventListener("click", () => saveLoraTag({reset: true}));
 get("lora-tag-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  saveLoraTag(get("lora-tag-text").value, get("lora-category").value, get("lora-default-strength").valueAsNumber);
+  saveLoraTag();
 });
 
 async function openWorkflow(workflow, tab, discard = false) {
@@ -2532,6 +2598,10 @@ async function loadQueueLoras() {
     const { entries } = await bridge.apiGet("studio/queue/loras", { workflow: queueLoraWorkflow });
     if (version !== queueLoraRequest) return;
     queueLoraEntries = entries;
+    for (const entry of entries) {
+      const selected = queueLoras.get(entry.id);
+      if (selected) renderQueueLoraPreset(selected.preset, entry);
+    }
     renderQueueLoraChoices();
     queueLoraStatus.textContent = entries.length ? "" : "此目录没有可用的 LoRA。";
   } catch (error) {
@@ -2570,6 +2640,15 @@ get("queue-lora-preview").addEventListener("click", () => {
   const row = queueLoraEntries?.find(row => row.id === queueLoraChoice.value);
   if (row) openLoraPreview(row.preview, row.title);
 });
+function renderQueueLoraPreset(select, entry) {
+  const current = select.value;
+  const names = entry.tag_presets ?? [];
+  select.replaceChildren(new Option(entry.tag_preset ? `默认 · ${entry.tag_preset}` : "使用默认触发词", ""),
+    ...names.map(name => new Option(name, name)));
+  if (names.includes(current)) select.value = current;
+  select.closest("label").hidden = !names.length;
+}
+
 queueLoraAdd.addEventListener("click", () => {
   const entry = queueLoraEntries?.find(({ id }) => id === queueLoraChoice.value);
   if (!entry || queueLoras.has(entry.id)) return;
@@ -2619,8 +2698,14 @@ queueLoraAdd.addEventListener("click", () => {
     row.remove();
     renderQueueLoraChoices();
   });
-  queueLoras.set(entry.id, number);
-  row.append(title, slider, number, remove);
+  const preset = document.createElement("select");
+  const label = document.createElement("label");
+  label.className = "field queue-lora-tag-preset";
+  preset.setAttribute("aria-label", `${entry.title} 本次触发词预设`);
+  label.append("触发词预设", preset);
+  renderQueueLoraPreset(preset, entry);
+  row.append(title, slider, number, remove, label);
+  queueLoras.set(entry.id, {number, preset});
   queueLoraRows.append(row);
   renderQueueLoraChoices();
 });
@@ -3102,7 +3187,10 @@ function saveTaskDraft(mode = queueMode.value) {
     if (!taskInputs.presets && queuePresetFields.includes(id)) continue;
     value[`field:${id}`] = get(id).value;
   }
-  for (const [id, input] of queueLoras) if (Number.isFinite(input.valueAsNumber)) value[`lora:${id}`] = input.valueAsNumber;
+  for (const [id, {number, preset}] of queueLoras) {
+    if (Number.isFinite(number.valueAsNumber)) value[`lora:${id}`] = number.valueAsNumber;
+    if (preset?.value) value[`lora-preset:${id}`] = preset.value;
+  }
   for (const [branch, settings] of taskControlnets) for (const field of ["type", "profile", "mode"]) value[`control:${branch}:${field}`] = settings[field].value;
   value["open:queue-lora"] = queueLora.open;
   taskMemory.save(`workflow:${taskMemoryWorkflow}`, value);
@@ -3236,9 +3324,12 @@ async function restoreTaskDraft() {
         if (!queueLoras.has(id) && queueLoraEntries?.some(entry => entry.id === id)) {
           queueLoraChoice.value = id; queueLoraAdd.disabled = false; queueLoraAdd.click();
         }
-        const input = queueLoras.get(id);
-        if (input) { input.value = strength; input.dispatchEvent(new Event("input", {bubbles: true})); }
-        else notify(`已保存的 LoRA「${id}」不再可用，请重新选择。`, true);
+        const entry = queueLoras.get(id);
+        if (entry) {
+          entry.number.value = strength;
+          entry.number.dispatchEvent(new Event("input", {bubbles: true}));
+          restore(entry.preset, value[`lora-preset:${id}`] ?? "");
+        } else notify(`已保存的 LoRA「${id}」不再可用，请重新选择。`, true);
       }
     }
     queueLora.open = Boolean(value["open:queue-lora"]);
@@ -3377,7 +3468,9 @@ get("queue-form").addEventListener("submit", async (event) => {
     ]));
   }
   if (!queueLora.hidden) {
-    const loras = [...queueLoras].map(([id, input]) => ({ id, strength: input.valueAsNumber }));
+    const loras = [...queueLoras].map(([id, {number, preset}]) => ({
+      id, strength: number.valueAsNumber, ...(preset?.value ? {tag_preset: preset.value} : {}),
+    }));
     if (loras.some(({ strength }) => !(strength >= -100 && strength <= 100))) {
       queueLora.open = true;
       createTaskMessage("LoRA 强度须为 -100 到 100 的数值。", true);
@@ -3965,10 +4058,10 @@ bindImport("import-commands", "commands-import-file", 6, async (file) => {
   completed(`已导入 ${imported} 条常用命令，跳过 ${skipped} 条。`);
 });
 bindImport("lora-tags-import", "lora-tags-file", 2, async (file) => {
-  const { matched, missing } = await bridge.apiPost("studio/lora-tags", {
+  const { matched, missing, presets } = await bridge.apiPost("studio/lora-tags", {
     family: get("export-lora-family").value, tags: await readImportJson(file),
   });
-  completed(`已匹配 ${matched} 条附带词，${missing} 条等待对应模型。`);
+  completed(`已匹配 ${matched} 条附带词，${missing} 条等待对应模型。${presets ? `导入 ${presets} 套触发词预设。` : ""}`);
 });
 
 try {

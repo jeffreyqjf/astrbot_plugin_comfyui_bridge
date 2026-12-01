@@ -386,11 +386,13 @@ class ControlNetArchive:
             self._complete_move(row)
             return _public(row)
 
-    def delete(self, asset_id):
+    def delete(self, asset_id, *, source=None):
         with self.lock:
             row = self._record(asset_id)
             if row is None:
                 raise WorkflowError("控制图记录不存在。")
+            if source is not None and (row["state"] != source or row.get("deleted")):
+                raise WorkflowError("控制图已移动或删除，请刷新图集。")
             self._complete_move(row)
             path = self._media(row)
             if path.exists():
@@ -399,20 +401,22 @@ class ControlNetArchive:
             self._write_record(row)
             path.unlink(missing_ok=True)
 
-    def rate(self, asset_id, state):
+    def rate(self, asset_id, state, *, source=None):
         if state not in STATES:
             raise WorkflowError("控制图状态无效。")
         with self.lock:
             row = self._lookup(asset_id)
-            source = self._media(row)
-            data, identity = self._read_media(row, source)
+            if source is not None and row["state"] != source:
+                raise WorkflowError("控制图已移动，请刷新图集。")
+            path = self._media(row)
+            data, identity = self._read_media(row, path)
             self._complete_move(row)
             if row["state"] != state:
                 if row.get("filename") and self._media(row, state).exists():
                     raise WorkflowError("目标图集已有同名文件，请先重命名。")
                 self._publish_media(row, self._media(row, state), data)
                 # Keep the current copy until the new state is durable.
-                row["previous"] = {"state": row["state"], "filename": source.name, "identity": identity}
+                row["previous"] = {"state": row["state"], "filename": path.name, "identity": identity}
                 row["state"] = state
                 self._write_record(row)
                 self._complete_move(row)
