@@ -597,7 +597,7 @@ button.order-name { border-color: transparent; background: transparent; text-ali
   #gallery-list .gallery-resource-options button { padding-inline: 4px; text-align: center; }
 }
 
-.image-gallery-heading { align-items: end; border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 10px; }
+.image-gallery-heading { align-items: end; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 10px; }
 .image-gallery-heading h2 { margin: 0; }
 .image-gallery-heading small { color: var(--muted); }
 .image-gallery-toolbar { align-items: end; margin-bottom: 10px; }
@@ -614,6 +614,40 @@ button.order-name { border-color: transparent; background: transparent; text-ali
 .review-preview { display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 0; background: var(--soft); }
 .review-preview:focus-visible { outline-offset: -3px; }
 .review-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.nsfw-global-toggle { min-height: 44px; white-space: nowrap; }
+.nsfw-preview { position: relative; min-width: 0; }
+.nsfw-preview.is-blurred img { filter: blur(22px); transform: scale(1.14); }
+.nsfw-preview.is-blurred { overflow: hidden; }
+.nsfw-cover {
+  position: absolute; z-index: 1; inset: 0; display: grid; place-content: center; justify-items: center; gap: 5px;
+  background: #19182765;
+}
+.nsfw-cover-label {
+  padding: 2px 7px; border-radius: 5px; color: #fff; background: #9a303c; font-size: .72rem; font-weight: 700;
+}
+.nsfw-toggle {
+  min-height: 44px; padding: 4px 12px; border-color: #fff9; border-radius: 9px;
+  color: #fff; background: #252336; font-size: .85rem; font-weight: 650;
+}
+.nsfw-toggle:not(:disabled):hover { color: #fff; background: #403753; border-color: #fff; }
+.nsfw-toggle:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+.nsfw-preview:not(.is-blurred) > .nsfw-cover {
+  inset: 5px 5px auto auto; padding: 0; background: transparent;
+}
+.nsfw-preview:not(.is-blurred) > .nsfw-cover .nsfw-toggle { background: #252336e6; }
+.nsfw-resource-entry { display: flex; --preview-height: 76px; }
+.nsfw-resource-entry > .resource-entry { flex: 1; }
+.nsfw-resource-entry .nsfw-thumbnail {
+  display: block; height: var(--preview-height); overflow: hidden; margin-bottom: 5px; border-radius: 6px; background: var(--soft);
+}
+.nsfw-resource-entry > .nsfw-cover {
+  inset: 9px 9px auto; height: var(--preview-height); border-radius: 6px; overflow: hidden;
+}
+.nsfw-resource-entry:not(.is-blurred) > .nsfw-cover { inset: 12px 12px auto auto; height: auto; }
+.resource-versions .nsfw-resource-entry { --preview-height: 220px; }
+.image-preview-media.is-blurred img, #task-resource-media.is-blurred img, .image-lightbox .is-blurred img {
+  filter: blur(clamp(24px, 6vw, 60px));
+}
 .review-card-footer { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px; }
 .review-card-caption { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; font-size: .75rem; color: var(--muted); }
 .review-card-rating { border-radius: 5px; padding: 1px 5px; background: var(--soft); font-weight: 650; }
@@ -753,7 +787,7 @@ button.image-delete-action { color: var(--error); }
 #task-resource-picker > .panel-heading { position: sticky; top: -1px; z-index: 3; background: var(--surface); padding-block: 8px; }
 .task-resource-confirm { display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 8px; margin-left: auto; }
 .task-resource-confirm button { min-height: 44px; }
-.task-resource-toolbar { position: relative; display: flex; align-items: flex-end; gap: 8px; }
+.task-resource-toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .task-resource-toolbar:has(#task-resource-gallery-field:not([hidden])) { margin-block: 10px; }
 .task-resource-toolbar .field { min-width: 0; }
 .task-resource-toolbar select, #picker-image-filters summary { min-height: 44px; }
@@ -773,7 +807,7 @@ button.image-delete-action { color: var(--error); }
 .image-lightbox { padding: 36px 12px 12px; border: 0; background: #14141a; width: min(96vw, 1600px); max-width: 96vw; }
 .image-lightbox::backdrop { background: #000c; }
 .image-lightbox img { display: block; max-width: 100%; max-height: 86vh; margin: auto; object-fit: contain; }
-.image-lightbox button { position: absolute; top: 4px; right: 8px; }
+.image-lightbox > button { position: absolute; z-index: 2; top: 4px; right: 8px; }
 .resource-entry[aria-pressed=true] { border-color: var(--accent); background: var(--tint); outline: 2px solid var(--accent); }
 .resource-selection { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .resource-selection .resource-entry { flex: 1; width: 100%; }

@@ -28,6 +28,7 @@ export function mountImageReviews({
   const gallery = get("image-gallery");
   const dialog = get("image-original");
   const original = get("image-original-file");
+  const originalMedia = original.parentElement;
   const originalStatus = get("image-original-status");
   const moveOriginal = get("image-original-move");
   const deleteOriginal = get("image-original-delete");
@@ -82,14 +83,23 @@ export function mountImageReviews({
   const cards = new Map();
   const referenceOrigins = new WeakMap();
   const lightbox = document.createElement("dialog"); lightbox.className = "image-lightbox";
+  const lightboxMedia = document.createElement("div");
   const lightboxImage = document.createElement("img"); lightboxImage.alt = "放大查看图片";
   const lightboxClose = document.createElement("button"); lightboxClose.textContent = "关闭 ×";
-  lightboxClose.onclick = () => lightbox.close(); lightbox.append(lightboxClose, lightboxImage); document.body.append(lightbox);
+  lightboxMedia.append(lightboxImage);
+  lightboxClose.onclick = () => lightbox.close(); lightbox.append(lightboxClose, lightboxMedia); document.body.append(lightbox);
   lightbox.addEventListener("click", event => { if (event.target === lightbox) lightbox.close(); });
-  lightbox.addEventListener("close", () => lightboxImage.removeAttribute("src"));
-  async function magnify(src) { lightboxImage.src = src; if (!lightbox.open) lightbox.showModal(); }
+  lightbox.addEventListener("close", () => {
+    if (lightbox.open) return;
+    lightboxImage.removeAttribute("src");
+    protectPreview(lightboxMedia);
+  });
+  function magnify(src, item) {
+    protectPreview(lightboxMedia, item);
+    lightboxImage.src = src;
+    if (!lightbox.open) lightbox.showModal();
+  }
   original.style.cursor = "zoom-in";
-  original.addEventListener("click", () => { if (original.src) magnify(original.src); });
   const batchPreview = document.createElement("div"); batchPreview.className = "reference-batch";
   referenceThumbnail.parentElement.after(batchPreview);
   const pendingList = imageList("unevaluate", pending, "image-review-pages");
@@ -169,6 +179,84 @@ export function mountImageReviews({
         .catch(() => { target.alt += "（缩略图不可用）"; });
     }
   }, { rootMargin: "120px" });
+
+  let showAllNsfw = false;
+  const nsfwExceptions = new Map();
+  const nsfwPreviews = new WeakMap();
+  const nsfwGlobalToggles = document.querySelectorAll(".nsfw-global-toggle");
+
+  function updateNsfwPreviews(id) {
+    for (const frame of document.querySelectorAll("[data-nsfw-image]")) {
+      if (id === undefined || frame.dataset.nsfwImage === id) nsfwPreviews.get(frame)();
+    }
+  }
+
+  for (const button of nsfwGlobalToggles) {
+    button.onclick = () => {
+      showAllNsfw = !showAllNsfw;
+      nsfwExceptions.clear();
+      for (const toggle of nsfwGlobalToggles) toggle.textContent = showAllNsfw ? "模糊全部 NSFW" : "显示全部 NSFW";
+      updateNsfwPreviews();
+    };
+  }
+
+  function protectPreview(frame, item, action) {
+    const id = item?.rating === "NSFW" ? item.id : undefined;
+    if (frame.dataset.nsfwImage === id) {
+      nsfwPreviews.get(frame)?.();
+      return;
+    }
+    frame.querySelector(":scope > .nsfw-cover")?.remove();
+    if (id === undefined) {
+      delete frame.dataset.nsfwImage;
+      frame.classList.remove("nsfw-preview", "is-blurred");
+      nsfwPreviews.delete(frame);
+      return;
+    }
+    frame.dataset.nsfwImage = id;
+    frame.classList.add("nsfw-preview");
+    const cover = document.createElement("div");
+    cover.className = "nsfw-cover";
+    const label = document.createElement("span");
+    label.className = "nsfw-cover-label";
+    label.textContent = "NSFW";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "nsfw-toggle";
+    toggle.onclick = () => {
+      const reveal = frame.classList.contains("is-blurred");
+      if (reveal === showAllNsfw) nsfwExceptions.delete(id);
+      else nsfwExceptions.set(id, reveal);
+      updateNsfwPreviews(id);
+    };
+    cover.append(label, toggle);
+    frame.append(cover);
+    const update = () => {
+      const shown = nsfwExceptions.get(id) ?? showAllNsfw;
+      frame.classList.toggle("is-blurred", !shown);
+      label.hidden = shown;
+      toggle.textContent = shown ? "模糊" : "显示";
+      toggle.setAttribute("aria-label", shown ? "模糊此 NSFW 图片" : "显示此 NSFW 图片");
+      if (action) action.inert = !shown;
+    };
+    nsfwPreviews.set(frame, update);
+    update();
+  }
+
+  function protectThumbnail(action, item, image) {
+    if (item.rating !== "NSFW") return action;
+    const frame = document.createElement("div");
+    if (image) {
+      frame.className = "nsfw-resource-entry";
+      const media = document.createElement("span");
+      media.className = "nsfw-thumbnail";
+      image.replaceWith(media);
+      media.append(image);
+    }
+    frame.append(action);
+    protectPreview(frame, item, action);
+    return frame;
+  }
 
   function loraLabel(name) {
     return name.split("/").at(-1).replace(/\.safetensors$/i, "");
@@ -436,7 +524,7 @@ export function mountImageReviews({
           referencePicker.close();
           chooseFavourite(item, image.getAttribute("src"));
         });
-        referenceGrid.append(button);
+        referenceGrid.append(protectThumbnail(button, item));
         previews.observe(image);
       }
       referencePage = page;
@@ -604,6 +692,7 @@ export function mountImageReviews({
     resourcePreview.hidden = true;
     resourceChoose.disabled = !resourceRequest?.selected?.size;
     resourceImage.removeAttribute("src");
+    protectPreview(resourceImage.parentElement);
     resourceList.hidden = false;
   }
 
@@ -695,25 +784,33 @@ export function mountImageReviews({
         if (request.multiple) {
           button.setAttribute("aria-pressed", String(request.selected.has(`${kind}/${state}/${entry.id}`)));
         }
-        resourceList.append(button);
+        let cell;
         if (request.multiple) {
           const preview = document.createElement("button"); preview.type = "button"; preview.textContent = "放大预览";
           preview.onclick = async () => {
             preview.disabled = true;
-            try { const {src} = await bridge.apiGet(kind === "controls" ? "studio/control-assets/preview" : "studio/images/file", {id: kind === "controls" ? controlAssetId(entry) : entry.id, state, original: "1"}); await magnify(src); }
-            catch (error) { status.textContent = error.message; }
+            try {
+              const path = kind === "controls" ? "studio/control-assets/preview" : "studio/images/file";
+              const id = kind === "controls" ? controlAssetId(entry) : entry.id;
+              const {src} = await bridge.apiGet(path, {id, state, original: "1"});
+              if (version === resourceVersion && resourcePicker.open) magnify(src, entry);
+            } catch (error) { status.textContent = error.message; }
             finally { preview.disabled = false; }
           };
-          const cell = document.createElement("div"); cell.className = "resource-selection"; button.replaceWith(cell); cell.append(button, preview);
+          cell = document.createElement("div"); cell.className = "resource-selection"; cell.append(preview);
         }
+        let thumbnail;
         if (!isInput || entry.kind === "image") {
-          const thumbnail = document.createElement("img");
+          thumbnail = document.createElement("img");
           thumbnail.className = "resource-entry-thumbnail";
           thumbnail.alt = "";
           thumbnail.hidden = true;
           button.prepend(thumbnail);
           thumbnails.push({ entry, thumbnail });
         }
+        const tile = protectThumbnail(button, entry, thumbnail);
+        if (cell) cell.prepend(tile);
+        resourceList.append(cell || tile);
       }
       status.textContent = entries.length ? "" : {
         input: "此目录没有素材。", controls: "此图集没有匹配控制类型的图片。", images: "此图集暂无图片。",
@@ -758,14 +855,15 @@ export function mountImageReviews({
     get("task-resource-preview-status").textContent = "请选择此图片的版本";
     const key = `${kind}/${state}/${group.id}`;
     for (const variant of group.variants) {
-      const entry = {...variant, rating: group.rating};
+      const entry = {...variant, rating: variant.rating ?? group.rating};
       const button = document.createElement("button"); button.type = "button"; button.className = "resource-entry";
       button.setAttribute("aria-pressed", String(request.selected.get(key)?.entry.id === entry.id));
       const image = document.createElement("img"); image.alt = variant.name;
       const title = document.createElement("strong"); title.textContent = variant.name;
       const dimensions = document.createElement("small"); dimensions.className = "resource-dimensions";
       dimensions.textContent = entry.width && entry.height ? `${entry.width} × ${entry.height}` : "尺寸未知";
-      button.append(image, title, dimensions); resourceVersions.append(button);
+      button.append(image, title, dimensions);
+      resourceVersions.append(protectThumbnail(button, entry, image));
       readResourcePreview(entry, kind, state).then(({src}) => {
         if (version === resourceVersion && resourcePicker.open) image.src = src;
       }).catch(error => { if (version === resourceVersion) get("task-resource-preview-status").textContent = error.message; });
@@ -779,7 +877,7 @@ export function mountImageReviews({
           loadResources(request.page);
         } else {
           request.entry = selection; resourceChoose.disabled = false;
-          for (const sibling of resourceVersions.children) sibling.setAttribute("aria-pressed", String(sibling === button));
+          for (const sibling of resourceVersions.querySelectorAll(".resource-entry")) sibling.setAttribute("aria-pressed", String(sibling === button));
           get("task-resource-preview-status").textContent = `已选择${variant.name}，点击右上角确认`;
         }
       };
@@ -796,11 +894,13 @@ export function mountImageReviews({
     resourceChoose.disabled = true;
     resourceImage.hidden = true;
     resourceImage.alt = resourceLabel(entry, kind);
+    protectPreview(resourceImage.parentElement);
     status.textContent = "正在读取预览…";
     resourcePager(1, 0, false);
     try {
       const { src } = await readResourcePreview(entry, kind, state);
       if (version !== resourceVersion || !resourcePicker.open) return;
+      protectPreview(resourceImage.parentElement, entry);
       resourceImage.src = src;
       resourceImage.hidden = false;
       request.entry = { entry, kind, state, src, label: resourceImage.alt };
@@ -827,7 +927,9 @@ export function mountImageReviews({
 
   function changeResourceGallery() {
     const [kind, state] = splitGallerySource(resourceGallery.value);
-    get("task-resource-filters").hidden = resourceRequest.source === "input" || kind !== "images";
+    const showImageFilters = resourceRequest.source !== "input" && kind === "images";
+    get("task-resource-filters").hidden = !showImageFilters;
+    get("task-resource-nsfw-toggle").hidden = !showImageFilters;
     get("task-resource-rating-field").hidden = state === "unevaluate";
     resourceFilters.resetOptions();
     loadResources();
@@ -1162,7 +1264,7 @@ export function mountImageReviews({
     heading.append(title, download);
     const media = document.createElement("div"); media.className = "image-preview-media";
     const image = document.createElement("img"); image.alt = "细化输入原图"; image.hidden = true; media.append(image);
-    image.style.cursor = "zoom-in"; image.onclick = () => magnify(image.src);
+    image.style.cursor = "zoom-in";
     const status = document.createElement("p"); status.setAttribute("role", "status"); status.textContent = "正在读取细化原图…";
     const metadata = document.createElement("dl"); metadata.className = "image-generation-info";
     frame.append(heading, media, status, metadata); container.append(frame);
@@ -1194,6 +1296,9 @@ export function mountImageReviews({
     try {
       const {src, image: sourceInfo} = await bridge.apiGet("studio/images/refinement", {id: item.id, original: "1"});
       if (!isCurrent() || !container.contains(frame)) return;
+      const source = sourceInfo?.rating ? sourceInfo : {id: `${item.id}/refinement`, rating: item.rating};
+      protectPreview(media, source);
+      image.onclick = () => magnify(image.src, source);
       image.src = src; image.hidden = download.hidden = false;
       status.textContent = "与本次修复结果关联保存";
       for (const [label, value] of generationFields(sourceInfo || {})) {
@@ -1305,6 +1410,9 @@ export function mountImageReviews({
     renderOriginalControls();
     original.hidden = true;
     original.removeAttribute("src");
+    protectPreview(originalMedia);
+    let mediaItem = item;
+    original.onclick = () => { if (original.src) magnify(original.src, mediaItem); };
     originalStatus.textContent = "正在加载原图…";
     const generation = get("image-generation-info");
     const overview = get("image-detail-summary");
@@ -1315,9 +1423,13 @@ export function mountImageReviews({
     extra.replaceChildren();
     inherited.replaceChildren();
     const query = { id: item.id, ...(state ? {state} : {}) };
-    bridge.apiGet("studio/images/details", query).then(detail => {
+    const detailsRequest = bridge.apiGet("studio/images/details", query).then(detail => {
       if (version !== originalVersion || !dialog.open) return;
       openedImage.seed ??= detail.generation?.seed;
+      if (detail.rating && detail.rating !== mediaItem.rating) {
+        mediaItem = {...item, rating: detail.rating};
+        if (!original.hidden) protectPreview(originalMedia, mediaItem);
+      }
       if (!item.generation && detail.generation) {
         renderGeneration(generation, detail);
         renderLinkedImages(detail);
@@ -1418,10 +1530,12 @@ export function mountImageReviews({
     }
     renderLinkedImages(item);
     try {
-      const { src } = await bridge.apiGet("studio/images/file", { id: item.id, original: "1", ...(state ? {state} : {}) });
+      const { src } = await bridge.apiGet("studio/images/file", { ...query, original: "1" });
+      if (readOnly && item.rating !== "SFW" && item.rating !== "NSFW") await detailsRequest;
       if (version !== originalVersion || !dialog.open) return;
+      protectPreview(originalMedia, mediaItem);
       original.src = src;
-      original.alt = imageLabel(item);
+      original.alt = imageLabel(mediaItem);
       original.hidden = false;
       if (originalStatus.textContent === "正在加载原图…") originalStatus.textContent = "";
     } catch (error) {
@@ -1440,11 +1554,16 @@ export function mountImageReviews({
     const { state } = list;
     const key = `${state}:${item.id}`;
     const existing = cards.get(key);
-    if (existing && existing.dataset.generation === JSON.stringify(item.generation ?? null)) return existing;
+    if (existing && existing.dataset.rating === item.rating && existing.dataset.generation === JSON.stringify(item.generation ?? null)) {
+      const media = existing.firstElementChild;
+      nsfwPreviews.get(media)?.();
+      return existing;
+    }
     if (existing) previews.unobserve(existing.querySelector("img"));
     const frame = document.createElement("article");
     frame.className = "review-card";
     frame.dataset.generation = JSON.stringify(item.generation ?? null);
+    frame.dataset.rating = item.rating;
     const preview = document.createElement("button");
     preview.type = "button";
     preview.className = "review-preview";
@@ -1526,7 +1645,7 @@ export function mountImageReviews({
     remove.onclick = () => confirmImageDeletion(item, state);
     actions.append(move, remove);
     footer.append(actions);
-    frame.append(preview, footer);
+    frame.append(protectThumbnail(preview, item), footer);
     cards.set(key, frame);
     previews.observe(image);
     return frame;
@@ -1858,6 +1977,7 @@ export function mountImageReviews({
     originalVersion++;
     openedImage = undefined;
     original.removeAttribute("src");
+    protectPreview(originalMedia);
     originalControls.replaceChildren();
   });
   controlPreview.addEventListener("close", () => {

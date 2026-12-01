@@ -623,7 +623,12 @@ class ImageReviews:
             relation = self._refinement(record, index)
             if not relation:
                 raise WorkflowError("该图片没有细化原图记录。")
-            return deepcopy(relation.get("source_info") or self._source_info(relation.get("source")))
+            info = deepcopy(relation.get("source_info") or self._source_info(relation.get("source")))
+            if relation.get("source"):
+                rating = self._refinement_relative(record, relation).split("/", 1)[0].upper()
+                if rating in REVIEW_RATINGS:
+                    info["rating"] = rating
+            return info
 
     @staticmethod
     def _source_key(source, job_id):
@@ -1216,7 +1221,8 @@ class ImageReviews:
                     if group_sources and state == "hd" and not item["id"].startswith("manual:"):
                         relation = self._refinement(record, index)
                         if relation:
-                            source_path = self._path(f"hd/{self._refinement_relative(record, relation)}")
+                            source_relative = self._refinement_relative(record, relation)
+                            source_path = self._path(f"hd/{source_relative}")
                             source = relation.get("source")
                             if source_path.is_file() and (not source or _matches_digest(source_path, source["digest"])):
                                 if source and not source["id"].startswith("manual:"):
@@ -1227,8 +1233,10 @@ class ImageReviews:
                                     with Image.open(source_path) as image:
                                         width, height = image.size
                                     item["variants"] = [
-                                        {"id": item["id"], "name": "高清结果", "width": item.get("width"), "height": item.get("height")},
-                                        {"id": low_id, "name": "修复前原图", "width": width, "height": height},
+                                        {"id": item["id"], "name": "高清结果", "width": item.get("width"), "height": item.get("height"),
+                                         "rating": item["rating"]},
+                                        {"id": low_id, "name": "修复前原图", "width": width, "height": height,
+                                         "rating": source_relative.split("/", 1)[0].upper()},
                                     ]
                                 except (OSError, ValueError, Image.DecompressionBombError):
                                     pass

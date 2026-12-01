@@ -206,6 +206,17 @@ class RefinementPairsTests(unittest.TestCase):
         self.assertEqual(independent["total"], 2)
         self.assertTrue(all("variants" not in row for row in independent["images"]))
 
+    def test_hd_picker_and_detail_use_original_rating_after_reclassification(self):
+        output = self.remember_result()
+        source = f"{self.source_id}:1"
+        self.review.reclassify(source, "favourite", "NSFW")
+        self.review.rate(output, "hd")
+
+        result = self.review.gallery("", 1, state="hd", group_sources=True)["images"][0]
+        self.assertEqual([(row["id"], row["rating"]) for row in result["variants"]],
+                         [(output, "SFW"), (source, "NSFW")])
+        self.assertEqual(self.review.refinement_info(output)["rating"], "NSFW")
+
     def test_detach_hd_then_delete_result_keeps_original_and_survives_restart(self):
         output = self.remember_result()
         self.review.rate(output, "hd")

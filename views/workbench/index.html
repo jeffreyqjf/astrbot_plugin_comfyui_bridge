@@ -514,6 +514,7 @@
               <div class="panel-heading image-gallery-heading">
                 <div><h2>待评价图片</h2><small id="image-review-count"></small></div>
                 <label class="field">生成时间<select id="image-review-sort"><option value="oldest">最早优先</option><option value="newest">最新优先</option></select></label>
+                <button type="button" class="nsfw-global-toggle">显示全部 NSFW</button>
                 <button type="button" id="image-review-refresh">刷新</button>
               </div>
               <div id="image-review-filter-slot">
@@ -558,6 +559,7 @@
             <div id="image-gallery" hidden>
               <div class="panel-heading image-gallery-heading">
                 <div><h2 id="image-gallery-title">收藏图集</h2><small id="image-gallery-count"></small></div>
+                <button type="button" class="nsfw-global-toggle">显示全部 NSFW</button>
                 <label class="field">图片分类
                   <select id="image-gallery-rating">
                     <option value="">全部</option>
@@ -993,11 +995,14 @@
               <h2 id="queue-reference-title">从收藏选择参考图</h2>
               <button type="button" id="queue-reference-close" autofocus>关闭</button>
             </div>
-            <label class="field">分类
-              <select id="queue-reference-rating">
-                <option value="">全部</option><option value="SFW">SFW</option><option value="NSFW">NSFW</option>
-              </select>
-            </label>
+            <div class="row-actions">
+              <label class="field">分类
+                <select id="queue-reference-rating">
+                  <option value="">全部</option><option value="SFW">SFW</option><option value="NSFW">NSFW</option>
+                </select>
+              </label>
+              <button type="button" class="nsfw-global-toggle">显示全部 NSFW</button>
+            </div>
             <p id="queue-reference-note" role="status"></p>
             <div class="review-grid" id="queue-reference-grid"></div>
             <footer>
@@ -1042,10 +1047,11 @@
                   </select>
                 </label>
               </div>
+              <button type="button" id="task-resource-nsfw-toggle" class="nsfw-global-toggle" hidden>显示全部 NSFW</button>
             </div>
             <p id="task-resource-status" role="status"></p>
             <div id="task-resource-preview" hidden>
-              <img id="task-resource-image" alt="">
+              <div id="task-resource-media"><img id="task-resource-image" alt=""></div>
               <p id="task-resource-preview-status" role="status"></p>
               <div class="row-actions">
                 <button type="button" id="task-resource-back">返回列表</button>
