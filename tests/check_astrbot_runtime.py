@@ -87,6 +87,96 @@ async def check_task_workflow_configs(instance):
     print("PASS: task config apply skips schema fetches and settings saves reuse cached schemas")
 
 
+async def check_anima_role_refs(instance):
+    from astrbot.api.web import PluginRequest, bind_request_context
+    from PIL import Image
+    from starlette.requests import Request
+
+    studio, service = instance.studio, instance.service
+    name = "Anima_T2I_AstrBot"
+    version = "anima-role-ref-kv-v3.1.safetensors"
+    role = "astrbot_role_ref_kv"
+    schemas = {
+        "LoadImage": {"input": {"required": {"image": [["other.png"]]}}},
+        "AnimaRoleRefKVApply": {"input": {"required": {
+            "model": ["MODEL"], "vae": ["VAE"], "adapter": [[version]],
+            "inject": [["cond only", "both"]], "ref_megapixels": ["FLOAT", {"min": 0.1, "max": 2}],
+            "sigma": [["auto", "timestep", "model_sampling"]],
+        }, "optional": {"strength": ["FLOAT", {"min": 0, "max": 2}],
+                       "image": ["IMAGE"], "pose_image": ["IMAGE"]}}},
+    }
+    image = io.BytesIO()
+    Image.new("RGB", (2, 2)).save(image, "PNG")
+    pixels = image.getvalue()
+    encoded = base64.b64encode(pixels).decode()
+
+    async def call(method, route, payload=None):
+        async def receive():
+            return {"type": "http.request", "body": json.dumps(payload).encode()}
+
+        incoming = Request({"type": "http", "method": method, "path": "/" + route, "headers": [],
+                            "query_string": b""}, receive)
+        with bind_request_context(PluginRequest(incoming, username="test")):
+            return await instance.remote_studio.routes[method, route]()
+
+    base = service.workflows[name]
+    canvas = json.loads(studio.anima.canvas_source().read_bytes())
+    adapter_module = importlib.import_module(f"data.plugins.{PLUGIN}.bridge.workflows.anima_role_ref")
+    archive_module = importlib.import_module(f"data.plugins.{PLUGIN}.bridge.workflows.workflow_archive")
+    legacy = adapter_module.base_anima_canvas(canvas)
+    if adapter_module.has_role_ref_canvas(canvas):
+        old = next(node for node in legacy["nodes"] if node["id"] == 50)
+        old["widgets_values"][1] = 29
+        restored = archive_module.preserve_anima_layout(legacy, canvas)
+        assert adapter_module.has_role_ref_canvas(restored)
+        assert next(node for node in restored["nodes"] if node["id"] == 50)["widgets_values"][1] == 29
+    original = base.graph["27"]["inputs"]["model"]
+    assert "role_ref_kv" in {row["id"] for row in studio.task_inputs(base)["features"]}
+    fields = adapter_module.role_ref_fields(legacy, schemas)
+    assert {field["name"] for field in fields.values()} == {"adapter", "inject", "ref_megapixels", "sigma", "strength"}
+    overrides = {"overrides": {"518.inject": {"class_type": "AnimaRoleRefKVApply", "value": "both"}}}
+    candidate = adapter_module.prepare_role_ref(
+        base, legacy, overrides, {"images": {"pose_image": encoded}}, schemas, len(pixels),
+    )
+    assert candidate.graph[role]["inputs"]["inject"] == "both"
+    assert candidate.graph[role]["inputs"]["strength"] == 1
+    assert base.graph["27"]["inputs"]["model"] == original
+    controlled = type(base)(name, base.graph, base.mapping)
+    controlled.graph["131"] = {"class_type": "AnimaLLLiteApply", "inputs": {"model": original}}
+    controlled.graph["27"]["inputs"]["model"] = ["131", 0]
+    controlled.active.add("131")
+    result = adapter_module.prepare_role_ref(
+        controlled, legacy, {}, {"images": {"image": encoded}}, schemas, len(pixels),
+    )
+    assert result.graph[role]["inputs"]["model"] == ["131", 0] and "131" in result.active
+    with patch.object(service.client, "node_schemas", return_value=schemas), patch.object(service, "_run") as run:
+        options = await call("GET", "studio/queue/role-ref-kv")
+        assert options.status_code == 200, options.body
+        assert {row["name"] for row in json.loads(options.body)["fields"]} == {"strength"}
+        for slots in ((), ("image",), ("pose_image",), ("image", "pose_image")):
+            payload = {"workflow": name, "positive": "fixture",
+                       "role_ref_kv": {"images": {key: encoded for key in slots}, "fields": {"518.strength": 0.65}}}
+            response = await call("POST", "studio/queue", payload)
+            assert response.status_code == 200, response.body
+            graph = run.call_args.args[1]
+            assert (role in graph) == bool(slots)
+            if slots:
+                inputs = graph[role]["inputs"]
+                assert set(inputs) & {"image", "pose_image"} == set(slots)
+                assert inputs["strength"] == 0.65 and inputs["model"] == original
+                assert graph["27"]["inputs"]["model"] == [role, 0]
+                assert run.call_args.kwargs["input_images"] == {f"{role}_{key}": pixels for key in slots}
+        response = await call("POST", "studio/queue/command", {
+            "command": "/comfy gen --wf t2i fixture --raw", "role_ref_kv": {"images": {"pose_image": encoded}},
+        })
+        assert response.status_code == 200, response.body
+        assert run.call_args.args[1][role]["inputs"]["pose_image"] == [f"{role}_pose_image", 0]
+        response = await call("POST", "studio/queue", {"workflow": name, "positive": "fixture",
+                              "role_ref_kv": {"images": {"image": encoded}, "fields": {"518.adapter": version}}})
+        assert response.status_code == 400, response.body
+    print("PASS: Anima Role Ref KV reference combinations, task overrides, legacy configurations and command submission")
+
+
 async def check_qq_reply_timeout(instance, module):
     from PIL import Image
 
@@ -1017,6 +1107,7 @@ async def check(root, archive, core, *, anima_workspace=None, anima_schemas=None
             graph = run.call_args.args[1]
             assert graph["16"]["inputs"]["seed"] == 3000
             assert graph["365"]["inputs"]["prompt"] == "A fox"
+        await check_anima_role_refs(instance)
         await check_task_workflow_configs(instance)
         print(f"Loaded {len(service.workflows)} workflows and {len(context.routes)} web routes.")
     finally:

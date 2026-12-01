@@ -70,6 +70,7 @@ v3.20.0：图片列表 generation 增加可选 workflow_config 字符串，表�
 | 方法与相对路由 | 契约 |
 | --- | --- |
 | `GET studio/queue` | 查询队列及近期任务 |
+| `GET studio/queue/role-ref-kv` | 返回 Anima T2I 本次参考强度的字段定义及角色、姿态图片槽。简易添加和普通生成命令接收 `role_ref_kv`，其中 `images` 为按 `image`／`pose_image` 提供的 Base64 图片，`fields` 只允许 `518.strength`。 |
 | `POST studio/queue`、`POST studio/queue/command` | 结构化参数或命令创建任务。工作流和入口支持时，使用 `image`（Base64）或 `reference_id`（收藏图标识）二选一，可加 `mask`（Base64） |
 | `POST studio/queue/command/workflow` | 发送 `command` 和布尔值 `has_reference`，返回生成或遍历命令选中的 `workflow`。无法解析或无需生成时返回 `workflow: null`，无需上传图像即可查询 |
 | `GET studio/queue/loras` | 按 `workflow` 读取该工作流目录下可选 LoRA 的 ID、编号、名称、分类 `category`（C／S／O）和默认强度 |

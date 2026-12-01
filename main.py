@@ -274,6 +274,7 @@ class ComfyUIBridge(Star):
             ("studio/lora-tags", self.studio.import_lora_tags, "POST"),
             ("studio/controlnet/profiles", self.studio.controlnet_profiles, "GET"),
             ("studio/queue/ip-adapter", self.studio.ip_adapter_options, "GET"),
+            ("studio/queue/role-ref-kv", self.studio.role_ref_options, "GET"),
             ("studio/controlnet/profiles", self.studio.save_controlnet_profiles, "POST"),
             ("studio/workflows/export", self.studio.export_workflows, "GET"),
             ("studio/workflow/export", self.studio.export_workflow, "GET"),
@@ -676,6 +677,7 @@ class ComfyUIBridge(Star):
                 detailer=data.get("detailer"),
                 anima_detailer=data.get("anima_detailer"),
                 ip_adapters=data.get("ip_adapters"),
+                role_ref_kv=data.get("role_ref_kv"),
             )
             return json_response(result)
         except (ComfyError, OSError, ValueError) as exc:
@@ -747,6 +749,7 @@ class ComfyUIBridge(Star):
         detailer=None,
         anima_detailer=None,
         ip_adapters=None,
+        role_ref_kv=None,
     ):
         if not self.config.get("enabled", True):
             raise WorkflowError("ComfyUI 插件已在面板禁用。")
@@ -770,6 +773,8 @@ class ComfyUIBridge(Star):
             raise WorkflowError("独立 ControlNet 仅用于创建生成任务。")
         if ip_adapters is not None and action in {"help", "lora", "sweep"}:
             raise WorkflowError("IP-Adapter 可选功能适用于普通生成命令或简易添加。")
+        if role_ref_kv is not None and action in {"help", "lora", "sweep"}:
+            raise WorkflowError("Anima Role Ref KV 可选功能适用于普通生成命令或简易添加。")
         if action == "help":
             return {"message": command_help(argument, lambda name: self.service.resolve(owner, name))}
         if action == "lora":
@@ -820,6 +825,10 @@ class ComfyUIBridge(Star):
             if workflow.name != ANIMA_DETAILER_WORKFLOW:
                 raise WorkflowError("当前工作流不支持 Anima Detailer 任务功能。")
             options = {**options, "anima_detailer": anima_detailer}
+        if role_ref_kv is not None:
+            if workflow.name != ANIMA_WORKFLOW or not isinstance(role_ref_kv, dict):
+                raise WorkflowError("Anima Role Ref KV 仅支持 Anima T2I。")
+            options = {**options, "role_ref_kv": role_ref_kv}
         if ip_adapters is not None:
             if workflow.name != ADVANCED_V40_WORKFLOW or not isinstance(ip_adapters, dict):
                 raise WorkflowError("IP-Adapter 可选功能仅支持 Advanced Gemma V40。")

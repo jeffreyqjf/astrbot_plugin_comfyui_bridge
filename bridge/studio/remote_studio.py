@@ -43,7 +43,7 @@ API_PATHS = frozenset({
     "studio/lora-tags", "studio/controlnet/profiles", "studio/queue/templates/import",
     "studio/presets/import", "studio/queue", "studio/queue/details", "studio/queue/command", "studio/queue/command/workflow",
     "studio/queue/templates", "studio/queue/cancel",
-    "studio/queue/qq-timeout", "studio/queue/loras", "studio/queue/ip-adapter",
+    "studio/queue/qq-timeout", "studio/queue/loras", "studio/queue/ip-adapter", "studio/queue/role-ref-kv",
     "studio/queue/cancel-all", "studio/images", "studio/images/file", "studio/images/export",
     "studio/images/thumbnails", "studio/images/delete", "studio/images/batch", "studio/images/refinement",
     "studio/images/refinement/detach",

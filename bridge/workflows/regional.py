@@ -6,6 +6,7 @@ from copy import deepcopy
 
 from PIL import Image
 
+from .anima_role_ref import ROLE_REF_BRANCH, ROLE_REF_FEATURE, ROLE_REF_NODE, ROLE_REF_TASK_NODE
 from .controlnet import CONTROL_BRANCH_TITLES, CONTROL_BRANCHES, controlnet_usage
 from .detailer import ANIMA_DETAILER_FEATURES, ANIMA_DETAILER_TASK_BRANCHES, DETAILER_TASK_BRANCHES
 from .ip_adapter import IP_ADAPTERS
@@ -46,6 +47,7 @@ IP_ADAPTER_FEATURES = [
 
 
 ANIMA_FEATURES = [
+    ROLE_REF_FEATURE,
     {"id": "regional", "kind": "regional", "title": "Regional Prompting"},
     *SAMPLING_FEATURES,
     {"id": "anima.ultimate", "kind": "branch", "branch": "ultimate", "title": "Ultimate SD Upscaler"},
@@ -127,6 +129,8 @@ def workbench_features(workflow):
         if available is None or all(branch in available for branch in group.values())
         for key, branch in group.items()
     }
+    if name == ANIMA_WORKFLOW:
+        branches[ROLE_REF_FEATURE["id"]] = ROLE_REF_BRANCH
     if name == ADVANCED_V40_WORKFLOW:
         features.extend(IP_ADAPTER_FEATURES)
         branches.update({f"ip_adapter.{key}": spec[0] for key, spec in IP_ADAPTERS.items()})
@@ -149,6 +153,7 @@ def image_task_features(name, graph, outputs, *, features=(), branch_nodes=None,
     branch_nodes = branch_nodes or {}
     if name == ANIMA_WORKFLOW:
         branch_nodes = {key: (node,) for key, node in ANIMA_TASK_BRANCHES.items()}
+        branch_nodes[ROLE_REF_BRANCH] = (ROLE_REF_TASK_NODE, ROLE_REF_NODE)
     titles = {row["id"]: row["title"] for row in features}
     result = {}
     for output in outputs:

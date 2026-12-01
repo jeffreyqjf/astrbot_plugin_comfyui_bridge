@@ -39,6 +39,7 @@ def build(target=None):
         "bridge/workflows/anima_aio.py",
         "bridge/workflows/anima_export.py",
         "bridge/workflows/detailer.py",
+        "bridge/workflows/anima_role_ref.py",
         "bridge/workflows/anima_settings.py",
         "bridge/workflows/controlnet.py",
         "bridge/workflows/regional.py",

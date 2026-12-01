@@ -2545,8 +2545,8 @@ const taskControlnets = new Map();
 const taskFeatures = mountTaskFeatures({
   bridge, host: get("queue-features"), fieldControl, encodeReference, magnify: imageReviews.magnify,
   onDraftChange: queueDraftSave,
-  pickAdapterImage: select => imageReviews.pickResource("gallery", select, {
-    gallery: "images/favourite", galleryScope: "reference", title: "选择 IP-Adapter 参考图",
+  pickAdapterImage: (select, title) => imageReviews.pickResource("gallery", select, {
+    gallery: "images/favourite", galleryScope: "reference", title,
   }),
   pickGallery: select => imageReviews.pickResource("gallery", select, {
     useControls: true, gallery: "images/favourite", galleryScope: "regional", title: "选择区域绘制参考底图",

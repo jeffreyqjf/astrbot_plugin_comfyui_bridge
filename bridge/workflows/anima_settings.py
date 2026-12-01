@@ -13,6 +13,13 @@ from astrbot.api.web import error_response, json_response, request
 from ..client import ComfyError
 from ..lora_settings import LoraSettings
 from ..service import ANIMA_MAPPING, ANIMA_WORKFLOW
+from .anima_role_ref import (
+    ROLE_REF_NODE,
+    ROLE_REF_TYPE,
+    base_anima_canvas,
+    prepare_role_ref,
+    role_ref_fields,
+)
 from .controlnet import (
     add_controlnet_previews,
     configure_controlnets,
@@ -118,6 +125,7 @@ def all_fields(graph, canvas, schemas):
     for key, field in editable_fields(dormant, schemas).items():
         field["active"] = False
         fields[key] = field
+    fields.update(role_ref_fields(canvas, schemas))
     return fields
 
 
@@ -316,12 +324,14 @@ class AnimaSettings(LoraSettings):
             node_groups.update({str(node["id"]): "11" for node in nodes_in_group(canvas, shared_detailers)})
         for field in fields.values():
             group = node_groups.get(field["node"].split(":", 1)[0])
-            field["category"] = "局部修复" if group == "11" else BRANCH_CATEGORIES.get(group, "基础设置")
+            if field["node"] != ROLE_REF_NODE or field["class_type"] != ROLE_REF_TYPE:
+                field["category"] = "局部修复" if group == "11" else BRANCH_CATEGORIES.get(group, "基础设置")
             if group is not None:
                 field["repair_group"] = group
         for name, setting in settings.get("overrides", {}).items():
             field = fields.get(name)
-            if field and not field["active"] and field["class_type"] == setting["class_type"]:
+            if (field and (not field["active"] or field["class_type"] == ROLE_REF_TYPE)
+                    and field["class_type"] == setting["class_type"]):
                 value = setting["value"]
                 field["value"] = (
                     value.get("__value__", value)
@@ -367,7 +377,7 @@ class AnimaSettings(LoraSettings):
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         payload = json.dumps(
-            {"canvas": canvas, "schemas": schemas, "variants": variants}, ensure_ascii=True
+            {"canvas": base_anima_canvas(canvas), "schemas": schemas, "variants": variants}, ensure_ascii=True
         ).encode()
         try:
             stdout, stderr = await asyncio.wait_for(process.communicate(payload), timeout=30)
@@ -383,7 +393,7 @@ class AnimaSettings(LoraSettings):
         return json.loads(stdout)
 
     async def _settings_schemas(self, graph, canvas):
-        node_types = {node["class_type"] for node in graph.values()}
+        node_types = {ROLE_REF_TYPE, *(node["class_type"] for node in graph.values())}
         node_types.update(
             node["type"] for node in canvas["nodes"] if node["mode"] == 4 and node.get("widgets_values_named")
         )
@@ -466,6 +476,7 @@ class AnimaSettings(LoraSettings):
             workflow = self.service.workflows.get(self.workflow_name, workflow)
             _, _, settings, canvas = await asyncio.to_thread(self._read)
         options = dict(options)
+        role_ref = options.pop("role_ref_kv", None)
         task_switches = {}
         has_regional = "regional" in options
         regional = options.pop("regional", None)
@@ -562,6 +573,12 @@ class AnimaSettings(LoraSettings):
         else:
             workflow = await self._apply_loras(workflow, loras, catalog, schemas)
         add_controlnet_previews(workflow, controlnets)
+        if role_ref is not None:
+            if schemas is None:
+                schemas = await self.service.client.node_schemas({ROLE_REF_TYPE, "LoadImage"}, cached=True)
+            workflow = await asyncio.to_thread(
+                prepare_role_ref, workflow, canvas, settings, role_ref, schemas, self.service.client.max_image_bytes,
+            )
         return workflow
 
     async def lora_sweep(self, workflow, characters, catalog, state, *, allow_nsfw, controlnets=None):

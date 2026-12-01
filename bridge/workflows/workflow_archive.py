@@ -7,6 +7,7 @@ import zipfile
 from copy import deepcopy
 
 from .anima_aio import aio_workflow
+from .anima_role_ref import extend_role_ref_canvas, has_role_ref_canvas
 from .illustrious import wai_workflow
 from .parameter_layout import preserve_parameter_layout
 from .v40 import remove_metadata_savers
@@ -170,6 +171,10 @@ def preserve_anima_layout(incoming_canvas, current_canvas):
     """Apply config widgets and bypass modes to the current canvas geometry."""
     validate_anima_canvas(incoming_canvas)
     validate_anima_canvas(current_canvas)
+    if has_role_ref_canvas(current_canvas) and not has_role_ref_canvas(incoming_canvas):
+        incoming_canvas = extend_role_ref_canvas(incoming_canvas, current_canvas)
+    elif has_role_ref_canvas(incoming_canvas) and not has_role_ref_canvas(current_canvas):
+        current_canvas = extend_role_ref_canvas(current_canvas, incoming_canvas)
     result = deepcopy(current_canvas)
 
     def subgraphs(canvas):

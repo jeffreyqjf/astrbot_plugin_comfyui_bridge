@@ -172,6 +172,12 @@ AstrBot 画布和随包 API 使用相同的默认保存前缀。普通图片默�
 | #99、#109、#110、#95 | 形态学 `operation` / `kernel_size` 控制算法与核大小。量化 `colors` / `dither` 控制色数与抖动。锐化 `sharpen_radius` / `sigma` / `alpha` 控制锐化范围与强度。对比度 `factor` 是对比度倍率。 |
 | #102/#103/#112–#114/#119/#120 与 #122 | GLSL 滤镜的 `fragment_shader` 是效果代码，`size_mode` 选输出尺寸策略。RTX 超分的 `resize_type`、`resize_type.scale`、`quality`、`strength`、`image_encoding` 分别选择缩放方式、倍率、画质档、效果强度和输入编码处理。 |
 
+### Anima Role Ref KV
+
+在「新建任务」选择 **Anima T2I**，勾选「Anima Role Ref KV」，然后分别启用角色参考和姿态参考。可从图集选图或上传本地图片，只提交已启用且选有图片的参考项。两项均未提供图片时沿用原采样链路。参考强度对当前任务生效，两个参考共用该强度。
+
+在 Anima T2I 的工作流配置中设置模型、注入方式、参考图像素上限、Sigma 映射和默认强度。姿态参考需要支持姿态输入的适配器，默认使用本机 LoRA 目录中的 `anima-role-ref-kv-v3.1.safetensors`。已有配置可继续应用，新增参数使用分支默认值。
+
 ### LoRA 编号、单次参数与会话设置
 
 - 在工作台「LoRA 编号」按模型目录管理编号、分类、默认权重和附带提示词。Anima 和 WAI 各自按人物 C、风格 S、其他 O 编号。将兼容的 `.safetensors` 放在模型目录下的 `characters/`、`styles/`、`other/` 可自动分组，也可在编号页为单个文件调整分类。

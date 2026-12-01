@@ -41,6 +41,7 @@ from ..workflows.anima_aio import (
     aio_options,
     aio_workflow,
 )
+from ..workflows.anima_role_ref import ROLE_REF_NODE, ROLE_REF_SLOTS, ROLE_REF_TYPE, role_ref_fields
 from ..workflows.anima_settings import branch_groups
 from ..workflows.controlnet import (
     PROFILE_FIELDS,
@@ -1657,6 +1658,24 @@ class StudioSettings:
             }
         return bindings, sources, archive
 
+    async def role_ref_options(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            await self.service.initialize()
+            _, _, settings, canvas = await asyncio.to_thread(self.anima._read)
+            schemas = await self.service.client.node_schemas({ROLE_REF_TYPE}, cached=True)
+            key = f"{ROLE_REF_NODE}.strength"
+            field = role_ref_fields(canvas, schemas).get(key)
+            if field is None:
+                raise WorkflowError("当前 ComfyUI 缺少带参考强度的 Anima Role Ref KV 节点。")
+            saved = settings.get("overrides", {}).get(key, {})
+            if saved.get("class_type") == ROLE_REF_TYPE:
+                field["value"] = saved["value"]
+            return json_response({"fields": [field], "slots": ROLE_REF_SLOTS})
+        except (OSError, ValueError, ComfyError) as exc:
+            return error_response(str(exc), status_code=400)
+
     async def ip_adapter_options(self):
         if not request.username:
             return error_response("请登录 AstrBot 面板。", status_code=401)
@@ -1812,6 +1831,10 @@ class StudioSettings:
                 workflow = h3_final_inputs(workflow, data["h3_final"])
                 final_seed = workflow.default_seed
             regional = {"regional": data["regional"]} if "regional" in data else {}
+            if "role_ref_kv" in data:
+                if workflow.name != ANIMA_WORKFLOW or not isinstance(data["role_ref_kv"], dict):
+                    raise WorkflowError("Anima Role Ref KV 仅支持 Anima T2I。")
+                regional["role_ref_kv"] = data["role_ref_kv"]
             if "ip_adapters" in data:
                 if workflow.name != ADVANCED_V40_WORKFLOW or not isinstance(data["ip_adapters"], dict):
                     raise WorkflowError("IP-Adapter 可选功能仅支持 Advanced Gemma V40。")

@@ -1,8 +1,8 @@
 {
   "id": "96e57ab7-ba6f-44d4-baea-feea40f24330",
   "revision": 0,
-  "last_node_id": 515,
-  "last_link_id": 850,
+  "last_node_id": 524,
+  "last_link_id": 861,
   "nodes": [
     {
       "id": 139,
@@ -590,8 +590,8 @@
           "name": "MODEL",
           "type": "MODEL",
           "links": [
-            263,
-            270
+            270,
+            860
           ]
         }
       ],
@@ -5914,7 +5914,8 @@
           "name": "patched_model",
           "type": "MODEL",
           "links": [
-            262
+            262,
+            851
           ]
         }
       ],
@@ -9576,7 +9577,8 @@
             108,
             135,
             161,
-            196
+            196,
+            852
           ]
         }
       ],
@@ -15512,6 +15514,485 @@
           "images": []
         }
       }
+    },
+    {
+      "id": 516,
+      "type": "LoadImageGoohai",
+      "pos": [
+        390,
+        2960
+      ],
+      "size": [
+        310,
+        305
+      ],
+      "flags": {},
+      "order": 144,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "name": "保留透明通道",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "保留透明通道"
+          },
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "图像",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            853,
+            855
+          ]
+        },
+        {
+          "name": "遮罩",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": []
+        },
+        {
+          "name": "文件名",
+          "type": "STRING",
+          "slot_index": 2,
+          "links": []
+        }
+      ],
+      "title": "KV · 角色参考图",
+      "properties": {
+        "Node name for S&R": "LoadImageGoohai",
+        "guhaiImageValue": "无",
+        "guhaiPreserveAlpha": false
+      },
+      "widgets_values": [
+        "无",
+        false,
+        "",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "无",
+        "保留透明通道": false,
+        "crop": "",
+        "upload": "image"
+      }
+    },
+    {
+      "id": 517,
+      "type": "LoadImageGoohai",
+      "pos": [
+        740,
+        2960
+      ],
+      "size": [
+        310,
+        305
+      ],
+      "flags": {},
+      "order": 145,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "name": "保留透明通道",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "保留透明通道"
+          },
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "图像",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            854,
+            856
+          ]
+        },
+        {
+          "name": "遮罩",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": []
+        },
+        {
+          "name": "文件名",
+          "type": "STRING",
+          "slot_index": 2,
+          "links": []
+        }
+      ],
+      "title": "KV · 姿势参考图",
+      "properties": {
+        "Node name for S&R": "LoadImageGoohai",
+        "guhaiImageValue": "无",
+        "guhaiPreserveAlpha": false
+      },
+      "widgets_values": [
+        "无",
+        false,
+        "",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "无",
+        "保留透明通道": false,
+        "crop": "",
+        "upload": "image"
+      }
+    },
+    {
+      "id": 518,
+      "type": "AnimaRoleRefKVApply",
+      "pos": [
+        1090,
+        2960
+      ],
+      "size": [
+        370,
+        215
+      ],
+      "flags": {},
+      "order": 146,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 851
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 852
+        },
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 853
+        },
+        {
+          "name": "pose_image",
+          "type": "IMAGE",
+          "link": 854
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            861
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "AnimaRoleRefKVApply"
+      },
+      "widgets_values": [
+        "anima-role-ref-kv-v3.1.safetensors",
+        "cond only",
+        0.5625,
+        "auto",
+        1.0
+      ],
+      "title": "Anima Role Ref KV Apply · v3.1"
+    },
+    {
+      "type": "Any Switch (rgthree)",
+      "properties": {
+        "Node name for S&R": "Any Switch (rgthree)",
+        "cnr_id": "rgthree-comfy"
+      },
+      "inputs": [
+        {
+          "name": "any_01",
+          "type": "IMAGE",
+          "link": 855
+        },
+        {
+          "name": "any_02",
+          "type": "IMAGE",
+          "link": 856
+        },
+        {
+          "name": "any_03",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "any_04",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "any_05",
+          "type": "IMAGE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "*",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            857
+          ]
+        }
+      ],
+      "id": 519,
+      "title": "取一张已启用的参考图",
+      "pos": [
+        390,
+        3365
+      ],
+      "size": [
+        275,
+        150
+      ],
+      "order": 147,
+      "mode": 0,
+      "flags": {}
+    },
+    {
+      "type": "easy isNone",
+      "properties": {
+        "Node name for S&R": "easy isNone",
+        "cnr_id": "comfyui-easy-use"
+      },
+      "inputs": [
+        {
+          "name": "any",
+          "type": "*",
+          "link": 857
+        }
+      ],
+      "outputs": [
+        {
+          "name": "boolean",
+          "type": "BOOLEAN",
+          "slot_index": 0,
+          "links": [
+            858
+          ]
+        }
+      ],
+      "id": 520,
+      "title": "是否缺少参考图",
+      "pos": [
+        710,
+        3365
+      ],
+      "size": [
+        230,
+        55
+      ],
+      "order": 148,
+      "mode": 0,
+      "flags": {}
+    },
+    {
+      "type": "ComfyNotNode",
+      "properties": {
+        "Node name for S&R": "ComfyNotNode",
+        "cnr_id": "comfy-core"
+      },
+      "inputs": [
+        {
+          "name": "value",
+          "type": "*",
+          "link": 858
+        }
+      ],
+      "outputs": [
+        {
+          "name": "BOOLEAN",
+          "type": "BOOLEAN",
+          "slot_index": 0,
+          "links": [
+            859
+          ]
+        }
+      ],
+      "id": 521,
+      "title": "是否有参考图",
+      "pos": [
+        980,
+        3365
+      ],
+      "size": [
+        195,
+        55
+      ],
+      "order": 149,
+      "mode": 0,
+      "flags": {}
+    },
+    {
+      "type": "ComfySwitchNode",
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode",
+        "cnr_id": "comfy-core"
+      },
+      "inputs": [
+        {
+          "name": "on_false",
+          "type": "MODEL",
+          "shape": 7,
+          "link": 860
+        },
+        {
+          "name": "on_true",
+          "type": "MODEL",
+          "shape": 7,
+          "link": 861
+        },
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "switch"
+          },
+          "link": 859
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            263
+          ]
+        }
+      ],
+      "id": 522,
+      "title": "无参考走原链路 · 有参考使用 KV",
+      "pos": [
+        1090,
+        3220
+      ],
+      "size": [
+        370,
+        105
+      ],
+      "order": 150,
+      "mode": 4,
+      "flags": {},
+      "widgets_values": [
+        false
+      ],
+      "widgets_values_named": {
+        "switch": false
+      }
+    },
+    {
+      "type": "Note",
+      "properties": {
+        "Node name for S&R": "Note"
+      },
+      "inputs": [],
+      "outputs": [],
+      "id": 523,
+      "title": "Role Ref KV v3.1 使用说明",
+      "pos": [
+        1500,
+        2960
+      ],
+      "size": [
+        515,
+        250
+      ],
+      "order": 151,
+      "mode": 0,
+      "flags": {},
+      "widgets_values": [
+        "主控制台的 Enable Anima Role Ref KV v3.1 是总开关。\n参考图旁的两个子按钮可以临时停用所选图片。下拉框选「无」时也会跳过该项。\n可只用角色图、只用姿势图，或两张一起用。仅用姿势图时，在提示词里描述人物。两张都缺省时回到原采样链路。\n姿势参考可用单人线稿或插画，画幅比尽量与出图一致。"
+      ]
+    },
+    {
+      "id": 524,
+      "type": "Fast Groups Bypasser (rgthree)",
+      "pos": [
+        10,
+        2960
+      ],
+      "size": [
+        345,
+        100
+      ],
+      "flags": {
+        "collapsed": false
+      },
+      "order": 152,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "OPT_CONNECTION",
+          "type": "*",
+          "links": null
+        }
+      ],
+      "properties": {
+        "matchColors": "#346f65",
+        "matchTitle": "^(角色参考|姿势参考)$",
+        "showNav": true,
+        "showAllGraphs": false,
+        "sort": "position",
+        "customSortAlphabet": "",
+        "toggleRestriction": "default",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "8.0.1",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "color": "#323",
+      "bgcolor": "#535",
+      "title": "Role Ref KV · 参考图开关"
     }
   ],
   "links": [
@@ -17765,7 +18246,7 @@
     ],
     [
       263,
-      131,
+      522,
       0,
       20,
       0,
@@ -18042,6 +18523,94 @@
       515,
       1,
       "IMAGE"
+    ],
+    [
+      851,
+      75,
+      0,
+      518,
+      0,
+      "MODEL"
+    ],
+    [
+      852,
+      48,
+      0,
+      518,
+      1,
+      "VAE"
+    ],
+    [
+      853,
+      516,
+      0,
+      518,
+      2,
+      "IMAGE"
+    ],
+    [
+      854,
+      517,
+      0,
+      518,
+      3,
+      "IMAGE"
+    ],
+    [
+      855,
+      516,
+      0,
+      519,
+      0,
+      "IMAGE"
+    ],
+    [
+      856,
+      517,
+      0,
+      519,
+      1,
+      "IMAGE"
+    ],
+    [
+      857,
+      519,
+      0,
+      520,
+      0,
+      "IMAGE"
+    ],
+    [
+      858,
+      520,
+      0,
+      521,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      859,
+      521,
+      0,
+      522,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      860,
+      131,
+      0,
+      522,
+      0,
+      "MODEL"
+    ],
+    [
+      861,
+      518,
+      0,
+      522,
+      1,
+      "MODEL"
     ]
   ],
   "groups": [
@@ -18616,6 +19185,45 @@
       "flags": {
         "pinned": true
       }
+    },
+    {
+      "id": 124,
+      "title": "Anima Role Ref KV v3.1",
+      "bounding": [
+        1075,
+        2890,
+        400,
+        450
+      ],
+      "color": "#3f789e",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 125,
+      "title": "角色参考",
+      "bounding": [
+        375,
+        2890,
+        340,
+        405
+      ],
+      "color": "#346f65",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 126,
+      "title": "姿势参考",
+      "bounding": [
+        725,
+        2890,
+        340,
+        405
+      ],
+      "color": "#346f65",
+      "font_size": 24,
+      "flags": {}
     }
   ],
   "definitions": {

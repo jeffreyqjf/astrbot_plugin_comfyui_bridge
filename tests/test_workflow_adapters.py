@@ -507,7 +507,8 @@ class RegionalPromptTests(unittest.TestCase):
         workflow.task_features = [row for row in workflow.task_features if row["kind"] == "controlnet"]
         features = feature_catalog(workflow)
         self.assertEqual({row["id"] for row in features}, {
-            "controlnet.lllite", "regional", "sampling.hires_pre", "sampling.hires_post", "sampling.second_sampler", "anima.ultimate",
+            "controlnet.lllite", "regional", "sampling.hires_pre", "sampling.hires_post", "sampling.second_sampler",
+            "anima.ultimate", "role_ref_kv",
         })
         for pre, post, second in product([False, True], repeat=3):
             self.assertEqual(sampling_options(ANIMA_WORKFLOW, {

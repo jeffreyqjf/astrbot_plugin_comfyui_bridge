@@ -45,11 +45,11 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
     draft() {
       const draft = {};
       if (entries.some(item => item.kind === "regional")) Object.assign(draft, {replaceRegional, editor: regional.draft()});
-      if (adapters.size) draft.adapters = Object.fromEntries([...adapters].map(([key, row]) => [key, row.draft()]));
+      if (adapters.size) draft.adapters = Object.fromEntries([...adapters].map(([id, row]) => [id.replace(/^ip_adapter\./, ""), row.draft()]));
       if (Object.keys(draft).length) return draft;
     },
     async restoreDraft(draft) {
-      for (const [key, row] of adapters) row.restore(draft?.adapters?.[key]);
+      for (const [id, row] of adapters) row.restore(draft?.adapters?.[id.replace(/^ip_adapter\./, "")]);
       if (!entries.some(item => item.kind === "regional")) return;
       replaceRegional = Boolean(draft?.replaceRegional);
       showRegional();
@@ -100,9 +100,10 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
         input.dataset.feature = feature.id;
         const title = featureNames[feature.id] || feature.title;
         label.append(input, document.createTextNode(title.replace(/^(?:Enable\s+)+/i, "")));
-        if (feature.kind === "ip_adapter") {
-          if (defaults?.[feature.id] ?? feature.enabled) inheritedAdapters.add(feature.id);
-          adapters.set(feature.branch, mountAdapter({
+        const adapter = feature.kind === "ip_adapter" || feature.kind === "role_ref_kv";
+        if (adapter) {
+          if (feature.kind === "ip_adapter" && (defaults?.[feature.id] ?? feature.enabled)) inheritedAdapters.add(feature.id);
+          adapters.set(feature.id, mountAdapter({
             bridge, host: adapterHost, feature, pickAdapterImage, fieldControl, encodeReference, onDraftChange, magnify,
           }));
         }
@@ -110,7 +111,7 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
           detailerNote.hidden = !features.some(item => (item.id.startsWith("detailer.") || item.id.startsWith("anima_detailer.")) && active.has(item.id));
           if (feature.kind === "controlnet") onControlChange(feature.branch, input.checked, defaults?.[feature.id]);
           if (feature.kind === "regional") showRegional();
-          if (feature.kind === "ip_adapter") adapters.get(feature.branch).show(input.checked);
+          if (adapter) adapters.get(feature.id).show(input.checked);
         };
         input.addEventListener("change", () => {
           overrides.set(feature.id, input.checked);
@@ -124,8 +125,15 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
     async payload() {
       const result = {};
       const ipAdapters = {};
-      for (const [key, row] of adapters) {
-        const id = `ip_adapter.${key}`;
+      for (const [id, row] of adapters) {
+        if (id === "role_ref_kv") {
+          if (active.has(id)) {
+            const reference = await row.payload();
+            if (Object.keys(reference.images).length) result.role_ref_kv = reference;
+          }
+          continue;
+        }
+        const key = id.slice("ip_adapter.".length);
         if (active.has(id)) ipAdapters[key] = await row.payload();
         else if (inheritedAdapters.has(id)) ipAdapters[key] = null;
       }
@@ -147,8 +155,10 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
 }
 
 function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, encodeReference, onDraftChange, magnify}) {
+  const roleRef = feature.kind === "role_ref_kv";
   const row = document.createElement("fieldset");
   row.className = "task-adapter";
+  row.dataset.adapter = feature.id;
   const title = document.createElement("legend");
   title.textContent = feature.title;
   const fields = document.createElement("div");
@@ -158,8 +168,15 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
   const status = document.createElement("small");
   status.setAttribute("role", "status");
   row.append(title, images, fields, status);
+  if (roleRef) {
+    const note = document.createElement("small");
+    note.className = "section-note";
+    note.textContent = "角色图和姿态图可分别启用。未选图片的参考项会跳过。";
+    title.after(note);
+  }
   host.append(row);
   const controls = new Map(), sources = new Map(), previews = new Map();
+  const enabledSlots = new Set(), slotToggles = new Map();
   let loaded = false, loading, restored;
 
   function values() {
@@ -183,6 +200,7 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
         if (index >= 0) input.value = String(index);
       } else input.value = value;
     }
+    for (const [key, sync] of slotToggles) sync(enabledSlots.has(key));
     for (const [key, render] of previews) render(sources.get(key));
   }
 
@@ -216,7 +234,7 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
     selection.append(thumbnail.frame, note);
 
     const render = (source, preview) => {
-      note.textContent = source?.label || "沿用工作流图片";
+      note.textContent = source?.label || (roleRef ? "尚未选择图片" : "沿用工作流图片");
       thumbnail.show(preview || source?.file, source?.label || label, Boolean(source));
       if (!source?.id || preview) return;
       bridge.apiGet("studio/images/file", {id: source.id, state: source.state}).then(({src}) => {
@@ -236,9 +254,29 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
     };
     select.onclick = () => pickAdapterImage(({entry, state, src}) => {
       if (row.isConnected) update({id: entry.id, state, rating: entry.rating, label: entry.name || label}, src);
-    });
+    }, `选择${feature.title} · ${label}`);
     previews.set(key, render);
-    group.append(label, actions, selection);
+    if (roleRef) {
+      const choice = document.createElement("label");
+      choice.className = "task-feature-choice";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.dataset.roleRefSlot = key;
+      choice.append(checkbox, `启用${label}`);
+      const editor = document.createElement("div");
+      editor.append(actions, selection);
+      const sync = checked => {
+        checkbox.checked = checked;
+        editor.hidden = !checked;
+      };
+      checkbox.onchange = () => {
+        if (checkbox.checked) enabledSlots.add(key); else enabledSlots.delete(key);
+        sync(checkbox.checked);
+        onDraftChange();
+      };
+      slotToggles.set(key, sync);
+      group.append(choice, editor);
+    } else group.append(label, actions, selection);
     return group;
   }
 
@@ -246,7 +284,9 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
     if (loaded) return Promise.resolve();
     if (!loading) {
       status.textContent = "正在读取工作流参数…";
-      loading = bridge.apiGet("studio/queue/ip-adapter", {branch: feature.branch}).then(data => {
+      const request = roleRef ? bridge.apiGet("studio/queue/role-ref-kv")
+        : bridge.apiGet("studio/queue/ip-adapter", {branch: feature.branch});
+      loading = request.then(data => {
         if (!row.isConnected) return;
         images.replaceChildren(...Object.entries(data.slots).map(([key, label]) => imageSlot(key, label)));
         fields.replaceChildren(...data.fields.map(field => fieldControl(field, controls)));
@@ -267,10 +307,13 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
       if (enabled) load().catch(() => {});
     },
     draft() {
-      return {fields: loaded ? values() : restored?.fields, images: Object.fromEntries(sources)};
+      return {fields: loaded ? values() : restored?.fields, images: Object.fromEntries(sources),
+        ...(roleRef ? {enabledSlots: [...enabledSlots]} : {})};
     },
     restore(draft) {
       restored = draft;
+      enabledSlots.clear();
+      for (const key of draft?.enabledSlots ?? []) enabledSlots.add(key);
       sources.clear();
       for (const [key, value] of Object.entries(draft?.images ?? {})) sources.set(key, value);
       if (loaded) applyDraft();
@@ -280,15 +323,16 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
       for (const render of previews.values()) render(null);
     },
     async payload() {
+      if (roleRef && ![...enabledSlots].some(key => sources.has(key))) return {images: {}};
       await load();
       const images = {};
       for (const [key, source] of sources) {
-        if (!previews.has(key)) continue;
+        if (!previews.has(key) || (roleRef && !enabledSlots.has(key))) continue;
         if (source.file) images[key] = await encodeReference(source.file);
         else {
           const {src} = await bridge.apiGet("studio/images/file", {id: source.id, state: source.state, original: "1"});
           const match = /^data:image\/(?:png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(src);
-          if (!match) throw new Error("IP-Adapter 图集原图格式无效。");
+          if (!match) throw new Error("图集参考原图格式无效。");
           images[key] = match[1];
         }
       }
