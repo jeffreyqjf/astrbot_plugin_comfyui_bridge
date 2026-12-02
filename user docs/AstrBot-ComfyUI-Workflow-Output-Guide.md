@@ -1,14 +1,8 @@
 # AstrBot × ComfyUI 工作流输出与 QQ 命令手册
 
-适用于 AstrBot ComfyUI Bridge **v4.4.0**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于回传缓存和远程归档。
+适用于 AstrBot ComfyUI Bridge **v5.1.0**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于回传缓存和远程归档。
 
-### 本机应用状态（2026-11-30）
-
-| 入口 | 当前状态 |
-| --- | --- |
-| ComfyUI 的 AstrBot 画布和 API | 7 条普通视频画布和 API 的前缀已同步到 `output/videos/<工作流>/`。旧视频已经合入 `videos/`，其中 29 个文件待归入子目录 |
-| 插件源码、随包工作流和 v4.4.0 安装包 | 普通视频按工作流写入 `output/videos/<工作流>/`，图集兼容旧目录 |
-| 已安装的 AstrBot 插件和运行图 | 升级并加载 v4.4.0 后，提交会沿用 `output/videos/<工作流>/`。旧运行图的前缀会在提交时改写 |
+通过插件提交普通视频时，按工作流写入 `output/videos/<工作流>/`。旧运行图会在提交时转换保存前缀，图集也能查看旧目录下的视频。直接在 ComfyUI 运行时，使用画布或 API 图自己保存的前缀。
 
 H3 双采的正式成片仍进入接续项目库，`h3_long/` 继续存放拼接成片。本机直接运行双采 AstrBot 画布或 API 时，`#45`、`#46` 的永久保存开关仍开启，额外视频可写入 `output/videos/h3_dual/pass_1/` 或 `pass_2/`。通过 AstrBot 插件提交会关闭这两个节点的永久保存，由 `#50` 保存项目片段。
 
@@ -19,6 +13,7 @@ H3 双采的正式成片仍进入接续项目库，`h3_long/` 继续存放拼接
 | 普通生成图、重绘图、细化图 | `output/unevaluate/SFW/` 或 `output/unevaluate/NSFW/`，评价后按去向查 `favourite`、`pass` 或 `hd` |
 | PH3 生成图和编辑结果 | 与普通图片共用待评价目录，文件名以 `ph3_image_edit__` 开头 |
 | 已整理的视频参考图片 | `output/video_resources/characters/`、`environments/` 或 `other/`，各分类下有 `SFW/` 和 `NSFW/` |
+| 人物四视图拼图 | `output/video_resources/character_sheets/SFW/` 或同级 `NSFW/`，本机输出不可用时使用插件的 `outputs/` 根目录 |
 | WAN、SVI、Lightning、H3 普通搜种及定稿 | `output/videos/<工作流>/`，H3 v3 的候选默认只生成临时预览 |
 | H3 双采视频、接续片段和草稿 | `output/amiaomiao-h3-clips/<项目>/<片段ID>/`。工作台「接续控制台」可按项目查看 |
 | H3 裁切得到的片段 | `output/amiaomiao-h3-segments/<项目>/` |

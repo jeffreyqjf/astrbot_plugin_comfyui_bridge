@@ -11,7 +11,9 @@ from weakref import WeakValueDictionary
 
 from astrbot.api.web import error_response, json_response, request
 
+from .image_archive import MANUAL_ID
 from .workflows.workflow import WorkflowError
+from .workflows.workflow_store import atomic_write
 
 # The tags are taken from the training metadata of these Anima weights.
 ANIMA_LORAS = {
@@ -68,20 +70,23 @@ class LoraSettings:
 
     def saved_tags(self):
         with self.lora_lock:
-            _, legacy, tags, _, _ = self._read_lora_settings()
+            saved = self._read_lora_file()
+            _, legacy, tags, _, _ = self._lora_settings(saved)
             if legacy:
                 _, _, _, tags, _, _ = self._load_lora_catalog()
-            return self._tag_file(tags)
+            return self._tag_file(tags, self._tag_presets(saved))
 
-    def _read_lora_settings(self):
+    def _read_lora_file(self):
         try:
             saved = json.loads(self.lora_order_path.read_bytes())
         except (OSError, ValueError):
-            saved = {}
+            return {}
         if isinstance(saved, list):
-            return saved, {}, {}, {}, {}
-        if not isinstance(saved, dict):
-            return [], {}, {}, {}, {}
+            return {"order": saved}
+        return saved if isinstance(saved, dict) else {}
+
+    @staticmethod
+    def _lora_settings(saved):
         order, legacy, tags = saved.get("order"), saved.get("tags"), saved.get("tags_by_sha256")
         return (
             order if isinstance(order, list) else [],
@@ -97,12 +102,9 @@ class LoraSettings:
             if isinstance(saved.get("default_strengths"), dict) else {},
         )
 
-    def _read_previews(self):
-        try:
-            saved = json.loads(self.lora_order_path.read_bytes())
-        except (OSError, ValueError):
-            return {}
-        previews = saved.get("previews", {}) if isinstance(saved, dict) else {}
+    @staticmethod
+    def _previews(saved):
+        previews = saved.get("previews")
         return {key: value for key, value in previews.items() if isinstance(value, str)} if isinstance(previews, dict) else {}
 
     @classmethod
@@ -122,12 +124,8 @@ class LoraSettings:
             raise WorkflowError("请选择可用的 LoRA 默认触发词预设。")
         return {"items": {name: cls._lora_tag(tag) for name, tag in items.items()}, "active": active}
 
-    def _read_tag_presets(self):
-        try:
-            saved = json.loads(self.lora_order_path.read_bytes())
-        except (OSError, ValueError):
-            return {}
-        rows = saved.get("tag_presets") if isinstance(saved, dict) else None
+    def _tag_presets(self, saved):
+        rows = saved.get("tag_presets")
         presets = {}
         if isinstance(rows, dict):
             for key, row in rows.items():
@@ -137,29 +135,28 @@ class LoraSettings:
                     continue
         return presets
 
-    def _tag_file(self, tags):
-        presets = self._read_tag_presets()
+    @staticmethod
+    def _tag_file(tags, presets):
         return {"version": 1, "tags": tags, **({"tag_presets": presets} if presets else {})}
 
     @staticmethod
     def _preview(value):
         if value is None or value == "":
             return ""
-        if not isinstance(value, str) or len(value) > 2048 or not re.fullmatch(
-            r"(?:[0-9a-f]{32}:[1-9][0-9]*|manual:(?:favourite|pass|unevaluate|hd):-?[0-9a-f]+:[0-9a-f]+:[^\x00-\x1f]+)", value,
+        if not isinstance(value, str) or len(value) > 2048 or not (
+            re.fullmatch(r"[0-9a-f]{32}:[1-9][0-9]*", value)
+            or (MANUAL_ID.fullmatch(value) and not re.search(r"[\x00-\x1f]", value))
         ):
             raise WorkflowError("请选择有效的 LoRA 图集预览图。")
         return value
 
-    def _write_lora_settings(self, order, legacy, tags, categories, strengths, *, previews=None, presets=None):
-        temp = self.lora_order_path.with_suffix(".tmp")
-        if temp.resolve() != temp.absolute():
+    def _write_lora_settings(self, order, legacy, tags, categories, strengths, *, previews, presets):
+        directory = self.lora_order_path.parent
+        if directory.resolve() != directory.absolute():
             raise WorkflowError("LoRA 设置临时文件必须位于插件数据目录。")
         data = {"order": order, "tags_by_sha256": tags}
-        presets = self._read_tag_presets() if presets is None else presets
         if presets:
             data["tag_presets"] = presets
-        previews = self._read_previews() if previews is None else previews
         if previews:
             data["previews"] = previews
         if categories:
@@ -168,8 +165,7 @@ class LoraSettings:
             data["default_strengths"] = strengths
         if legacy:
             data["tags"] = legacy
-        temp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        temp.replace(self.lora_order_path)
+        atomic_write(self.lora_order_path, json.dumps(data, ensure_ascii=False).encode("utf-8"))
 
     @staticmethod
     def _lora_file_version(path):
@@ -224,9 +220,10 @@ class LoraSettings:
         return meta
 
     def _load_lora_catalog(self, *, hash_files=True, cached_hashes=False):
-        order, legacy, tags, categories, strengths = self._read_lora_settings()
-        previews = self._read_previews()
-        presets = self._read_tag_presets()
+        saved = self._read_lora_file()
+        order, legacy, tags, categories, strengths = self._lora_settings(saved)
+        previews = self._previews(saved)
+        presets = self._tag_presets(saved)
         root = (self.workspace / "models/loras").resolve() / self.family
         if root.resolve() != root:
             raise WorkflowError("LoRA 分类目录必须位于 ComfyUI 的 models/loras 下。")
@@ -297,7 +294,7 @@ class LoraSettings:
             for key in catalog:
                 if key in migrated:
                     tags.setdefault(catalog[key]["sha256"], legacy.pop(key))
-            self._write_lora_settings(order, legacy, tags, categories, strengths)
+            self._write_lora_settings(order, legacy, tags, categories, strengths, previews=previews, presets=presets)
         ordered = dict.fromkeys(key for key in order if isinstance(key, str) and key in catalog)
         ordered.update(dict.fromkeys(catalog))
         return {key: catalog[key] for key in ordered}, order, legacy, tags, categories, strengths
@@ -341,7 +338,7 @@ class LoraSettings:
 
     def _lora_order_snapshot(self, catalog, tags, *, light=False, legacy=None):
         entries = list(self._decorate_catalog(catalog, tags).values())
-        tag_file = self._tag_file(tags)
+        tag_file = self._tag_file(tags, self._tag_presets(self._read_lora_file()))
         revision_data = [entries, tag_file]
         if light:
             for entry in entries:
@@ -398,8 +395,9 @@ class LoraSettings:
             key = data.get("id")
             hashes = ({key} if "tag" in data and isinstance(key, str) else set()) if light and "import_tags" not in data else True
             catalog, order, legacy, tags, categories, strengths = self._load_lora_catalog(hash_files=hashes, cached_hashes=light)
-            previews = self._read_previews()
-            presets = self._read_tag_presets()
+            saved = self._read_lora_file()
+            previews = self._previews(saved)
+            presets = self._tag_presets(saved)
             if check_revision and data.get("revision") != self._lora_order_snapshot(catalog, tags, light=light, legacy=legacy)["revision"]:
                 return None
             imported = None

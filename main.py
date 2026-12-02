@@ -32,7 +32,8 @@ from .bridge.qq.qq_messages import (
 from .bridge.qq.reference import quoted_replies, read_reference, reference_images
 from .bridge.service import ANIMA_WORKFLOW, PLUGIN_NAME, ComfyService, number
 from .bridge.studio.mask_image import reference_body_limit
-from .bridge.studio.remote_studio import API_PATHS, RemoteStudio
+from .bridge.studio.remote_studio import RemoteStudio
+from .bridge.studio.routes import register_workbench_routes
 from .bridge.studio.studio_settings import StudioSettings
 from .bridge.workflows.anima_aio import AIO_WORKFLOW
 from .bridge.workflows.anima_settings import ANIMA_RUN_BRANCHES, BRANCH_CATEGORIES, AnimaSettings
@@ -257,116 +258,7 @@ class ComfyUIBridge(Star):
         self.anima = AnimaSettings(self.service)
         self.studio = StudioSettings(self.service, self.anima)
         self.remote_studio = RemoteStudio(self)
-        for route, handler, method in (
-            ("studio", self.studio.get, "GET"),
-            ("studio/navigation-order", self.studio.save_navigation_order, "POST"),
-            ("studio/workflow", self.studio.workflow, "GET"),
-            ("studio/workflow", self.studio.save_workflow, "POST"),
-            ("studio/workflow/layout", self.studio.save_parameter_layout, "POST"),
-            ("studio/workflow/alias", self.studio.save_workflow_alias, "POST"),
-            ("studio/workflow/configs", self.studio.workflow_configs, "GET"),
-            ("studio/workflow/configs", self.studio.edit_workflow_config, "POST"),
-            ("studio/workflow/configs/export", self.studio.export_workflow_config, "GET"),
-            ("studio/workflow/configs/import", self.studio.import_workflow_config, "POST"),
-            ("studio/lora-order", self.studio.lora_order, "GET"),
-            ("studio/lora-order", self.studio.save_lora_order, "POST"),
-            ("studio/lora-tags", self.studio.lora_tags, "GET"),
-            ("studio/lora-tags", self.studio.import_lora_tags, "POST"),
-            ("studio/controlnet/profiles", self.studio.controlnet_profiles, "GET"),
-            ("studio/queue/ip-adapter", self.studio.ip_adapter_options, "GET"),
-            ("studio/queue/role-ref-kv", self.studio.role_ref_options, "GET"),
-            ("studio/controlnet/profiles", self.studio.save_controlnet_profiles, "POST"),
-            ("studio/workflows/export", self.studio.export_workflows, "GET"),
-            ("studio/workflow/export", self.studio.export_workflow, "GET"),
-            ("studio/workflows/save", self.studio.save_workflows, "POST"),
-            ("studio/workflows/open", self.studio.open_workflow_directory, "POST"),
-            ("studio/workflows/import", self.studio.import_workflows, "POST"),
-            ("studio/workflows/replace", self.studio.replace_workflows, "POST"),
-            ("studio/archive", self.studio.archive, "POST"),
-            ("studio/persona", self.studio.persona, "GET"),
-            ("studio/persona", self.studio.save_persona, "POST"),
-            ("studio/presets", self.studio.presets, "GET"),
-            ("studio/presets/accounts", self.studio.preset_accounts, "GET"),
-            ("studio/presets", self.studio.save_presets, "POST"),
-            ("studio/presets/import", self.studio.preview_preset_import, "POST"),
-            ("studio/prompt-tags", self.studio.prompt_tags, "GET"),
-            ("studio/prompt-tags/preview", self.studio.prompt_preview, "GET"),
-            ("studio/queue", self.studio.queue, "GET"),
-            ("studio/queue/details", self.studio.queue_details, "GET"),
-            ("studio/model-catalog", self.studio.model_catalog, "GET"),
-            ("studio/gallery-pages", self.studio.gallery_pages, "GET"),
-            ("studio/gallery-pages", self.studio.gallery_pages, "POST"),
-            ("studio/task-memory", self.studio.task_memory, "GET"),
-            ("studio/task-memory", self.studio.task_memory, "POST"),
-            ("studio/task-draft", self.studio.task_draft, "GET"),
-            ("studio/task-draft", self.studio.task_draft, "POST"),
-            ("studio/model-links", self.studio.model_links.api, "GET"),
-            ("studio/model-links", self.studio.model_links.api, "POST"),
-            ("studio/model-links/open", self.studio.model_links.open_page, "POST"),
-            ("studio/model-downloads", self.studio.model_downloads.api, "GET"),
-            ("studio/model-downloads", self.studio.model_downloads.api, "POST"),
-            ("studio/reverse-history", self.service.reverse_history.records_api, "GET"),
-            ("studio/reverse-history/image", self.service.reverse_history.image_api, "GET"),
-            ("studio/reverse-history/delete", self.service.reverse_history.delete_api, "POST"),
-            ("studio/queue/loras", self.studio.queue_loras, "GET"),
-            ("studio/queue", self.studio.add_jobs, "POST"),
-            ("studio/h3/media", self.studio.h3_media.state, "GET"),
-            ("studio/h3/prompt-templates", self.studio.h3_media.prompt_templates, "GET"),
-            ("studio/h3/prompt-templates", self.studio.h3_media.save_prompt_template, "POST"),
-            ("studio/regional/presets", self.studio.regional_presets.get, "GET"),
-            ("studio/regional/presets", self.studio.regional_presets.save, "POST"),
-            ("studio/h3/media/rpc", self.studio.h3_media.rpc, "POST"),
-            ("studio/h3/media/upload", self.studio.h3_media.upload, "POST"),
-            ("studio/h3/media/preview", self.studio.h3_media.preview, "POST"),
-            ("studio/h3/toolbox/rpc", self.studio.h3_toolbox.rpc, "POST"),
-            ("studio/h3/toolbox/upload", self.studio.h3_toolbox.upload, "POST"),
-            ("studio/h3/toolbox/result", self.studio.h3_toolbox.result, "GET"),
-            ("studio/queue/command", self.run_studio_command, "POST"),
-            ("studio/queue/command/workflow", self.studio_command_workflow, "POST"),
-            ("studio/queue/templates", self.studio.command_templates, "GET"),
-            ("studio/queue/templates", self.studio.save_command_template, "POST"),
-            ("studio/queue/templates/import", self.studio.import_command_templates, "POST"),
-            ("studio/queue/cancel", self.studio.cancel_job, "POST"),
-            ("studio/queue/cancel-all", self.studio.cancel_all, "POST"),
-            ("studio/input", self.studio.input_entries, "GET"),
-            ("studio/input/preview", self.studio.input_preview, "GET"),
-            ("studio/input/pick", self.studio.pick_input_file, "POST"),
-            ("studio/control-assets", self.studio.control_assets, "GET"),
-            ("studio/control-assets", self.studio.rate_control_asset, "POST"),
-            ("studio/control-assets/preview", self.studio.control_asset_preview, "GET"),
-            ("studio/images", self.studio.images, "GET"),
-            ("studio/images", self.studio.rate_image, "POST"),
-            ("studio/images/delete", self.studio.delete_image, "POST"),
-            ("studio/images/batch", self.studio.batch_images, "POST"),
-            ("studio/images/file", self.studio.image_file, "GET"),
-            ("studio/images/details", self.studio.image_details, "GET"),
-            ("studio/images/replay", self.studio.replay_image, "POST"),
-            ("studio/images/copy-task", self.studio.image_task_copy, "GET"),
-            ("studio/images/copy-task", self.studio.image_task_copy, "POST"),
-            ("studio/images/copy-task/input", self.studio.image_task_copy_input, "GET"),
-            ("studio/images/refinement", self.studio.refinement_image, "GET"),
-            ("studio/images/lineage", self.studio.image_lineage, "GET"),
-            ("studio/images/refinement/detach", self.studio.detach_refinement, "POST"),
-            ("studio/images/export", self.studio.export_gallery, "GET"),
-            ("studio/images/thumbnails", self.studio.generate_thumbnails, "POST"),
-            ("studio/videos", self.studio.videos, "GET"),
-            ("studio/videos/play", self.studio.video_play, "POST"),
-            ("studio/videos/delete", self.studio.delete_video, "POST"),
-            ("studio/queue/qq-timeout", self.studio.save_qq_timeout, "POST"),
-            ("anima/lora-order", self.anima.get_lora_order, "GET"),
-            ("anima/lora-order", self.anima.save_lora_order, "POST"),
-            ("anima/settings", self.anima.get, "GET"),
-            ("anima/settings", self.studio.save_anima, "POST"),
-            ("anima/branches", self.anima.check_branches, "GET"),
-        ):
-            context.register_web_api(f"/{PLUGIN_NAME}/{route}", handler, [method], route)
-            if route in API_PATHS:
-                self.remote_studio.routes[method, route] = handler
-        for family, catalog in self.studio.lora_families.items():
-            if family != "anima":
-                route = f"/{PLUGIN_NAME}/{family}/lora-order"
-                context.register_web_api(route, catalog.get_lora_order, ["GET"], route)
-                context.register_web_api(route, catalog.save_lora_order, ["POST"], route)
+        register_workbench_routes(self, context, PLUGIN_NAME)
 
     async def initialize(self):
         await self.service.initialize()

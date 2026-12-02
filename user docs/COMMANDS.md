@@ -1,5 +1,7 @@
 # QQ 指令集
 
+适用插件 v5.1.0。v4.x 的指令和工作流简称可继续使用。
+
 MiniMax H3 用 `/comfy gen --wf h3 --seed 1000 描述` 生成三个候选。选定后用 `--wf h3-final` 和候选的实际种子定稿。两条工作流都可附一张参考图。[使用教程](MINIMAX_H3_SEED_HUNTER.md)
 
 使用 `/comfy gen --wf h3-v3 --seed 1000 描述 --raw` 运行 Seed Hunter v3 完整版，使用工作台已保存的生成模式、模型和采样参数。

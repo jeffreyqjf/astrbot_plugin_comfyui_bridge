@@ -202,7 +202,10 @@ class ModelDownloads:
                             raise ValueError("下载内容不完整。")
                         if target.resolve() != target or partial.resolve() != partial:
                             raise ValueError("目标目录已变化，未保存模型。")
-                        os.link(partial, target)  # Exclusive publication; never replace an existing model.
+                        if os.name == "nt":
+                            partial.rename(target)  # Windows rename fails if the destination exists.
+                        else:
+                            os.link(partial, target)  # Publish without replacing an existing model.
                         job["state"] = "completed"
                         break
                 else:

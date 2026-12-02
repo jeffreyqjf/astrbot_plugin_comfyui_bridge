@@ -106,7 +106,9 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
     const thumbnail = mountSelectedImage(preview, () => {
       useImage(null, null);
       fromGallery.focus();
-    }, src => magnify(src, entry.selection?.entry));
+    }, (src, metadata) => magnify(src, {
+      ...metadata, ...entry.selection?.entry, state: entry.selection?.state,
+    }));
     entry.dispose = () => thumbnail.show(null);
 
     function showImage(source) {

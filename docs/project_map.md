@@ -7,7 +7,9 @@
 | `main.py`、`bridge/qq/` | 插件生命周期、指令、工具、消息和参考图 |
 | `bridge/client.py`、`bridge/service.py`、`bridge/video_library.py` | ComfyUI 请求、队列与媒体任务 |
 | `bridge/studio/`、`_conf_schema.json` | 工作台服务端、远程入口、表单处理与宿主配置 |
+| `bridge/studio/routes.py`、`bridge/studio/assets.py` | 内嵌及远程 API 绑定、安装包和远程工作台共用的资源清单 |
 | `views/workbench/` | HTML、CSS、JavaScript，含任务、遮罩、归档评价、视频与词库 |
+| `views/workbench/collage.js`、`bridge/image_archive.py` | 拼图排版、导出和人物四视图图集保存 |
 | `views/workbench/image_task_copy.js`、`bridge/studio/image_task_copy.py` | 从图集编辑原任务参数、替换输入和提交改动 |
 | `views/workbench/task_inspect.js`、`bridge/studio/job_details.py` | 任务预设分页与长按预览、受理配置快照详情和凭据字段隐藏 |
 | `bridge/workflows/`、`workflows/` | 图加载、字段映射、专用模型逻辑、随包 API 图 |
@@ -21,7 +23,7 @@
 
 运行位置以实际实例为准。AstrBot Launcher 实例入口位于 `%USERPROFILE%\.astrbot_launcher\instances\`。通常在实例 `core\data\plugins\` 安装插件，在 `core\data\plugin_data\` 保存实际工作流和插件数据。ComfyUI 画布和手动导出在 `user\default\workflows\`。在本机写入前先核对运行实例、配置和适用维护说明。
 
-初始化基线见 [开发状态](development_status.md)。当前检出里用户文档位于 `user docs/`，README 中已有的 `docs/` 用户文档链接待随获批文档变更修订。
+初始化基线见 [开发状态](development_status.md)。使用说明位于 `user docs/`，可从 [README](../README.md) 按用途查找。
 
 ## Anima Detailer
 
@@ -44,7 +46,7 @@
 
 ## 工作流模型指南
 
-`bridge/studio/model_catalog.py` 只读合并运行图、完整保存图和 Anima 旁路画布中的加载节点；`templates/model_sources.json` 维护人工核对的作者／官方／转换来源。`views/workbench/model_catalog.js` 渲染管理侧模型配置指南；`user docs/MODEL_GUIDE.md` 保存来源索引。新增模块、来源 JSON、前端脚本和用户说明均列入 build_zip.py 白名单。
+`bridge/studio/model_catalog.py` 只读合并运行图、完整保存图和 Anima 旁路画布中的加载节点；`templates/model_sources.json` 维护人工核对的作者／官方／转换来源。`views/workbench/model_catalog.js` 渲染管理侧模型配置指南；`user docs/MODEL_GUIDE.md` 保存来源索引。安装包包含模型来源 JSON、模型指南及对应运行模块。
 
 模型指南的存在检查、目录别名／extra_model_paths.yaml 和经过确认的可取消下载由 bridge/studio/model_downloads.py 管理；生命周期在插件 terminate 中停止。该模块不复用 ComfyUI 的认证会话。源清单 downloads 仅登记经核对的精确文件直链。
 

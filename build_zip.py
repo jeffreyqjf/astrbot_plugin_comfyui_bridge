@@ -5,6 +5,8 @@ import zipfile
 from argparse import ArgumentParser
 from pathlib import Path
 
+from bridge.studio.assets import ASSETS, PACKAGE_ONLY
+
 
 def build(target=None):
     root = Path(__file__).resolve().parent
@@ -27,6 +29,8 @@ def build(target=None):
         "bridge/video_layout.json",
         "scripts/migrate_video_layout.py",
         "bridge/studio/__init__.py",
+        "bridge/studio/assets.py",
+        "bridge/studio/routes.py",
         "bridge/studio/input_library.py",
         "bridge/studio/h3_media.py",
         "bridge/studio/h3_toolbox.py",
@@ -44,19 +48,12 @@ def build(target=None):
         "bridge/workflows/controlnet.py",
         "bridge/workflows/regional.py",
         "bridge/studio/regional_presets.py",
-        "views/workbench/task_features.js",
-        "views/workbench/task_inspect.js",
-        "views/workbench/image_task_copy.js",
         "bridge/studio/job_details.py",
         "bridge/studio/reverse_history.py",
         "bridge/studio/model_catalog.py",
         "bridge/studio/model_downloads.py",
         "bridge/studio/model_links.py",
         "templates/model_sources.json",
-        "views/workbench/model_catalog.js",
-        "views/workbench/reverse_history.js",
-        "views/workbench/page_memory.js",
-        "views/workbench/task_memory.js",
         "bridge/workflows/illustrious.py",
         "bridge/workflows/ip_adapter.py",
         "bridge/workflows/lightning.py",
@@ -78,34 +75,8 @@ def build(target=None):
         "templates/Detailer_V40_AstrBot.json",
         "templates/Anima_I2I_AIO_AstrBot.json",
         "templates/Anima_WD14_Caption_AstrBot.json",
-        "views/workbench/index.html",
-        "views/workbench/app.js",
-        "views/workbench/image_review.js",
-        "views/workbench/videos.js",
-        "views/workbench/mask_editor.js",
-        "views/workbench/remote.js",
-        "views/workbench/h3_media.js",
-        "views/workbench/h3_toolbox.js",
-        "views/workbench/h3_toolbox.css",
         "comfyui/ComfyUI-AstrBot-H3-Shared/__init__.py",
         "comfyui/ComfyUI-AstrBot-H3-Shared/web/extension.js",
-        "views/workbench/h3_media_transport.js",
-        "views/workbench/h3_media_vendor.js",
-        "views/workbench/h3_media_vendor.css",
-        "views/workbench/h3_media_LICENSE.txt",
-        "views/workbench/h3_prompt.js",
-        "views/workbench/h3_prompt_transport.js",
-        "views/workbench/h3_prompt_vendor.js",
-        "views/workbench/h3_prompt_vendor.css",
-        "views/workbench/h3_prompt_LICENSE.txt",
-        "views/workbench/h3_prompt_NOTICE.txt",
-        "views/workbench/h3_prompt_ide_core.mjs",
-        "views/workbench/h3_prompt_completion_core.mjs",
-        "views/workbench/h3_prompt_schema_core.mjs",
-        "views/workbench/h3_prompt_ide_settings_core.mjs",
-        "views/workbench/h3_legacy_widget_width.mjs",
-        "views/workbench/prompt_library.js",
-        "views/workbench/style.css",
         "metadata.yaml",
         "logo.png",
         "_conf_schema.json",
@@ -121,9 +92,7 @@ def build(target=None):
         "user docs/ANIMA_DETAILER.md",
         "LICENSE",
     ]
-    files.extend(path.relative_to(root).as_posix() for path in sorted(
-        (root / "views/workbench/toolbox").rglob("*")
-    ) if path.is_file() and not path.is_symlink())
+    files.extend("views/workbench/" + name for name in (*PACKAGE_ONLY, *ASSETS))
     json.loads((root / "_conf_schema.json").read_text(encoding="utf-8"))
     temp = target.with_suffix(".zip.tmp")
     with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as archive:

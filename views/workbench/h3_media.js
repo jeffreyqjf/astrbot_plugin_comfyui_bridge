@@ -1,5 +1,4 @@
 import { app, configureH3Transport, prepareH3Files } from "./h3_media_transport.js";
-import { LoaderPanel, pastedFiles } from "./h3_media_vendor.js";
 
 const workflowName = "MiniMax_H3_Seed_Hunter_V3_AstrBot";
 
@@ -7,6 +6,7 @@ export function mountH3Media({ bridge, host, status, pickGallery, onChange = () 
   configureH3Transport(bridge);
   const area = host.querySelector("[data-h3-panel]");
   const state = { items: [], panel: null, active: false, loading: null };
+  let pasteFiles;
   let loadError = "";
   let uploads = 0;
   const node = {
@@ -28,9 +28,13 @@ export function mountH3Media({ bridge, host, status, pickGallery, onChange = () 
     host.querySelector("[data-h3-reload]").disabled = true;
     status("正在加载 H3 参考素材…");
     try {
-      const result = await bridge.apiGet("studio/h3/media");
+      const [result, { LoaderPanel, pastedFiles }] = await Promise.all([
+        bridge.apiGet("studio/h3/media"), import("./h3_media_vendor.js"),
+      ]);
       if (!result.available) throw new Error("当前模式没有启用 Fantastic H3 Media Loader。");
       await prepareH3Files(result.items);
+      if (!state.active) return;
+      pasteFiles = pastedFiles;
       for (const player of state.panel?.players || []) player.stop();
       state.items = result.items;
       onChange(state.items);
@@ -94,8 +98,9 @@ export function mountH3Media({ bridge, host, status, pickGallery, onChange = () 
     });
   });
   host.addEventListener("paste", (event) => {
-    const files = pastedFiles(event);
-    if (!files.length || !state.panel) return;
+    if (!state.active || !state.panel) return;
+    const files = pasteFiles(event);
+    if (!files.length) return;
     event.preventDefault();
     state.panel.add(files);
   });
@@ -123,7 +128,7 @@ export function mountH3Media({ bridge, host, status, pickGallery, onChange = () 
       }
       if (!state.panel && !state.loading) state.loading = load().finally(() => { state.loading = null; });
       await state.loading;
-      if (state.panel) {
+      if (state.active && state.panel) {
         onChange(state.items);
         try { await prepareH3Files(state.items); }
         catch (error) { status(error.message, true); }

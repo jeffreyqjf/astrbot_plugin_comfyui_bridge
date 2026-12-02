@@ -1,8 +1,6 @@
-import { mountEditor } from "./h3_prompt_vendor.js";
 import { H3_PROMPT_IDE_SETTING_DEFINITIONS } from "./h3_prompt_ide_settings_core.mjs";
 import { app, readPromptSetting, writePromptSetting } from "./h3_prompt_transport.js";
 import { api, configureH3Transport, prepareH3Files } from "./h3_media_transport.js";
-import { computeTags } from "./h3_media_vendor.js";
 
 const workflowName = "MiniMax_H3_Seed_Hunter_V3_AstrBot";
 export function mountH3Prompt({ bridge, host, textarea, status, download, onChange }) {
@@ -194,7 +192,9 @@ export function mountH3Prompt({ bridge, host, textarea, status, download, onChan
   async function load() {
     try {
       status("正在加载 H3 提示词编辑器…");
-      const data = await bridge.apiGet("studio/h3/media");
+      const [data, { mountEditor }] = await Promise.all([
+        bridge.apiGet("studio/h3/media"), import("./h3_prompt_vendor.js"),
+      ]);
       text = data.prompt || "";
       node.properties.h3_prompt_ide_mode = data.prompt_mode || "ref2va";
       mountEditor(node);
@@ -254,8 +254,15 @@ export function mountH3Prompt({ bridge, host, textarea, status, download, onChan
     },
     async references(items) {
       const version = ++referenceVersion;
+      if (!items.length) {
+        node._h3BridgeReferences = [];
+        node._h3PromptIdeRefresh?.();
+        return;
+      }
       try {
-        await prepareH3Files(items);
+        const [{ computeTags }] = await Promise.all([
+          import("./h3_media_vendor.js"), prepareH3Files(items),
+        ]);
         if (version !== referenceVersion) return;
         const { tags, extra } = computeTags(items);
         const records = [];
@@ -275,7 +282,7 @@ export function mountH3Prompt({ bridge, host, textarea, status, download, onChan
           ["picture", "video", "audio"].indexOf(a.kind) - ["picture", "video", "audio"].indexOf(b.kind)
           || a.ordinal - b.ordinal);
         node._h3PromptIdeRefresh?.();
-      } catch (error) { status(error.message, true); }
+      } catch (error) { if (version === referenceVersion) status(error.message, true); }
     },
   };
 }

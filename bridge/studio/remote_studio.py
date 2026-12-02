@@ -10,56 +10,13 @@ from time import monotonic
 
 from aiohttp import web
 
-from .. import PACKAGE_ROOT
 from ..client import VIDEO_MIME, ComfyError
 from ..workflows.workflow import WorkflowError
 from ..workflows.workflow_archive import ARCHIVE_LIMIT
+from .assets import ASSETS, VIEW
 from .mask_image import reference_body_limit
-from .studio_settings import COMMAND_IMPORT_LIMIT
+from .studio_settings import COMMAND_IMPORT_LIMIT, character_sheet_body_limit
 
-VIEW = PACKAGE_ROOT / "views" / "workbench"
-ASSETS = (
-    "page_memory.js", "task_memory.js",
-    "style.css", "app.js", "image_review.js", "remote.js", "prompt_library.js", "mask_editor.js", "videos.js", "reverse_history.js", "model_catalog.js",
-    "h3_media.js", "h3_media_transport.js", "h3_media_vendor.js", "h3_media_vendor.css", "h3_media_LICENSE.txt",
-    "h3_prompt.js", "h3_prompt_transport.js", "h3_prompt_vendor.js", "h3_prompt_vendor.css", "h3_prompt_LICENSE.txt",
-    "h3_prompt_ide_core.mjs", "h3_prompt_completion_core.mjs", "h3_prompt_schema_core.mjs",
-    "h3_prompt_ide_settings_core.mjs", "h3_legacy_widget_width.mjs", "task_features.js", "task_inspect.js", "image_task_copy.js",
-    "h3_toolbox.js", "h3_toolbox.css",
-    *(path.relative_to(VIEW).as_posix() for path in sorted((VIEW / "toolbox").rglob("*"))
-      if path.is_file() and not path.is_symlink()),
-)
-API_PATHS = frozenset({
-    "studio/gallery-pages",
-    "studio/model-catalog",
-    "studio/model-links",
-    "studio/model-downloads",
-    "studio/reverse-history", "studio/reverse-history/image", "studio/reverse-history/delete",
-    "studio", "studio/navigation-order", "studio/workflow", "studio/workflow/layout",
-    "studio/presets", "studio/presets/accounts",
-    "studio/workflow/alias",
-    "studio/workflow/export", "studio/workflows/export", "studio/workflows/import", "studio/workflows/replace",
-    "studio/workflow/configs", "studio/workflow/configs/import", "studio/workflow/configs/export",
-    "studio/lora-tags", "studio/controlnet/profiles", "studio/queue/templates/import",
-    "studio/presets/import", "studio/queue", "studio/queue/details", "studio/queue/command", "studio/queue/command/workflow",
-    "studio/queue/templates", "studio/queue/cancel",
-    "studio/queue/qq-timeout", "studio/queue/loras", "studio/queue/ip-adapter", "studio/queue/role-ref-kv",
-    "studio/queue/cancel-all", "studio/images", "studio/images/file", "studio/images/export",
-    "studio/images/thumbnails", "studio/images/delete", "studio/images/batch", "studio/images/refinement",
-    "studio/images/refinement/detach",
-    "studio/images/lineage",
-    "studio/images/details", "studio/images/replay",
-    "studio/images/copy-task", "studio/images/copy-task/input",
-    "studio/task-memory",
-    "studio/input", "studio/input/preview", "studio/control-assets", "studio/control-assets/preview",
-    "studio/prompt-tags", "studio/prompt-tags/preview",
-    "studio/videos", "studio/videos/play", "studio/videos/delete",
-    "anima/settings", "anima/branches",
-    "studio/h3/media", "studio/h3/media/rpc", "studio/h3/media/upload", "studio/h3/media/preview",
-    "studio/h3/prompt-templates",
-    "studio/h3/toolbox/rpc", "studio/h3/toolbox/upload", "studio/h3/toolbox/result",
-    "studio/regional/presets",
-})
 PRIVATE_NETWORKS = tuple(map(ipaddress.ip_network, (
     "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
     "::1/128", "fc00::/7", "fe80::/10",
@@ -235,6 +192,8 @@ class RemoteStudio:
                 limit = reference_body_limit(self.plugin.service.client.max_image_bytes, controls=6)
             elif route in {"studio/workflows/import", "studio/workflows/replace", "studio/workflow/configs/import"}:
                 limit = WORKFLOW_UPLOAD_LIMIT
+            elif route == "studio/images/character-sheet":
+                limit = character_sheet_body_limit(self.plugin.service.client.max_image_bytes)
             elif route == "studio/queue/templates/import":
                 limit = COMMAND_IMPORT_LIMIT
             elif route in {"studio/h3/media/upload", "studio/h3/toolbox/upload"}:

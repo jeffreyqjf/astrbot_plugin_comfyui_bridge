@@ -1031,7 +1031,7 @@ function showPanel(id, tab) {
   const gallery = galleryMenu.contains(tab);
   activate(gallery ? galleryEntry : tab);
   galleryWorkspace.hidden = !gallery;
-  for (const panel of ["settings", "archive", "persona", "lora-order", "presets", "queue", "create-task", "image-task-copy", "exports", "image-review", "image-gallery", "control-gallery", "controlnet-profiles", "videos", "reverse-history", "model-catalog"]) get(panel).hidden = panel !== id;
+  for (const panel of ["settings", "archive", "persona", "lora-order", "presets", "queue", "create-task", "image-task-copy", "exports", "image-review", "image-gallery", "control-gallery", "controlnet-profiles", "videos", "reverse-history", "model-catalog", "collage"]) get(panel).hidden = panel !== id;
   if (gallery) {
     galleryMenu.querySelector("[aria-current]")?.removeAttribute("aria-current");
     tab.setAttribute("aria-current", "true");
@@ -1062,6 +1062,27 @@ const imageTaskCopy = mountImageTaskCopy({
   magnify: imageReviews.magnify,
   pickGallery: (select, options) => imageReviews.pickResource("gallery", select, options),
 });
+let collagePanel;
+get("open-collage").addEventListener("click", async (event) => {
+  if (!studio || loading || get("save").disabled) return;
+  showPanel("collage", event.currentTarget);
+  message("");
+  try {
+    collagePanel ??= import("./collage.js").then(({mountCollage}) => mountCollage({
+      host: get("collage"), bridge, encodeReference, magnify: imageReviews.magnify,
+      pickGallery: choose => imageReviews.pickResource("gallery", choose, {
+        title: "为拼图选图", galleryScope: "collage", multiple: true,
+      }),
+      viewResult: (item, state) => imageReviews.openOriginal(item, state, {readOnly: true}),
+    }));
+    await collagePanel;
+  } catch (error) {
+    collagePanel = undefined;
+    message(error.message, true);
+  }
+});
+get("collage-open-gallery").onclick = () => get("open-character-sheets").click();
+
 const queueMask = imageReviews.mask;
 mountVideos({
   get, bridge, showPanel, message, notify,
@@ -2168,6 +2189,7 @@ const jobDetails = mountJobDetails({bridge, workflowTitle, states: queueStates})
 let queueSnapshot = "";
 let queueReading = false;
 let queueWriting = false;
+let queueMutation = 0;
 let queueTimeouts;
 let qqTimeouts;
 let savedQQTimeout;
@@ -2255,16 +2277,24 @@ function renderQueueJobs(id, jobs, empty) {
 }
 
 async function refreshQueue(reportError = false) {
-  if (get("queue").hidden) return;
+  const panel = get("queue");
+  if (panel.hidden) return;
   if (queueReading || queueWriting) {
     if (reportError) notify("队列正在更新。");
     return;
   }
   queueReading = true;
+  const mutation = queueMutation;
+  const summary = get("queue-summary");
+  if (!queueSnapshot) summary.textContent = "正在读取队列…";
+  if (reportError || !queueSnapshot) summary.setAttribute("aria-busy", "true");
   try {
     const data = await bridge.apiGet("studio/queue");
-    if (get("queue").hidden || queueWriting) return;
-    if (reportError) notify("队列已刷新。");
+    if (panel.hidden || queueWriting || mutation !== queueMutation) return;
+    if (reportError) {
+      queueMessage("");
+      notify("队列已刷新。");
+    }
     get("queue-cancel-all").disabled = !data.jobs.some((job) => job.state === "queued" || job.state === "running");
     const snapshot = JSON.stringify(data);
     if (snapshot === queueSnapshot) return;
@@ -2273,16 +2303,20 @@ async function refreshQueue(reportError = false) {
     queueTimeouts = data.timeouts;
     qqTimeouts = new Map(Object.entries(data.qq_timeouts));
     renderQQTimeout();
-    get("queue-summary").textContent = `当前队列 · ${data.active} / ${data.limit}`;
+    summary.textContent = `当前队列 · ${data.active} / ${data.limit}`;
     const active = (job) => job.state === "queued" || job.state === "running";
     renderQueueJobs("queue-active", data.jobs.filter(active), "当前没有等待或处理中的任务。");
     renderQueueJobs("queue-recent", data.jobs.filter((job) => !active(job)).reverse().slice(0, 30), "暂无最近任务。");
   } catch (error) {
-    if (!get("queue").hidden && (reportError || (!queueSnapshot && !get("queue-status").textContent))) {
+    if (!panel.hidden && mutation === queueMutation
+        && (reportError || (!queueSnapshot && !get("queue-status").textContent))) {
       queueMessage(error.message, true);
     }
   } finally {
     queueReading = false;
+    summary.removeAttribute("aria-busy");
+    if (!queueSnapshot) summary.textContent = "当前队列";
+    if (mutation !== queueMutation && !queueWriting) void refreshQueue();
   }
 }
 
@@ -2292,6 +2326,7 @@ async function changeQueue(endpoint, data, button, successMessage, { create = fa
     return;
   }
   queueWriting = button.disabled = true;
+  queueMutation++;
   const report = (text, error = false) => create && !get("create-task").hidden ? createTaskMessage(text, error) : queueMessage(text, error);
   report("正在处理…");
   notify("正在处理…");
@@ -2887,13 +2922,14 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
     browse.disabled = !studio.input_available;
     browse.textContent = browseOnWeb ? "网页浏览" : "浏览 ComfyUI input";
 
-    function setSource(source, preview, remember = true) {
+    function setSource(source, preview, remember = true, details) {
       sourceVersion++;
       settings.source = source;
       file.value = "";
       const label = source?.asset_id && !preview ? "正在读取控制图…" : source?.label ?? "";
       status.textContent = label || (!studio.input_available ? "当前无法浏览 ComfyUI input。" : "");
-      thumbnail.show(preview || source?.file, label, Boolean(source));
+      const metadata = {...details, ...source?.gallery, rating: source?.rating, asset_id: source?.asset_id};
+      thumbnail.show(preview || source?.file, label, Boolean(source), Boolean(source), metadata);
       if (source && !source.file && !preview) {
         const [route, query] = source.id ? ["studio/input/preview", {id: source.id}]
           : source.asset_id ? ["studio/control-assets/preview", {id: source.asset_id}]
@@ -2903,7 +2939,7 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
           const label = asset ? controlAssetTitle(asset) : source.label;
           settings.source = {...source, label};
           status.textContent = label;
-          thumbnail.show(src, label);
+          thumbnail.show(src, label, true, true, asset || metadata);
         }).catch(error => {
           if (row.isConnected && settings.source === source) status.textContent = error.message;
         });
@@ -2941,7 +2977,7 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
     });
     chooseGallery.addEventListener("click", () => imageReviews.pickResource("gallery", ({ entry, kind, state, src, label }) => {
       const source = kind === "controls" ? { asset_id: entry.asset_id ?? entry.id } : { gallery: { id: entry.id, state } };
-      setSource({ ...source, label }, src);
+      setSource({ ...source, label, rating: entry.rating }, src, true, entry);
     }, {
       type: type.value, useControls: studio.input_available && mode.value === "direct",
       galleryScope: mode.value === "direct" ? "controlnet-direct" : "controlnet-source",
@@ -3500,7 +3536,8 @@ get("queue-form").addEventListener("submit", async (event) => {
     return `已加入 ${result.jobs.length} 项任务，可在任务队列查看进度。`;
   }, { create: true, opensQueue: (result) => !toolboxPayload.h3_toolbox && result.jobs.length > 0 });
 });
-setInterval(refreshQueue, 2500);
+setInterval(() => { if (!document.hidden) void refreshQueue(); }, 2500);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) void refreshQueue(); });
 
 if (remote) {
   get("remote-workflow").hidden = false;
@@ -4065,10 +4102,12 @@ bindImport("lora-tags-import", "lora-tags-file", 2, async (file) => {
 });
 
 try {
-  await bridge.ready();
-  await initializePageMemory(bridge, notify);
-  await taskMemory.initialize();
-  studio = await bridge.apiGet("studio");
+  const ready = await bridge.ready();
+  [studio] = await Promise.all([
+    (remote && ready) || bridge.apiGet("studio"),
+    initializePageMemory(bridge, notify),
+    taskMemory.initialize(),
+  ]);
   mountNavigationOrder(get("management-list"), "management", (tab) => tab.id, get("remote-logout"));
   renderArchive(studio.archive);
   for (const family of loraDirectoryOptions()) {

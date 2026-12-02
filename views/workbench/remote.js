@@ -30,9 +30,9 @@ async function ready() {
   });
   if (token) {
     try {
-      await call("studio");
+      const data = await call("studio");
       get("workspace").hidden = false;
-      return;
+      return data;
     } catch {
       sessionStorage.removeItem(sessionKey);
       token = "";

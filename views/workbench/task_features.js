@@ -228,7 +228,7 @@ function mountAdapter({bridge, host, feature, pickAdapterImage, fieldControl, en
     const thumbnail = mountSelectedImage(image, () => {
       update(null);
       select.focus();
-    }, src => magnify(src, sources.get(key)));
+    }, (src, metadata) => magnify(src, {...metadata, ...sources.get(key)}));
     const selection = document.createElement("div");
     selection.className = "task-image-selection";
     selection.append(thumbnail.frame, note);
@@ -377,7 +377,7 @@ function mountRegional({bridge, host, pickGallery, onDraftChange, magnify}) {
   const colors = ["#ff0000", "#00ff00", "#0000ff"];
   const names = ["红色区域", "绿色区域", "蓝色区域"];
   const prompts = [], history = [];
-  let channel = 0, tool = "brush", pointer, presetData, busy = false, guideSource;
+  let channel = 0, tool = "brush", pointer, presetData, busy = false, guideSource, guideDetails;
   const route = "studio/regional/presets";
   for (let index = 0; index < 3; index++) {
     const card = document.createElement("div");
@@ -471,9 +471,10 @@ function mountRegional({bridge, host, pickGallery, onDraftChange, magnify}) {
     get("local").focus();
   }, magnify);
   get("guide-selection").append(guidePreview.frame);
-  function guide(src) {
+  function guide(src, metadata) {
     guideSource = src;
-    guidePreview.show(src, src?.name || "区域参考底图");
+    guideDetails = metadata;
+    guidePreview.show(src, metadata?.name || src?.name || "区域参考底图", Boolean(src), Boolean(src), metadata);
     const background = get("guide");
     if (src) background.src = guideImage.src; else background.removeAttribute("src");
     background.hidden = !src;
@@ -488,8 +489,8 @@ function mountRegional({bridge, host, pickGallery, onDraftChange, magnify}) {
     }
     get("guide-file").value = "";
   };
-  get("gallery").onclick = () => pickGallery(({src}) => {
-    guide(src);
+  get("gallery").onclick = () => pickGallery(({src, entry, state}) => {
+    guide(src, {id: entry.id, state, name: entry.name, rating: entry.rating});
     onDraftChange();
   });
   get("import").onclick = () => { get("mask-file").value = ""; get("mask-file").click(); };
@@ -549,11 +550,11 @@ function mountRegional({bridge, host, pickGallery, onDraftChange, magnify}) {
   return {
     refresh,
     draft() {
-      return {mask: canvas.toDataURL("image/png"), guide: guideSource, ratio: get("ratio").value,
+      return {mask: canvas.toDataURL("image/png"), guide: guideSource, guideDetails, ratio: get("ratio").value,
         base: get("base").value, regions: prompts.map(({text, strength}) => [text.value, strength.value])};
     },
     async restoreDraft(draft) {
-      guide(draft?.guide ?? null);
+      guide(draft?.guide ?? null, draft?.guideDetails);
       get("base").value = draft?.base ?? 1;
       prompts.forEach(({text, strength}, index) => {
         [text.value, strength.value] = draft?.regions[index] ?? ["", 1];

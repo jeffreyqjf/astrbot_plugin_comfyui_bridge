@@ -24,7 +24,14 @@ from .. import PACKAGE_ROOT
 from ..client import ComfyError, image_suffix
 from ..controlnet_archive import STATES as CONTROL_ASSET_STATES
 from ..controlnet_archive import ControlNetArchive
-from ..image_archive import GALLERY_STATES, IMAGE_FILTERS, MANUAL_ID, REVIEW_RATINGS, REVIEW_STATES
+from ..image_archive import (
+    CHARACTER_SHEETS,
+    GALLERY_STATES,
+    IMAGE_FILTERS,
+    MANUAL_ID,
+    REVIEW_RATINGS,
+    REVIEW_STATES,
+)
 from ..lora_settings import LORA_SETTINGS_LIMIT, LoraSettings
 from ..service import (
     ANIMA_WORKFLOW,
@@ -265,6 +272,10 @@ try:
 finally:
     root.destroy()
 """
+
+
+def character_sheet_body_limit(image_limit):
+    return 4 * ((image_limit + 2) // 3) + 4096
 
 
 class StudioSettings:
@@ -640,11 +651,7 @@ class StudioSettings:
         if len(raw) > PRESET_FILE_LIMIT:
             raise WorkflowError("提示词预设数据过大。")
         path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_suffix(".tmp")
-        if temp.resolve() != temp:
-            raise WorkflowError("预设临时文件必须位于插件预设目录。")
-        temp.write_bytes(raw)
-        temp.replace(path)
+        atomic_write(path, raw)
         return self._preset_revision(path, raw)
 
     async def change_preset(self, account, name, *, positive=None, negative="", overwrite=False):
@@ -828,9 +835,7 @@ class StudioSettings:
             async with self.service.state_lock:
                 if data.get("revision") != self._persona_snapshot()[1]:
                     return error_response("提示词文件已有更新。请保留你的草稿，重新读取后再保存。", status_code=409)
-                temp = self.persona_path.with_suffix(".tmp")
-                temp.write_text(text, encoding="utf-8", newline="\n")
-                temp.replace(self.persona_path)
+                atomic_write(self.persona_path, text.encode("utf-8"))
                 return json_response(self._describe_persona())
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
@@ -2544,6 +2549,29 @@ class StudioSettings:
             return json_response(await ImageTaskCopy(self).preview(trace, graph, request.query.get("node")),
                                  headers={"Cache-Control": "no-store"})
         except (ComfyError, OSError, ValueError, KeyError, RecursionError) as exc:
+            return error_response(str(exc), status_code=400)
+
+    async def save_character_sheet(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            limit = self.service.client.max_image_bytes
+            raw = await request.body()
+            if len(raw) > character_sheet_body_limit(limit):
+                raise WorkflowError("拼图超过单张图片大小上限。")
+            document = json.loads(raw)
+            if not isinstance(document, dict) or document.keys() != {"data", "rating"}:
+                raise WorkflowError("请选择要保存的拼图及图片分级。")
+            encoded = document["data"]
+            if not isinstance(encoded, str) or len(encoded) > 4 * ((limit + 2) // 3):
+                raise WorkflowError("拼图数据无效或超过单张图片大小上限。")
+            data = base64.b64decode(encoded, validate=True)
+            if not data or len(data) > limit:
+                raise WorkflowError("拼图为空或超过单张图片大小上限。")
+            await self.service.initialize()
+            item = await asyncio.to_thread(self.service.image_reviews.save_character_sheet, data, document["rating"])
+            return json_response({"image": item, "state": CHARACTER_SHEETS})
+        except (OSError, ValueError, RecursionError) as exc:
             return error_response(str(exc), status_code=400)
 
     async def image_file(self):

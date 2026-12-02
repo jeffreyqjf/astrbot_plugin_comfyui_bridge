@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from bridge.image_archive import VIDEO_RESOURCE_STATES, ImageReviews
+from bridge.image_archive import CHARACTER_SHEETS, VIDEO_RESOURCE_STATES, ImageReviews
 from bridge.workflows.workflow import WorkflowError
 
 
@@ -61,8 +61,40 @@ class ImageReviewPaginationTests(unittest.TestCase):
             "lora_name": lora["name"], "strength_model": lora["model"], "strength_clip": lora["clip"], **links,
         }}
 
+    def test_unfiltered_pending_paginates_before_loading_legacy_metadata(self):
+        with patch.object(self.review, "_legacy_metadata", wraps=self.review._legacy_metadata) as read:
+            first = self.review.pending(1, page=1)
+            self.assertEqual(first["total"], 3)
+            self.assertTrue(first["has_more"])
+            self.assertEqual(first["jobs"][0]["id"], self.new_id[:8])
+            self.assertEqual([call.args[0]["id"] for call in read.call_args_list], [self.new_id])
+
+            second = self.review.pending(1, page=2)
+            self.assertEqual(second["jobs"][0]["images"][0]["generation"]["loras"],
+                             [self.lora_a, self.lora_b])
+            self.assertEqual([call.args[0]["id"] for call in read.call_args_list],
+                             [self.new_id, self.legacy_id])
+
+    def test_character_sheets_are_reusable_gallery_images(self):
+        data = io.BytesIO()
+        Image.new("RGBA", (9, 3), (0, 0, 0, 0)).save(data, format="PNG")
+        first = self.review.save_character_sheet(data.getvalue(), "NSFW")
+        second = self.review.save_character_sheet(data.getvalue(), "NSFW")
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(self.review.gallery("SFW", 1, state=CHARACTER_SHEETS)["total"], 0)
+        images = self.review.gallery("NSFW", 1, state=CHARACTER_SHEETS, group_sources=True)["images"]
+        self.assertEqual({row["id"] for row in images}, {first["id"], second["id"]})
+        self.assertEqual(self.review.read(first["id"], True, 2048, state=CHARACTER_SHEETS),
+                         ("image/png", data.getvalue()))
+        detail = self.review.details(first["id"], CHARACTER_SHEETS)
+        self.assertEqual((detail["width"], detail["height"]), (9, 3))
+        self.review.rate(first["id"], "favourite", source=CHARACTER_SHEETS)
+        self.assertEqual(self.review.gallery("NSFW", 1, state=CHARACTER_SHEETS)["total"], 1)
+        with self.assertRaises(WorkflowError):
+            self.review.save_character_sheet(b"invalid", "SFW")
+
     def test_video_resources_move_indexed_and_manual_images(self):
-        characters, environments, other = VIDEO_RESOURCE_STATES
+        characters, environments, other, _ = VIDEO_RESOURCE_STATES
         identity = f"{self.new_id}:1"
         record = self.review._record(self.new_id)
         relative = f"SFW/{record['files'][0]}"

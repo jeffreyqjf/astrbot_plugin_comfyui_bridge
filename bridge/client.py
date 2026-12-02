@@ -47,8 +47,17 @@ class ComfyClient:
         self.client_id = uuid.uuid4().hex
         self.session = None
         self.schema_cache = {}
+        self.schema_requests = {}
+        self.schema_slots = asyncio.Semaphore(8)
 
     async def close(self):
+        pending = self.schema_requests.copy()
+        for task in pending.values():
+            task.cancel()
+        await asyncio.gather(*pending.values(), return_exceptions=True)
+        for name, task in pending.items():
+            if self.schema_requests.get(name) is task:
+                del self.schema_requests[name]
         if self.session is not None:
             await self.session.close()
 
@@ -129,26 +138,32 @@ class ComfyClient:
         names = sorted(set(node_types))
         schemas = {}
         now = monotonic()
-        if cached:
-            remaining = []
-            for name in names:
-                entry = self.schema_cache.get(name)
-                if entry and entry[0] > now:
-                    schemas[name] = deepcopy(entry[1])
-                else:
-                    remaining.append(name)
-            names = remaining
         self.schema_cache = {name: entry for name, entry in self.schema_cache.items() if entry[0] > now}
+        if cached:
+            for name in names:
+                if name in self.schema_cache:
+                    schemas[name] = deepcopy(self.schema_cache[name][1])
+            names = [name for name in names if name not in schemas]
         for offset in range(0, len(names), 8):
-            batch = await asyncio.gather(*(
-                self.request("GET", f"/object_info/{quote(name, safe='')}")
-                for name in names[offset:offset + 8]
-            ))
-            for response in batch:
-                schemas.update(response)
-                for name, schema in response.items():
-                    self.schema_cache[name] = (now + 60, deepcopy(schema))
+            requests = []
+            for name in names[offset:offset + 8]:
+                task = self.schema_requests.get(name)
+                if task is None:
+                    task = self.schema_requests[name] = asyncio.create_task(self._fetch_node_schema(name))
+                requests.append(asyncio.shield(task))
+            for response in await asyncio.gather(*requests):
+                schemas.update(deepcopy(response))
         return schemas
+
+    async def _fetch_node_schema(self, name):
+        try:
+            async with self.schema_slots:
+                response = await self.request("GET", f"/object_info/{quote(name, safe='')}")
+            expiry = monotonic() + 60
+            self.schema_cache.update({kind: (expiry, schema) for kind, schema in response.items()})
+            return response
+        finally:
+            self.schema_requests.pop(name, None)
 
     async def upload_image(self, data):
         if not data or len(data) > self.max_image_bytes:

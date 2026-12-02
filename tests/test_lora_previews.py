@@ -41,8 +41,8 @@ class LoraPreviewTests(unittest.TestCase):
             for name in ("selected", "unused"):
                 (family / f"{name}.safetensors").write_bytes(len(header).to_bytes(8, "little") + header)
             settings = LoraSettings(SimpleNamespace(config={"anima_workspace": str(root)}, data_dir=root), "custom", "custom")
-            with patch.object(settings, "_read_lora_settings", return_value=([], {"custom/selected": "legacy tag"}, {}, {}, {})), \
-                    patch.object(settings, "_lora_sha256", wraps=settings._lora_sha256) as hash_file:
+            settings.lora_order_path.write_text('{"tags":{"custom/selected":"legacy tag"}}', encoding="utf-8")
+            with patch.object(settings, "_lora_sha256", wraps=settings._lora_sha256) as hash_file:
                 catalog = settings.generation_catalog([{"id": "custom/selected", "strength": 0.8}])
             self.assertEqual(hash_file.call_count, 1)
             self.assertEqual(hash_file.call_args.args[0].name, "selected.safetensors")

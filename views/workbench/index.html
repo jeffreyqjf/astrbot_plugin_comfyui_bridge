@@ -42,6 +42,7 @@
           <button type="button" id="open-reverse-history" class="workflow-tab" aria-controls="reverse-history">反推记录</button>
           <button type="button" id="open-model-catalog" class="workflow-tab" aria-controls="model-catalog">模型配置指南</button>
           <button type="button" id="open-galleries" class="workflow-tab" aria-controls="gallery-workspace">图集</button>
+          <button type="button" id="open-collage" class="workflow-tab" aria-controls="collage">拼图</button>
           <button type="button" id="open-controlnet-profiles" class="workflow-tab" aria-controls="controlnet-profiles">ControlNet 配置</button>
           <button type="button" id="open-create-task" class="workflow-tab" aria-controls="create-task">新建任务</button>
           <button type="button" id="open-queue" class="workflow-tab" aria-controls="queue">任务队列</button>
@@ -473,6 +474,7 @@
                   <option value="images/pass">Pass 图集</option>
                   <option value="images/hd">高清图集</option>
                   <option value="images/video_resources/characters">视频资源 · 人物</option>
+                  <option value="images/video_resources/character_sheets">人物四视图</option>
                   <option value="images/video_resources/environments">视频资源 · 环境</option>
                   <option value="images/video_resources/other">视频资源 · 其他</option>
                   <option value="images/unevaluate">待评价图片</option>
@@ -513,6 +515,7 @@
                   </summary>
                   <div class="gallery-resource-options" role="group" aria-labelledby="gallery-resource-label">
                     <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/characters">人物</button>
+                    <button type="button" id="open-character-sheets" aria-controls="image-gallery" data-video-resource="video_resources/character_sheets">人物四视图</button>
                     <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/environments">环境</button>
                     <button type="button" aria-controls="image-gallery" data-video-resource="video_resources/other">其他</button>
                   </div>
@@ -530,13 +533,17 @@
                 <button type="button" id="image-review-refresh">刷新</button>
               </div>
               <div id="image-review-filter-slot">
-                <details id="image-filters" class="image-filters">
-                  <summary aria-label="筛选图片" title="筛选图片">
+                <div id="image-filters" class="image-filters">
+                  <button type="button" id="image-filter-open" class="image-filter-open" aria-haspopup="dialog">
                     <span class="filter-icon" aria-hidden="true"><i></i><i></i><i></i></span> 筛选
                     <span id="image-filter-count" class="image-filter-count" hidden></span>
-                  </summary>
-                  <div class="image-filter-panel">
-                    <div class="row-actions">
+                  </button>
+                  <dialog id="image-filter-dialog" class="image-filter-panel" aria-label="筛选图片">
+                    <div class="panel-heading">
+                      <h2>筛选图片</h2>
+                      <button type="button" id="image-filter-close" class="image-dialog-close" aria-label="关闭筛选">×</button>
+                    </div>
+                    <div class="row-actions image-filter-tools">
                       <label class="field">搜索筛选项 <input type="search" id="image-filter-search" autocomplete="off"></label>
                       <button type="button" id="image-filter-clear" disabled>清除筛选</button>
                     </div>
@@ -544,8 +551,8 @@
                     <label class="image-lora-match"><input type="checkbox" id="image-lora-match"> 匹配全部所选 LoRA</label>
                     <p id="image-filter-status" role="status" hidden></p>
                     <div id="image-filter-options"></div>
-                  </div>
-                </details>
+                  </dialog>
+                </div>
               </div>
               <div data-image-batch-slot>
                 <div id="image-batch" class="image-batch">
@@ -991,7 +998,7 @@
           </div>
           <p id="queue-status" role="status" aria-live="polite"></p>
           <section>
-            <h2 id="queue-summary">当前队列</h2>
+            <h2 id="queue-summary" aria-live="polite">当前队列</h2>
             <div id="queue-active"></div>
           </section>
           <details class="compact-disclosure">
@@ -1014,6 +1021,68 @@
             <div id="queue-recent"></div>
           </section>
           </div>
+          <section id="collage" hidden aria-labelledby="collage-title">
+            <div class="panel-heading">
+              <h2 id="collage-title">拼图</h2>
+              <button type="button" id="collage-open-gallery">人物四视图</button>
+            </div>
+            <div class="row-actions collage-sources">
+              <button type="button" data-collage="open-picker">从图集选图</button>
+              <button type="button" data-collage="open-files">上传本地图片</button>
+              <input type="file" data-collage="file" accept="image/*" multiple hidden>
+              <small data-collage="count"></small>
+            </div>
+            <div class="collage-layout">
+              <div class="collage-settings">
+                <label class="field">布局
+                  <select data-collage="layout"><option value="h">横向并排</option><option value="v">纵向堆叠</option><option value="grid">宫格</option></select>
+                </label>
+                <div data-collage="grid" class="collage-pair" hidden>
+                  <label class="field">行数<input type="number" min="1" max="30" value="2" data-collage="rows"></label>
+                  <label class="field">列数<input type="number" min="1" max="30" value="2" data-collage="cols"></label>
+                </div>
+                <div class="collage-pair">
+                  <label class="field"><span data-collage="cross-size">统一高度</span><input type="number" min="40" max="8192" value="1080" data-collage="size"></label>
+                  <label class="field">图片间距<input type="number" min="0" max="160" value="0" data-collage="gap"></label>
+                </div>
+                <div class="collage-pair collage-background">
+                  <label class="field">背景色<input type="color" value="#ffffff" data-collage="background"></label>
+                  <label><input type="checkbox" data-collage="transparent">透明背景</label>
+                </div>
+                <div class="collage-pair">
+                  <label class="field">格式
+                    <select data-collage="format"><option value="png">PNG</option><option value="jpeg">JPG</option></select>
+                  </label>
+                  <label class="field">归档分级
+                    <select data-collage="rating"><option value="SFW">SFW</option><option value="NSFW">NSFW</option></select>
+                  </label>
+                </div>
+                <label class="field" data-collage="quality-field" hidden>JPG 画质
+                  <input type="range" min="60" max="100" step="1" value="92" data-collage="quality">
+                </label>
+              </div>
+              <div class="collage-preview">
+                <div class="panel-heading"><h3>预览</h3><small data-collage="dimensions"></small></div>
+                <div class="collage-stage" data-collage="stage">
+                  <p data-collage="empty">选择图片，或将图片拖到这里。</p>
+                  <canvas data-collage="canvas" aria-label="拼图预览" hidden></canvas>
+                </div>
+                <small data-collage="grid-note" role="status"></small>
+              </div>
+            </div>
+            <div class="row-actions collage-sort">
+              <button type="button" data-collage="sort-name" disabled>按文件名排序</button>
+              <button type="button" data-collage="sort-time" disabled>按时间排序</button>
+              <button type="button" data-collage="clear" disabled>清空</button>
+            </div>
+            <ol class="collage-strip" data-collage="strip" aria-label="图片拼接顺序"></ol>
+            <div class="row-actions">
+              <button type="button" class="primary" data-collage="save" disabled>保存到人物四视图</button>
+              <button type="button" data-collage="download" disabled>下载成图</button>
+              <button type="button" data-collage="view" hidden>查看已保存图片</button>
+            </div>
+            <p data-collage="status" role="status" class="section-note"></p>
+          </section>
           <dialog id="queue-reference-picker" aria-labelledby="queue-reference-title">
             <div class="panel-heading">
               <h2 id="queue-reference-title">从收藏选择参考图</h2>
@@ -1051,6 +1120,7 @@
                     <option value="images/pass">Pass 图集</option>
                     <option value="images/hd">高清图集</option>
                     <option value="images/video_resources/characters">视频资源 · 人物</option>
+                  <option value="images/video_resources/character_sheets">人物四视图</option>
                     <option value="images/video_resources/environments">视频资源 · 环境</option>
                     <option value="images/video_resources/other">视频资源 · 其他</option>
                     <option value="images/unevaluate">待评价图片</option>

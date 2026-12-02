@@ -28,7 +28,10 @@ export function mountSelectedImage(image, onRemove, onZoom) {
   const zoom = document.createElement("button");
   zoom.type = "button";
   zoom.className = "selected-image-zoom";
-  zoom.onclick = () => onZoom(image.src);
+  let details;
+  zoom.onclick = () => onZoom(image.src, {
+    name: image.alt, width: image.naturalWidth, height: image.naturalHeight, ...details,
+  });
   const remove = document.createElement("button");
   remove.type = "button";
   remove.className = "selected-image-remove";
@@ -40,7 +43,8 @@ export function mountSelectedImage(image, onRemove, onZoom) {
   frame.append(zoom, remove);
   return {
     frame,
-    show(source, label = "图片", selected = Boolean(source), removable = selected) {
+    show(source, label = "图片", selected = Boolean(source), removable = selected, metadata) {
+      details = typeof source === "string" ? metadata : {size: source?.size, format: source?.type, ...metadata};
       setTaskImagePreview(image, source);
       image.alt = label;
       frame.hidden = !selected;
@@ -116,18 +120,85 @@ export function mountImageReviews({
   const cards = new Map();
   const referenceOrigins = new WeakMap();
   const lightbox = document.createElement("dialog"); lightbox.className = "image-lightbox";
+  lightbox.setAttribute("aria-label", "放大查看图片");
   const lightboxMedia = document.createElement("div");
   const lightboxImage = document.createElement("img"); lightboxImage.alt = "放大查看图片";
-  const lightboxClose = document.createElement("button"); lightboxClose.textContent = "关闭 ×";
+  const lightboxActions = document.createElement("div"); lightboxActions.className = "image-lightbox-actions";
+  const zoomDetails = document.createElement("button");
+  zoomDetails.type = "button"; zoomDetails.textContent = "详情";
+  const lightboxClose = document.createElement("button");
+  lightboxClose.type = "button"; lightboxClose.textContent = "关闭 ×";
+  lightboxClose.onclick = () => lightbox.close();
+  lightboxActions.append(zoomDetails, lightboxClose);
   lightboxMedia.append(lightboxImage);
-  lightboxClose.onclick = () => lightbox.close(); lightbox.append(lightboxClose, lightboxMedia); document.body.append(lightbox);
+  lightbox.append(lightboxActions, lightboxMedia);
+  document.body.append(lightbox);
+
+  const detailPopup = document.createElement("dialog"); detailPopup.className = "image-details-popup";
+  detailPopup.setAttribute("aria-label", "图片详情");
+  const detailHeader = document.createElement("div"); detailHeader.className = "panel-heading";
+  const detailTitle = document.createElement("h2"); detailTitle.textContent = "图片详情";
+  const detailClose = document.createElement("button");
+  detailClose.type = "button"; detailClose.className = "image-dialog-close"; detailClose.textContent = "×";
+  detailClose.setAttribute("aria-label", "关闭详情");
+  detailClose.onclick = () => detailPopup.close();
+  detailHeader.append(detailTitle, detailClose);
+  const popupStatus = document.createElement("p"); popupStatus.setAttribute("role", "status");
+  const detailBody = document.createElement("div");
+  detailPopup.append(detailHeader, popupStatus, detailBody);
+  document.body.append(detailPopup);
+
+  let zoomedItem;
+  let detailRequest = 0;
+  detailPopup.addEventListener("close", () => { if (!detailPopup.open) detailRequest++; });
+  zoomDetails.onclick = async () => {
+    const version = ++detailRequest;
+    const item = zoomedItem ?? {};
+    const list = document.createElement("dl");
+    list.className = "image-generation-info";
+    detailBody.replaceChildren(list);
+    popupStatus.textContent = "";
+    detailPopup.showModal();
+
+    function fill(detail) {
+      const width = detail.width || lightboxImage.naturalWidth;
+      const height = detail.height || lightboxImage.naturalHeight;
+      list.replaceChildren();
+      appendFields(list, [
+        ["文件名", detail.name || detail.label], ["分级", detail.rating],
+        ["分辨率", width && height ? width + " × " + height : ""], ["格式", detail.format],
+        ["文件大小", Number.isFinite(detail.size) ? (detail.size / 1048576).toFixed(2) + " MB" : ""],
+        ...(detail.asset_id ? [
+          ["控制分支", controlBranchTitle(detail.branch)], ["控制类型", controlTypeTitle(detail.type)],
+          ["预处理器", detail.preprocessor], ["来源", detail.source_label],
+        ] : generationFields(detail)),
+      ]);
+    }
+    fill(item);
+    if (!item.id || item.asset_id) return;
+    popupStatus.textContent = "正在读取生成参数…";
+    try {
+      const detail = await bridge.apiGet("studio/images/details", {id: item.id, ...(item.state ? {state: item.state} : {})});
+      if (!detailPopup.open || version !== detailRequest) return;
+      popupStatus.textContent = "";
+      fill(detail);
+      appendPrompts(detailBody, detail.prompts);
+      const features = optionalFeatures(detail.generation?.task_features);
+      if (features) detailBody.append(features);
+    } catch (error) {
+      if (detailPopup.open && version === detailRequest) popupStatus.textContent = error.message;
+    }
+  };
   lightbox.addEventListener("click", event => { if (event.target === lightbox) lightbox.close(); });
   lightbox.addEventListener("close", () => {
     if (lightbox.open) return;
+    zoomedItem = null;
     lightboxImage.removeAttribute("src");
     protectPreview(lightboxMedia);
   });
   function magnify(src, item) {
+    if (!src) return;
+    zoomedItem = item;
     protectPreview(lightboxMedia, item);
     lightboxImage.src = src;
     if (!lightbox.open) lightbox.showModal();
@@ -215,12 +286,39 @@ export function mountImageReviews({
   let chooseFavourite;
   let mask = null;
 
+  const galleryThumbnails = new Map();
+  const thumbKey = (id, state) => `${state ?? ""}:${id}`;
+  function galleryThumbnail(id, state) {
+    const key = thumbKey(id, state);
+    const cached = galleryThumbnails.get(key);
+    if (cached) return cached.request;
+    const row = {};
+    row.request = bridge.apiGet("studio/images/file", {id, ...(state ? {state} : {})})
+      .then(result => { row.src = result.src; return result; })
+      .catch(error => {
+        if (galleryThumbnails.get(key) === row) galleryThumbnails.delete(key);
+        throw error;
+      });
+    galleryThumbnails.set(key, row);
+    if (galleryThumbnails.size > 96) galleryThumbnails.delete(galleryThumbnails.keys().next().value);
+    return row.request;
+  }
+
+  async function decodeThumbnail(src) {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+  }
+
   const previews = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
       if (!isIntersecting) continue;
       previews.unobserve(target);
-      const path = target.dataset.controlAsset ? "studio/control-assets/preview" : "studio/images/file";
-      bridge.apiGet(path, { id: target.dataset.image, ...(target.dataset.state ? { state: target.dataset.state } : {}) })
+      const {image, state, controlAsset} = target.dataset;
+      const request = controlAsset
+        ? bridge.apiGet("studio/control-assets/preview", {id: image, ...(state ? {state} : {})})
+        : galleryThumbnail(image, state);
+      request
         .then(({ src }) => { target.src = src; })
         .catch(() => { target.alt += "（缩略图不可用）"; });
     }
@@ -308,8 +406,10 @@ export function mountImageReviews({
     return name.split("/").at(-1).replace(/\.safetensors$/i, "");
   }
 
-  function mountFilters(filters, prefix, filterContext, reloadFiltered) {
+  function mountFilters(prefix, filterContext, reloadFiltered) {
     const getFilter = (id) => get(prefix + id);
+    const panel = getFilter("image-filter-dialog");
+    const trigger = getFilter("image-filter-open");
     const filterOptions = getFilter("image-filter-options");
     const filterSearch = getFilter("image-filter-search");
     const loraMatch = getFilter("image-lora-match");
@@ -337,12 +437,16 @@ export function mountImageReviews({
       return key === "lora" ? loraLabel(row.label) : row.label;
     }
 
-    function renderFilters() {
+    function renderFilterCount() {
       const count = Object.values(selectedFilters).reduce((sum, values) => sum + values.size, 0);
       const badge = getFilter("image-filter-count");
       badge.textContent = count;
       badge.hidden = count === 0;
       getFilter("image-filter-clear").disabled = count === 0 && !loraMatch.checked;
+    }
+
+    function renderFilters() {
+      renderFilterCount();
       const query = filterSearch.value.trim().toLowerCase();
       const focused = document.activeElement?.dataset;
       const focusKey = focused?.filterKey;
@@ -377,12 +481,13 @@ export function mountImageReviews({
           button.dataset.filterValue = row.id;
           button.setAttribute("aria-pressed", String(selected));
           button.addEventListener("click", () => {
-            if (selected) selectedFilters[key].delete(row.id);
+            if (selectedFilters[key].has(row.id)) selectedFilters[key].delete(row.id);
             else {
               selectedFilters[key].add(row.id);
               selectedLabels.set(row.id, row.label);
             }
-            renderFilters();
+            button.setAttribute("aria-pressed", String(selectedFilters[key].has(row.id)));
+            renderFilterCount();
             reloadFiltered();
           });
           group.append(button);
@@ -401,29 +506,36 @@ export function mountImageReviews({
 
     async function loadFacets() {
       const query = filterContext();
-      if (!filters.open || !query) return;
+      if (!panel.open || !query) return;
       const version = ++facetRequest;
       const status = getFilter("image-filter-status");
-      status.textContent = "正在读取筛选项…";
-      status.hidden = false;
+      if (!Object.keys(facets).length) {
+        status.textContent = "正在读取筛选项…";
+        status.hidden = false;
+      }
       try {
         const data = await bridge.apiGet("studio/images", { ...query, facets: "1" });
-        if (version !== facetRequest || !filters.open || !filterContext()) return;
+        if (version !== facetRequest || !panel.open || !filterContext()) return;
         facets = data.facets;
         status.hidden = true;
         renderFilters();
       } catch (error) {
-        if (version === facetRequest) status.textContent = error.message;
+        if (version === facetRequest && panel.open) {
+          status.textContent = error.message;
+          status.hidden = false;
+        }
       }
     }
 
-    filters.addEventListener("toggle", () => {
-      if (filters.open) loadFacets();
-      else facetRequest++;
+    trigger.addEventListener("click", () => {
+      panel.showModal();
+      loadFacets();
     });
+    getFilter("image-filter-close").onclick = () => panel.close();
+    panel.addEventListener("close", () => { if (!panel.open) facetRequest++; });
     filterSearch.addEventListener("input", renderFilters);
     loraMatch.addEventListener("change", () => {
-      renderFilters();
+      renderFilterCount();
       reloadFiltered();
     });
     getFilter("image-filter-clear").addEventListener("click", () => {
@@ -438,6 +550,12 @@ export function mountImageReviews({
     return {
       query: filterQuery,
       load: loadFacets,
+      report(text) {
+        if (!panel.open) return;
+        const status = getFilter("image-filter-status");
+        status.textContent = text;
+        status.hidden = !text;
+      },
       resetOptions() {
         facetRequest++;
         facets = {};
@@ -454,15 +572,15 @@ export function mountImageReviews({
   for (const element of pickerFilters.querySelectorAll("[id]")) element.id = "picker-" + element.id;
   get("task-resource-filters").append(pickerFilters);
 
-  const galleryFilters = mountFilters(filters, "", () => {
+  const galleryFilters = mountFilters("", () => {
     if (!pending.hidden) return { state: "unevaluate" };
     if (!gallery.hidden) return { state: galleryList.state, rating: get("image-gallery-rating").value };
   }, () => {
-    if (!pending.hidden) refreshList(pendingList);
-    else if (!gallery.hidden) refreshList(galleryList);
+    if (!pending.hidden) refreshList(pendingList, undefined, {filtering: true});
+    else if (!gallery.hidden) refreshList(galleryList, undefined, {filtering: true});
   });
   const { query: filterQuery, load: loadFacets } = galleryFilters;
-  const resourceFilters = mountFilters(pickerFilters, "picker-", () => {
+  const resourceFilters = mountFilters("picker-", () => {
     if (!resourcePicker.open || resourceRequest?.source === "input") return;
     const [kind, state] = splitGallerySource(resourceGallery.value);
     if (kind === "images") return { state, rating: resourceRating(state), group_sources: "1" };
@@ -511,8 +629,10 @@ export function mountImageReviews({
     get("queue-count").disabled = referenceFile.files.length > 1;
     if (referenceFile.files.length > 1) get("queue-count").value = "1";
     renderReferenceStatus();
+    const file = referenceFile.files[0];
     const single = referenceFile.files.length <= 1;
-    selectedReference.show(single ? preview || referenceFile.files[0] : null, label, single && Boolean(label));
+    const selected = single && Boolean(label);
+    selectedReference.show(single ? preview || file : null, label, selected, selected, referenceOrigins.get(file));
     for (const image of batchPreview.querySelectorAll("img")) setTaskImagePreview(image, null);
     batchPreview.replaceChildren();
     if (referenceFile.files.length > 1) {
@@ -526,14 +646,14 @@ export function mountImageReviews({
           updateReference(referenceFilesLabel());
           get("queue-reference-upload").focus();
         }, magnify);
-        selection.show(file, file.name);
+        selection.show(file, file.name, true, true, referenceOrigins.get(file));
         const caption = document.createElement("small"); caption.textContent = file.name;
         frame.append(selection.frame, caption); batchPreview.append(frame);
       }
     }
     if (!preview && referenceId.value) {
       bridge.apiGet("studio/images/file", { id: referenceId.value, state: "favourite" }).then(({ src }) => {
-        if (version === sourceVersion) selectedReference.show(src, label);
+        if (version === sourceVersion) selectedReference.show(src, label, true, true, {id: referenceId.value, state: "favourite"});
       }).catch(() => {});
     }
     if (!silent) onReferenceChange?.();
@@ -620,7 +740,7 @@ export function mountImageReviews({
           const filename = /\.(?:png|jpe?g|webp|gif)$/i.test(name) ? name : `${name}.${suffix}`;
           const file = new File([bytes], filename, {type: match[1]});
           files.items.add(file);
-          if (kind === "images") referenceOrigins.set(file, {id: entry.id, state});
+          if (kind === "images") referenceOrigins.set(file, {id: entry.id, state, rating: entry.rating});
         }
         referenceFile.files = files.files;
         referenceOrigin = null;
@@ -873,9 +993,10 @@ export function mountImageReviews({
     page ??= readPage(key);
     clearResourcePreview();
     drawResourcePath();
-    resourceList.replaceChildren();
-    resourcePager(1, 0, true);
-    status.textContent = "正在读取素材…";
+    resourceList.inert = true;
+    resourceList.setAttribute("aria-busy", "true");
+    resourcePager(request.page ?? 1, request.last ?? 0, true);
+    if (!resourceList.childElementCount) status.textContent = "正在读取素材…";
     try {
       const data = isInput
         ? await bridge.apiGet("studio/input", {...query, page})
@@ -885,12 +1006,13 @@ export function mountImageReviews({
       if (page > last) return loadResources(last);
       const entries = data.entries ?? data.assets ?? data.images ?? data.jobs.flatMap((job) => job.images);
       const thumbnails = [];
+      const next = document.createDocumentFragment();
       for (const entry of entries) {
         if (isInput && entry.kind === "file") {
           const label = document.createElement("small");
           label.className = "resource-entry";
           label.textContent = `${entry.name} · 文件`;
-          resourceList.append(label);
+          next.append(label);
           continue;
         }
         const button = document.createElement("button");
@@ -936,7 +1058,7 @@ export function mountImageReviews({
             preview.disabled = true;
             try {
               const {src} = await readResourcePreview(entry, kind, state, true);
-              if (version === resourceVersion && resourcePicker.open) magnify(src, entry);
+              if (version === resourceVersion && resourcePicker.open) magnify(src, resourceDetails(entry, kind, state));
             } catch (error) { status.textContent = error.message; }
             finally { preview.disabled = false; }
           };
@@ -953,8 +1075,22 @@ export function mountImageReviews({
         }
         const tile = protectThumbnail(button, entry, thumbnail);
         if (cell) cell.prepend(tile);
-        resourceList.append(cell || tile);
+        next.append(cell || tile);
       }
+      const display = async ({entry, thumbnail}, prepare = false) => {
+        const {src} = await readResourcePreview(entry, kind, state);
+        if (prepare) await decodeThumbnail(src);
+        if (version !== resourceVersion || !resourcePicker.open) return;
+        thumbnail.src = src;
+        thumbnail.hidden = false;
+      };
+      const visible = resourceList.childElementCount ? 6 : 0;
+      if (visible) await Promise.allSettled(thumbnails.slice(0, visible).map(row => display(row, true)));
+      if (version !== resourceVersion || !resourcePicker.open) return;
+      resourceList.replaceChildren(next);
+      resourceFilters.report("");
+      resourceList.inert = false;
+      resourceList.removeAttribute("aria-busy");
       status.textContent = entries.length ? "" : {
         input: "此目录没有素材。", controls: "此图集没有匹配控制类型的图片。", images: "此图集暂无图片。",
       }[kind];
@@ -962,16 +1098,17 @@ export function mountImageReviews({
       savePage(key, request.page);
       request.last = Math.max(1, Math.ceil(data.total / data.page_size));
       resourcePager(request.page, request.last, false);
-      for (let start = 0; start < thumbnails.length && version === resourceVersion && resourcePicker.open; start += 4) {
-        await Promise.allSettled(thumbnails.slice(start, start + 4).map(async ({ entry, thumbnail }) => {
-          const { src } = await readResourcePreview(entry, kind, state);
-          if (version !== resourceVersion || !resourcePicker.open) return;
-          thumbnail.src = src;
-          thumbnail.hidden = false;
-        }));
+      for (let start = visible; start < thumbnails.length && version === resourceVersion && resourcePicker.open; start += 4) {
+        await Promise.allSettled(thumbnails.slice(start, start + 4).map(row => display(row)));
       }
     } catch (error) {
-      if (version === resourceVersion && resourcePicker.open) status.textContent = error.message;
+      if (version === resourceVersion && resourcePicker.open) {
+        resourceList.inert = false;
+        resourceList.removeAttribute("aria-busy");
+        resourcePager(request.page ?? 1, request.last ?? 0, false);
+        status.textContent = error.message;
+        resourceFilters.report(error.message);
+      }
     }
   }
 
@@ -981,10 +1118,17 @@ export function mountImageReviews({
       : `${entry.refinement_source ? "修复前原图 · " : ""}${imageLabel(entry)}`;
   }
 
+  function resourceDetails(entry, kind, state) {
+    if (kind === "images") return {...entry, state};
+    if (kind === "controls") return {...entry, asset_id: controlAssetId(entry)};
+    return {...entry, id: null};
+  }
+
   function readResourcePreview(entry, kind, state, original = false) {
     if (kind === "input") return bridge.apiGet("studio/input/preview", {id: entry.id});
     const format = original ? {original: "1"} : {};
     if (kind === "controls") return bridge.apiGet("studio/control-assets/preview", {id: controlAssetId(entry), ...format});
+    if (!original) return galleryThumbnail(entry.id, state);
     return bridge.apiGet("studio/images/file", {id: entry.id, state, ...format});
   }
 
@@ -1058,10 +1202,11 @@ export function mountImageReviews({
     let image = src;
     try { image = (await readResourcePreview(entry, kind, state, true)).src; }
     catch { /* The list preview is available. */ }
-    if (version === resourcePreviewVersion && resourcePicker.open) magnify(image, entry);
+    if (version === resourcePreviewVersion && resourcePicker.open) magnify(image, resourceDetails(entry, kind, state));
   };
 
   function pickResource(source, select, { type, useControls = false, title, gallery, galleryScope, multiple = false } = {}) {
+    resourceList.replaceChildren();
     resourceRequest = { source, select, type, galleryScope, multiple, selected: new Map(), path: [{ name: "ComfyUI input", id: "" }] };
     resourceChoose.textContent = "确认";
     resourceChoose.setAttribute("aria-label", multiple ? "确认选择图片" : "确认使用此图");
@@ -1476,7 +1621,7 @@ export function mountImageReviews({
       if (!isCurrent() || !container.contains(frame)) return;
       const source = sourceInfo?.rating ? sourceInfo : {id: `${item.id}/refinement`, rating: item.rating};
       protectPreview(media, source);
-      image.onclick = () => magnify(image.src, source);
+      image.onclick = () => magnify(image.src, {...source, state: "hd"});
       image.src = src; image.hidden = download.hidden = false;
       status.textContent = "与本次修复结果关联保存";
       for (const [label, value] of generationFields(sourceInfo || {})) {
@@ -1526,6 +1671,21 @@ export function mountImageReviews({
         text.append(link);
       } else text.textContent = value;
       target.append(name, text);
+    }
+  }
+
+  function appendPrompts(target, prompts) {
+    for (const [key, label] of [["positive", "正向提示词"], ["negative", "负向提示词"], ["historical", "历史提示词（节点文本）"]]) {
+      const texts = prompts?.[key];
+      if (!texts?.length) continue;
+      const section = document.createElement("details");
+      section.className = "image-detail-section";
+      const title = document.createElement("summary");
+      title.textContent = label;
+      const pre = document.createElement("pre");
+      pre.textContent = texts.join("\n\n");
+      section.append(title, pre);
+      target.append(section);
     }
   }
 
@@ -1599,7 +1759,7 @@ export function mountImageReviews({
     original.removeAttribute("src");
     protectPreview(originalMedia);
     let mediaItem = item;
-    original.onclick = () => { if (original.src) magnify(original.src, mediaItem); };
+    original.onclick = () => { if (original.src) magnify(original.src, {...mediaItem, state}); };
     originalStatus.textContent = "正在加载原图…";
     const generation = get("image-generation-info");
     const overview = get("image-detail-summary");
@@ -1639,18 +1799,7 @@ export function mountImageReviews({
         ["任务编号", detail.generation && !detail.id?.startsWith("manual:") ? detail.id : ""],
         ["SHA-256", detail.sha256],
       ]);
-      for (const [key, label] of [["positive", "正向提示词"], ["negative", "负向提示词"], ["historical", "历史提示词（节点文本）"]]) {
-        const texts = detail.prompts?.[key];
-        if (!texts?.length) continue;
-        const section = document.createElement("details");
-        section.className = "image-detail-section";
-        const title = document.createElement("summary");
-        title.textContent = label;
-        const pre = document.createElement("pre");
-        pre.textContent = texts.join("\n\n");
-        section.append(title, pre);
-        extra.append(section);
-      }
+      appendPrompts(extra, detail.prompts);
       const features = optionalFeatures(detail.generation?.task_features);
       if (features) extra.append(features);
       if (facts.childElementCount) {
@@ -1759,6 +1908,7 @@ export function mountImageReviews({
     const image = document.createElement("img");
     image.alt = "";
     image.dataset.image = item.id;
+    image.dataset.state = state;
     image.decoding = "async";
     preview.append(image);
     preview.addEventListener("click", () => {
@@ -1838,7 +1988,9 @@ export function mountImageReviews({
     frame.append(protectThumbnail(preview, item), footer);
     addBatchCheckbox(frame, item, item.name || imageLabel(item));
     cards.set(key, frame);
-    previews.observe(image);
+    const cached = galleryThumbnails.get(thumbKey(item.id, state))?.src;
+    if (cached) image.src = cached;
+    else previews.observe(image);
     return frame;
   }
 
@@ -1885,7 +2037,7 @@ export function mountImageReviews({
     get("image-review-empty").hidden = groups.length !== 0;
   }
 
-  async function refreshList(list, next, { background = false, pick, keepPreview = false } = {}) {
+  async function refreshList(list, next, { background = false, pick, keepPreview = false, filtering = false } = {}) {
     const previewing = () => dialog.open && openedImage?.list === list;
     if (list.panel.hidden || (background && (list.loading || previewing()))) return false;
     const version = ++list.version;
@@ -1915,13 +2067,21 @@ export function mountImageReviews({
       }
       const oldPage = list.page;
       const oldItems = list.items;
+      const snapshot = JSON.stringify(data);
+      const items = data.images ?? data.jobs.flatMap((job) => job.images);
+      if (filtering && snapshot !== list.snapshot && oldItems.length) {
+        await Promise.allSettled(items.slice(0, 6).map(async ({id}) => {
+          const {src} = await galleryThumbnail(id, query.state);
+          await decodeThumbnail(src);
+        }));
+        if (version !== list.version || list.panel.hidden) return false;
+      }
       list.page = data.page ?? next;
       savePage(key, list.page);
       list.last = last;
-      const snapshot = JSON.stringify(data);
       if (snapshot !== list.snapshot) {
         list.snapshot = snapshot;
-        list.items = data.images ?? data.jobs.flatMap((job) => job.images);
+        list.items = items;
         const top = window.scrollY;
         showList(list, data);
         window.scrollTo({top, behavior: "instant"});
@@ -1942,11 +2102,13 @@ export function mountImageReviews({
         }
       }
       if (!background) message("");
+      if (filtering) galleryFilters.report("");
       return true;
     } catch (error) {
       if (version === list.version && !list.panel.hidden && !background) {
         if (pick && dialog.open && openedImage === preview) originalStatus.textContent = error.message;
         else message(error.message, true);
+        if (filtering) galleryFilters.report(error.message);
       }
       return false;
     } finally {
@@ -2038,7 +2200,7 @@ export function mountImageReviews({
   }
   get("image-gallery-rating").addEventListener("change", () => {
     loadFacets();
-    refreshList(galleryList);
+    refreshList(galleryList, undefined, {filtering: true});
   });
   async function refreshAfterRemoval(items, state, {
     list = state === "unevaluate" ? pendingList : galleryList, top = window.scrollY,
@@ -2254,6 +2416,8 @@ export function mountImageReviews({
       referenceOrigin = null;
       updateReference(draft?.label ?? "", null, {silent: true, savedMask: draft?.mask ?? null});
     },
-    referenceOrigin: (file = referenceFile.files[0]) => referenceOrigins.get(file) ?? (referenceOrigin && referenceOrigin.file === file
-      ? {id: referenceOrigin.id, state: referenceOrigin.state} : null) };
+    referenceOrigin(file = referenceFile.files[0]) {
+      const origin = referenceOrigins.get(file) ?? (referenceOrigin?.file === file ? referenceOrigin : null);
+      return origin ? {id: origin.id, state: origin.state} : null;
+    } };
 }

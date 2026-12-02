@@ -280,9 +280,7 @@ class AnimaSettings(LoraSettings):
                 states[owner] = state
             if len(states) > 4096:
                 states.pop(next(iter(states)))
-            temp = self.state_path.with_suffix(".tmp")
-            temp.write_text(json.dumps(states, ensure_ascii=False), encoding="utf-8")
-            temp.replace(self.state_path)
+            atomic_write(self.state_path, json.dumps(states, ensure_ascii=False).encode("utf-8"))
             self.states = states
             return state
 

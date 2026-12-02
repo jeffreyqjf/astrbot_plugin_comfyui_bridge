@@ -15,6 +15,7 @@ from pathlib import Path, PureWindowsPath
 from stat import S_ISREG
 from tempfile import NamedTemporaryFile
 from threading import Lock
+from uuid import uuid4
 
 from PIL import Image, ImageOps
 
@@ -222,7 +223,12 @@ class ImageFavorites:
 
 
 
-VIDEO_RESOURCE_STATES = ("video_resources/characters", "video_resources/environments", "video_resources/other")
+CHARACTER_SHEETS = "video_resources/character_sheets"
+CHARACTER_SHEET_MAX_PIXELS = 40_000_000
+CHARACTER_SHEET_MAX_SIDE = 16_384
+VIDEO_RESOURCE_STATES = (
+    "video_resources/characters", "video_resources/environments", "video_resources/other", CHARACTER_SHEETS,
+)
 GALLERY_STATES = ("favourite", "pass", "hd", *VIDEO_RESOURCE_STATES)
 REVIEW_STATES = ("unevaluate", *GALLERY_STATES)
 REVIEW_RATINGS = ("SFW", "NSFW")
@@ -1099,6 +1105,26 @@ class ImageReviews:
             "index": 1, "rating": rating, "name": relative.name, "file_modified": stat.st_mtime,
         }
 
+    def save_character_sheet(self, data, rating):
+        if rating not in REVIEW_RATINGS:
+            raise WorkflowError("请选择 SFW 或 NSFW。")
+        try:
+            with Image.open(io.BytesIO(data), formats=("PNG", "JPEG")) as image:
+                if (max(image.size) > CHARACTER_SHEET_MAX_SIDE
+                        or image.width * image.height > CHARACTER_SHEET_MAX_PIXELS):
+                    raise WorkflowError("拼图最大边长为 16384 像素，且总像素不得超过 4000 万。")
+                suffix = ".png" if image.format == "PNG" else ".jpg"
+                image.load()
+        except (OSError, Image.DecompressionBombError) as exc:
+            raise WorkflowError("无法读取拼图，请重新导出 PNG 或 JPG。") from exc
+        timestamp = time.strftime("%Y%m%d_%H%M%S")
+        relative = f"{rating}/character_sheet_{timestamp}_{uuid4().hex[:12]}{suffix}"
+        with self.lock:
+            path = self._path(f"{CHARACTER_SHEETS}/{relative}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(path, data)
+            return self._manual_item(CHARACTER_SHEETS, Path(relative), path.stat())
+
     def _manual_files(self, state, rating=None):
         root = self._path(state)
         records = {}
@@ -1154,21 +1180,33 @@ class ImageReviews:
         with self.lock:
             jobs = []
             for record in self._records("unevaluate"):
-                legacy = self._legacy_metadata(record)
-                images = [self._item(record, index, legacy) for index, _ in self._files(record, "unevaluate")]
+                indices = [index for index, _ in self._files(record, "unevaluate")]
+                if not indices:
+                    continue
+                images = None
                 if filters:
+                    legacy = self._legacy_metadata(record)
+                    images = [self._item(record, index, legacy) for index in indices]
                     images = [item for item in images if self._matches_filters(item, filters, lora_match)]
-                if images:
-                    jobs.append((record["created"], record["id"], {
-                        "id": record["id"][:8], "workflow": record["workflow"], "images": images,
-                    }))
+                    if not images:
+                        continue
+                jobs.append((record["created"], record["id"], record, indices, images))
             for created, item, _ in self._manual_files("unevaluate"):
                 if not filters or self._matches_filters(item, filters, lora_match):
-                    jobs.append((created, item["id"], {"workflow": "手动添加", "images": [item]}))
+                    jobs.append((created, item["id"], None, (), [item]))
             jobs.sort(key=lambda row: (-row[0] if sort == "newest" else row[0], row[1]))
             start = (page - 1) * limit if page is not None else 0
             end = start + limit
-            result = {"jobs": [job for _, _, job in jobs[start:end]], "limit": limit}
+            rows = []
+            for _, identity, record, indices, images in jobs[start:end]:
+                if record is None:
+                    rows.append({"workflow": "手动添加", "images": images})
+                    continue
+                if images is None:
+                    legacy = self._legacy_metadata(record)
+                    images = [self._item(record, index, legacy) for index in indices]
+                rows.append({"id": identity[:8], "workflow": record["workflow"], "images": images})
+            result = {"jobs": rows, "limit": limit}
             if page is not None:
                 result.update(total=len(jobs), page=page, page_size=limit, has_more=len(jobs) > end)
             return result
