@@ -1,6 +1,6 @@
 # AstrBot × ComfyUI 工作流输出与 QQ 命令手册
 
-适用于 AstrBot ComfyUI Bridge **v5.2.3**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于回传缓存和远程归档。
+适用于 AstrBot ComfyUI Bridge **v5.3.0**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于回传缓存和远程归档。
 
 通过插件提交普通视频时，按工作流写入 `output/videos/<工作流>/`。旧运行图会在提交时转换保存前缀，图集也能查看旧目录下的视频。直接在 ComfyUI 运行时，使用画布或 API 图自己保存的前缀。
 

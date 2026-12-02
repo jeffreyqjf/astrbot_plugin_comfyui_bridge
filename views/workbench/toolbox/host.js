@@ -37,7 +37,7 @@ function section(host, role, folded) {
   return {row, body};
 }
 
-async function bindNode(spec, role, host, onChange) {
+async function bindNode(spec, role, host, onChange, pickGalleryImages) {
   class NodeAdapter {
     constructor() {
       this.id = Number(spec.node);
@@ -45,6 +45,7 @@ async function bindNode(spec, role, host, onChange) {
       this.title = roles[role][0];
       this.size = [900, roles[role][1]];
       this.graph = app.graph;
+      this.pickGalleryImages = pickGalleryImages;
       this.properties = {};
       this.outputs = [];
       const fromHub = role === "settings" || role === "prompt";
@@ -84,7 +85,7 @@ async function bindNode(spec, role, host, onChange) {
   return node;
 }
 
-export async function mountPanels({bridge, host, panels, run, initialPrompt, isImage, onPromptChange, onChange}) {
+export async function mountPanels({bridge, host, panels, run, initialPrompt, isImage, onPromptChange, onChange, pickGalleryImages}) {
   connect(bridge);
   const nodes = new Map();
   async function mount(role, spec) {
@@ -99,7 +100,7 @@ export async function mountPanels({bridge, host, panels, run, initialPrompt, isI
     const node = await bindNode(spec, role, body, (name, value) => {
       if (role === "prompt" && name === "text") onPromptChange(value);
       else onChange?.();
-    });
+    }, pickGalleryImages);
     nodes.set(role, node);
     if (tool) {
       const button = document.createElement("button");
@@ -151,6 +152,9 @@ export async function mountPanels({bridge, host, panels, run, initialPrompt, isI
   }));
   for (const role of ["cut", "join"]) if (panels[role]) await mount(role, panels[role]);
   return {
+    get importing() {
+      return Boolean(nodes.get("references")?.h3RefHub?.pendingImports || nodes.get("images")?._h3lvmRefPanel?.pendingImports);
+    },
     draft() {
       return Object.fromEntries([...nodes].filter(([role]) => role !== "prompt").map(([role, node]) => [
         role, Object.fromEntries(node.widgets.filter(widget => typeof widget.value !== "undefined")
@@ -164,6 +168,7 @@ export async function mountPanels({bridge, host, panels, run, initialPrompt, isI
         if (!node?.widgets || role === "prompt") continue;
         for (const widget of node.widgets) if (Object.hasOwn(values, widget.name)) widget.value = values[widget.name];
         node.onConfigure?.({widgets_values:node.widgets.map(widget => widget.value)});
+        node._h3lvmRefRefresh?.();
       }
     },
     values(action) {

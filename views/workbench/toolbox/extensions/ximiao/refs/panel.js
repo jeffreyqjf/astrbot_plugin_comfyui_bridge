@@ -109,9 +109,10 @@ function matchesPurposeFilter(card, filterKey) {
 }
 
 export class RefHubPanel {
-    constructor({ api, value, onChange, settings }) {
+    constructor({ api, value, onChange, settings, pickGalleryImages }) {
         this.api = api;
         this.onChange = onChange;
+        this.pickGalleryImages = pickGalleryImages;
         // { get(name), set(name, value) } bound to the node's own widgets, so the values keep
         // their saved position in widgets_values and the backend reads them unchanged.
         this.settings = settings || null;
@@ -703,8 +704,14 @@ export class RefHubPanel {
             }
             right.append(viewSeg);
         }
+        right.append(this.clearButton(kind));
+        if (kind === "image" && this.pickGalleryImages) {
+            right.append(textButton("从图集导入", "images", () => {
+                if (this.pendingImports || this.projectOperation) return this.toast("请等待当前素材导入或项目切换完成。", true);
+                this.pickGalleryImages((images, readFile) => this.importFiles(images, "image", readFile));
+            }, "hub-btn"));
+        }
         right.append(
-            this.clearButton(kind),
             textButton(`添加${noun}`, "plus", () => {
                 this.purposeFilters[kind] = FILTER_ALL;
                 if (kind === "video") this.addVideo();
@@ -3127,20 +3134,20 @@ export class RefHubPanel {
         input.click();
     }
 
-    async importFiles(files, forcedKind) {
+    async importFiles(files, forcedKind, readFile = file => file) {
         if (this.projectOperation || this.disposed) {
             this.toast("项目正在切换，请稍后再添加素材。", true);
             return;
         }
         this.pendingImports += 1;
         try {
-            await this.importReferenceFiles(files, forcedKind, this.doc);
+            await this.importReferenceFiles(files, forcedKind, this.doc, readFile);
         } finally {
             this.pendingImports -= 1;
         }
     }
 
-    async importReferenceFiles(files, forcedKind, doc) {
+    async importReferenceFiles(files, forcedKind, doc, readFile) {
         const groups = { image: [], audio: [] };
         let ignored = 0;
         for (const file of files) {
@@ -3148,14 +3155,17 @@ export class RefHubPanel {
             if (groups[kind]) groups[kind].push(file); else ignored += 1;
         }
         let added = 0, parked = 0;
+        const failures = [];
         for (const kind of ["image", "audio"]) {
             const cards = [];
-            for (const file of groups[kind]) {
+            for (const selection of groups[kind]) {
                 if (this.disposed || this.doc !== doc) return;
                 try {
+                    const file = await readFile(selection);
+                    if (this.disposed || this.doc !== doc) return;
                     cards.push(await this.uploadFile(file, kind));
                 } catch (error) {
-                    this.toast(error.message, true);
+                    failures.push(error.message);
                 }
             }
             if (this.disposed || this.doc !== doc) return;
@@ -3168,7 +3178,10 @@ export class RefHubPanel {
         if (added) {
             if (!groups[this.doc.ui.page]?.length) this.doc.ui.page = groups.image.length ? "image" : "audio";
             this.save(true);
-            this.toast(parked ? `已添加 ${added} 个，其中 ${parked} 个超出上限已停用` : `已添加 ${added} 个`);
+            const result = parked ? `已添加 ${added} 个，其中 ${parked} 个超出上限已停用` : `已添加 ${added} 个`;
+            this.toast(failures.length ? `${result} · ${failures.length} 个失败：${failures[0]}` : result);
+        } else if (failures.length) {
+            this.toast(failures[0], true);
         } else if (ignored) {
             this.toast("视频请拖到「投放视频池」视频卡的左侧封面区", true);
         }

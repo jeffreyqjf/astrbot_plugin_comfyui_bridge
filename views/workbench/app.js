@@ -1,7 +1,7 @@
 import { controlAssetTitle, controlBranchTitle, controlTypeTitle, mountImageReviews, mountSelectedImage, splitGallerySource } from "./image_review.js";
 import { mountPromptLibrary } from "./prompt_library.js";
 import { mountVideos } from "./videos.js";
-import { mountH3Media } from "./h3_media.js";
+import { mountH3Media, readH3GalleryFile } from "./h3_media.js";
 import { mountH3Prompt } from "./h3_prompt.js";
 import { mountH3Toolbox } from "./h3_toolbox.js";
 import { mountTaskFeatures } from "./task_features.js";
@@ -15,8 +15,13 @@ import { createTaskMemory } from "./task_memory.js";
 const remote = !window.AstrBotPluginView;
 const bridge = window.AstrBotPluginView || (await import("./remote.js")).bridge;
 const get = (id) => document.getElementById(id);
+const h3GalleryOptions = {galleryScope: "h3-media", title: "从图集导入 H3 参考图"};
 const h3Toolbox = mountH3Toolbox({
   bridge, host: get("queue-h3-toolbox"),
+  pickGalleryImages: (add) => imageReviews.pickResource("gallery", (selections) =>
+    add(selections, selection => readH3GalleryFile(bridge, selection)), {
+    ...h3GalleryOptions, gallery: "images/favourite", useControls: Boolean(studio.input_available), multiple: true,
+  }),
   getPrompt: () => get("queue-positive").value,
   setPrompt: (text) => {
     const input = get("queue-positive");
@@ -41,7 +46,7 @@ const h3Prompt = mountH3Prompt({
 const h3Media = mountH3Media({
   bridge, host: get("queue-h3-media"),
   pickGallery: (select) => imageReviews.pickResource("gallery", select, {
-    useControls: Boolean(studio.input_available), galleryScope: "h3-media", title: "从图集导入 H3 参考图",
+    ...h3GalleryOptions, useControls: Boolean(studio.input_available),
   }),
   onChange: (items) => { h3Prompt.references(items); queueDraftSave(); },
   status: (text, error = false) => {

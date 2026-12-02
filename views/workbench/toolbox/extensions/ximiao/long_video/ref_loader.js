@@ -915,11 +915,14 @@ class RefLoaderPanel {
             });
             viewSeg.append(btn);
         }
-        right.append(
-            viewSeg,
-            this.buildClearButton(),
-            textButton(`添加${this.spec.noun}`, "plus", () => this.addInput.click(), "hub-btn is-primary")
-        );
+        right.append(viewSeg, this.buildClearButton());
+        if (this.spec.kind === "image" && this.node.pickGalleryImages) {
+            right.append(textButton("从图集导入", "images", () => {
+                if (this.pendingImports || this.projectOperation) return this.toast("请等待当前素材导入或项目切换完成。", true);
+                this.node.pickGalleryImages((images, readFile) => this.addFiles(images, readFile));
+            }, "hub-btn"));
+        }
+        right.append(textButton(`添加${this.spec.noun}`, "plus", () => this.addInput.click(), "hub-btn is-primary"));
         bar.append(left, right);
         return bar;
     }
@@ -2231,14 +2234,14 @@ class RefLoaderPanel {
         };
     }
 
-    async addFiles(fileList) {
+    async addFiles(fileList, readFile) {
         if (this.projectOperation || this.disposed) {
             this.toast("项目正在切换，请稍后再添加素材", true);
             return;
         }
         const files = [...(fileList ?? [])];
         if (!files.length) return;
-        const usable = files.filter(file => mediaKind(file.name) === this.spec.kind);
+        const usable = readFile ? files : files.filter(file => mediaKind(file.name) === this.spec.kind);
         const wrong = files.length - usable.length;
         if (!usable.length) {
             this.toast(`只能添加${this.spec.noun}文件`, true);
@@ -2249,16 +2252,18 @@ class RefLoaderPanel {
         const incoming = [];
         const failed = [];
         try {
-            for (const [pos, file] of usable.entries()) {
-                if (this.disposed) return;
+            for (const [pos, selection] of usable.entries()) {
+                if (this.disposed || this.activeProject !== project) return;
                 this.toast(`上传中 ${pos + 1}/${usable.length}…`);
                 try {
+                    const file = readFile ? await readFile(selection) : selection;
+                    if (this.disposed || this.activeProject !== project) return;
                     incoming.push(await this.uploadFile(file, project));
-                } catch {
-                    failed.push(file.name);
+                } catch (error) {
+                    failed.push(error.message);
                 }
             }
-            if (this.disposed) return;
+            if (this.disposed || this.activeProject !== project) return;
             const result = addEntries(this.entries, incoming, this.spec.max);
             this.entries = result.entries;
             this.commit(true);
@@ -2267,7 +2272,7 @@ class RefLoaderPanel {
             if (result.parked) notes.push(`${result.parked} 个超出上限已停用`);
             if (result.skipped) notes.push(`跳过 ${result.skipped} 个重复文件`);
             if (wrong) notes.push(`忽略 ${wrong} 个非${this.spec.noun}文件`);
-            if (failed.length) notes.push(`失败 ${failed.length} 个`);
+            if (failed.length) notes.push(`失败 ${failed.length} 个：${failed[0]}`);
             if (notes.length) this.toast(notes.join(" · "), failed.length > 0 && !result.added);
         } finally {
             this.pendingImports -= 1;

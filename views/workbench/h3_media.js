@@ -1,6 +1,22 @@
 import { app, configureH3Transport, prepareH3Files } from "./h3_media_transport.js";
 
 const workflowName = "MiniMax_H3_Seed_Hunter_V3_AstrBot";
+const imageSuffixes = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" };
+
+export async function readH3GalleryFile(bridge, {entry, kind, state, label}) {
+  const controls = kind === "controls";
+  const {src} = await bridge.apiGet(
+    controls ? "studio/control-assets/preview" : "studio/images/file",
+    {id: controls ? entry.asset_id ?? entry.id : entry.id, ...(controls ? {} : {state}), original: "1"},
+  );
+  const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(src);
+  if (!match) throw new Error("图集返回的图片格式无效。");
+  const [, type, encoded] = match;
+  const name = (entry.name || label || "图集图片").replace(/\.(png|jpe?g|webp|gif)$/i, "")
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 100) + imageSuffixes[type];
+  const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+  return new File([bytes], name, {type});
+}
 
 export function mountH3Media({ bridge, host, status, pickGallery, onChange = () => {} }) {
   configureH3Transport(bridge);
@@ -72,22 +88,13 @@ export function mountH3Media({ bridge, host, status, pickGallery, onChange = () 
   const galleryButton = host.querySelector("[data-h3-gallery]");
   galleryButton.addEventListener("click", () => {
     if (!state.panel || state.loading || uploads) return;
-    pickGallery(async ({ entry, kind, state: galleryState, label }) => {
+    pickGallery(async (selection) => {
       uploads++;
       galleryButton.disabled = true;
       status("正在导入图集原图…");
       try {
-        const { src } = await bridge.apiGet(
-          kind === "controls" ? "studio/control-assets/preview" : "studio/images/file",
-          { id: kind === "controls" ? entry.asset_id ?? entry.id : entry.id,
-            ...(kind === "controls" ? {} : { state: galleryState }), original: "1" },
-        );
-        const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(src);
-        if (!match) throw new Error("图集返回的图片格式无效。");
-        const suffix = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" }[match[1]];
-        const name = (entry.name || label || "图集图片").replace(/\.(png|jpe?g|webp|gif)$/i, "") + suffix;
-        const bytes = Uint8Array.from(atob(match[2]), (value) => value.charCodeAt(0));
-        await state.panel.add([new File([bytes], name, { type: match[1] })]);
+        const file = await readH3GalleryFile(bridge, selection);
+        if (state.active) await state.panel.add([file]);
         status("");
       } catch (error) {
         status(error.message, true);

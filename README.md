@@ -1,6 +1,6 @@
 # ComfyUI 工作台
 
-AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v5.2.3**。可从 v4.x 直接升级，原有工作流、指令别名、预设和图集继续使用。
+AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v5.3.0**。可从 v4.x 直接升级，原有工作流、指令别名、预设和图集继续使用。
 
 | 想找什么 | 文档 |
 | --- | --- |
@@ -42,7 +42,7 @@ AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘�
 
 ## 内置工作流
 
-`h3-dual` 提供 H3 双采接续、草稿补采、视频裁切和拼接，`ph3` 提供 PH3 图像编辑与生成。在「新建任务 → 简易添加」可以使用原版 H3 Toolbox 控件。详见 [H3 双采与 PH3 使用说明](user%20docs/H3_TOOLBOX.md)。
+`h3-dual` 提供 H3 双采接续、草稿补采、视频裁切和拼接，`ph3` 提供 PH3 图像编辑与生成。在「新建任务 → 简易添加」可以从图集选取多张原图，直接导入 H3 双采和 PH3 的图片素材墙。详见 [H3 双采与 PH3 使用说明](user%20docs/H3_TOOLBOX.md)。
 
 Anima Detailer 已独立接入，支持图集参考图、遮罩、新建任务可选功能和 Anima LoRA。详见 [使用说明](user%20docs/ANIMA_DETAILER.md)。
 

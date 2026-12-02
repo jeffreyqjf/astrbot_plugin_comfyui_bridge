@@ -1,4 +1,4 @@
-export function mountH3Toolbox({bridge, host, getPrompt, setPrompt, onChange, status, submit}) {
+export function mountH3Toolbox({bridge, host, getPrompt, setPrompt, onChange, status, submit, pickGalleryImages}) {
   const editor = host.querySelector("[data-toolbox-panels]");
   let current = null;
   let transition = Promise.resolve();
@@ -53,7 +53,7 @@ export function mountH3Toolbox({bridge, host, getPrompt, setPrompt, onChange, st
         if (current !== next) return;
         next.panel = await mountPanels({
           bridge, host:editor, panels, run, initialPrompt:getPrompt(),
-          isImage:Boolean(panels.images), onPromptChange:setPrompt, onChange,
+          isImage:Boolean(panels.images), onPromptChange:setPrompt, onChange, pickGalleryImages,
         });
         if (current === next) status("");
       }).catch(error => {
@@ -67,6 +67,7 @@ export function mountH3Toolbox({bridge, host, getPrompt, setPrompt, onChange, st
       if (!target) return {};
       await target.ready;
       if (target !== current || !target.panel) throw Error("请等待 H3 工具箱加载完成。");
+      if (target.panel.importing) throw Error("请等待 H3 参考素材导入完成。");
       return {h3_toolbox:target.panel.values()};
     },
     async restorePrompt() {

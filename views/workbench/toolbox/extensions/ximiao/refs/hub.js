@@ -93,6 +93,7 @@ app.registerExtension({
             }
             const panel = new RefHubPanel({
                 api, value: field.value,
+                pickGalleryImages: this.pickGalleryImages,
                 onChange: value => {
                     field.value = value;
                     app.graph?.setDirtyCanvas(true, true);
