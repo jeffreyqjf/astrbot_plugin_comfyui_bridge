@@ -26,6 +26,7 @@ from ..controlnet_archive import STATES as CONTROL_ASSET_STATES
 from ..controlnet_archive import ControlNetArchive
 from ..image_archive import (
     CHARACTER_SHEETS,
+    GALLERY_SORT_MODES,
     GALLERY_STATES,
     IMAGE_FILTERS,
     MANUAL_ID,
@@ -2227,8 +2228,8 @@ class StudioSettings:
             include_sources = request.query.get("include_sources") == "1"
             group_sources = request.query.get("group_sources") == "1"
             sort = request.query.get("sort")
-            if (state not in ("unevaluate", *GALLERY_STATES) or rating not in ("", *REVIEW_RATINGS)
-                    or lora_match not in ("any", "all") or sort not in (None, "newest", "oldest", "custom")):
+            if (state not in REVIEW_STATES or rating not in ("", *REVIEW_RATINGS)
+                    or lora_match not in ("any", "all") or sort not in (None, *GALLERY_SORT_MODES)):
                 raise WorkflowError("图片列表参数无效。")
             if request.query.get("facets") == "1":
                 facets = await asyncio.to_thread(review.filter_options, state, rating, include_sources=include_sources and not group_sources)
@@ -2252,7 +2253,7 @@ class StudioSettings:
                 result = await asyncio.to_thread(
                     review.gallery, rating, page or 1, state=state, filters=filters, lora_match=lora_match,
                     include_sources=include_sources,
-                    group_sources=group_sources, sort=sort, owner=request.username,
+                    group_sources=group_sources, sort=sort,
                 )
             items = result.get("images")
             if items is None:
@@ -2269,8 +2270,19 @@ class StudioSettings:
                         **({"id": preset["id"]} if "id" in preset else {}),
                         **({"account": account} if isinstance(account, str) and identity in current_presets else {}),
                     }
-            return json_response(result)
-        except (OSError, ValueError) as exc:
+            return json_response(result, headers={"Cache-Control": "no-store"} if sort == "custom" else None)
+        except (OSError, ValueError, RecursionError) as exc:
+            return error_response(str(exc), status_code=400)
+
+    async def image_order(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            await self.service.initialize()
+            state = request.query.get("state", "unevaluate")
+            order = await asyncio.to_thread(self.service.image_reviews.gallery_order, state)
+            return json_response(order, headers={"Cache-Control": "no-store"})
+        except (OSError, ValueError, RecursionError) as exc:
             return error_response(str(exc), status_code=400)
 
     async def save_image_order(self):
@@ -2280,15 +2292,17 @@ class StudioSettings:
             body = await request.body()
             if len(body) > 8192:
                 raise WorkflowError("图集排序请求过大。")
-            move = json.loads(body)
-            if (not isinstance(move, dict) or move.keys() != {"state", "id", "anchor", "placement"}
-                    or any(not isinstance(value, str) or not value for value in move.values())):
+            data = json.loads(body)
+            if not isinstance(data, dict) or any(not isinstance(value, str) or not value for value in data.values()):
                 raise WorkflowError("图集排序参数无效。")
             await self.service.initialize()
-            await asyncio.to_thread(
-                self.service.image_reviews.reorder, request.username,
-                move["state"], move["id"], move["anchor"], move["placement"],
-            )
+            review = self.service.image_reviews
+            if data.keys() == {"state", "sort"}:
+                await asyncio.to_thread(review.set_gallery_sort, **data)
+            elif data.keys() == {"state", "id", "anchor", "placement"}:
+                await asyncio.to_thread(review.reorder, data["state"], data["id"], data["anchor"], data["placement"])
+            else:
+                raise WorkflowError("图集排序参数无效。")
             return json_response({})
         except (OSError, ValueError, RecursionError) as exc:
             return error_response(str(exc), status_code=400)

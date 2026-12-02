@@ -1,5 +1,5 @@
 import { mountImageReorder, setImageReorderEnabled } from "./image_reorder.js";
-import { pageKey, readGallerySelection, readPage, restoreGallerySelection, saveGallerySelection, savePage } from "./page_memory.js";
+import { pageKey, readPage, restoreGallerySelection, saveGallerySelection, savePage } from "./page_memory.js";
 
 const controlBranches = { openpose: "OpenPose", any: "Any", lllite: "LLLite" };
 const controlTypes = { openpose: "OpenPose", canny: "Canny", depth: "Depth" };
@@ -896,7 +896,7 @@ export function mountImageReviews({
     list.orderSaving = true;
     try {
       await bridge.apiPost("studio/images/order", {state, id, anchor: destination.id, placement: destination.placement});
-      if (!list.panel.hidden && list.state === state && list.sortInput.value === "custom") {
+      if (!list.panel.hidden && list.state === state) {
         await refreshList(list, destination.page ?? list.page, {filtering: true});
       }
       notify("图集顺序已保存。");
@@ -1033,7 +1033,7 @@ export function mountImageReviews({
     }
   }
 
-  async function loadResources(page) {
+  async function loadResources(page, order) {
     const version = ++resourceVersion;
     const request = resourceRequest;
     const isInput = request.source === "input";
@@ -1042,10 +1042,6 @@ export function mountImageReviews({
     const query = isInput ? {directory: request.path.at(-1).id} : {
       state, ...(kind === "controls" ? {type: request.type} : {rating: resourceRating(state), group_sources: "1", ...resourceFilters.query()}),
     };
-    const order = kind === "images" && readGallerySelection("image-sort/" + state);
-    if (["custom", "newest", "oldest"].includes(order)) query.sort = order;
-    const key = pageKey(`resources/${kind}`, query);
-    page ??= readPage(key);
     clearResourcePreview();
     drawResourcePath();
     resourceList.inert = true;
@@ -1053,12 +1049,20 @@ export function mountImageReviews({
     resourcePager(request.page ?? 1, request.last ?? 0, true);
     if (!resourceList.childElementCount) status.textContent = "正在读取素材…";
     try {
+      const defaultKey = pageKey(`resources/${kind}`, query);
+      if (kind === "images") {
+        order ??= await readImageOrder(state);
+        if (version !== resourceVersion || !resourcePicker.open) return;
+        query.sort = order.sort;
+      }
+      const key = order?.revision ? pageKey(`resources/${kind}`, query) : defaultKey;
+      page ??= readPage(key);
       const data = isInput
         ? await bridge.apiGet("studio/input", {...query, page})
         : await bridge.apiGet(kind === "controls" ? "studio/control-assets" : "studio/images", {...query, page});
       if (version !== resourceVersion || !resourcePicker.open) return;
       const last = Math.max(1, Math.ceil(data.total / data.page_size));
-      if (page > last) return loadResources(last);
+      if (page > last) return loadResources(last, order);
       const entries = data.entries ?? data.assets ?? data.images ?? data.jobs.flatMap((job) => job.images);
       const thumbnails = [];
       const next = document.createDocumentFragment();
@@ -1150,6 +1154,8 @@ export function mountImageReviews({
         input: "此目录没有素材。", controls: "此图集没有匹配控制类型的图片。", images: "此图集暂无图片。",
       }[kind];
       request.page = data.page;
+      request.orderRevision = order?.revision;
+      request.sort = order?.sort;
       savePage(key, request.page);
       request.last = Math.max(1, Math.ceil(data.total / data.page_size));
       resourcePager(request.page, request.last, false);
@@ -2106,23 +2112,27 @@ export function mountImageReviews({
     get("image-review-empty").hidden = groups.length !== 0;
   }
 
-  async function refreshList(list, next, { background = false, pick, keepPreview = false, filtering = false } = {}) {
+  const readImageOrder = (state) => bridge.apiGet("studio/images/order", {state});
+
+  async function refreshList(list, next, { background = false, pick, keepPreview = false, filtering = false, order } = {}) {
     const previewing = () => dialog.open && openedImage?.list === list;
     if (list.panel.hidden || (background && (list.loading || list.orderSaving || list.dragging() || previewing()))) return false;
     const version = ++list.version;
     const preview = openedImage;
     const query = { state: list.state, ...filterQuery() };
-    query.sort = list.sortInput.value;
     if (list === galleryList) query.rating = get("image-gallery-rating").value;
-    const key = pageKey("images", query);
-    next ??= readPage(key);
     list.loading = true;
     list.navigating = !background;
     list.pager(list.page, list.last, list.navigating);
     if (batch.list === list && batch.active) renderBatch();
-    if (pick) originalStatus.textContent = `正在读取第 ${next} 页…`;
     if (preview?.list === list) renderOriginalControls();
     try {
+      order ??= await readImageOrder(query.state);
+      if (version !== list.version || list.panel.hidden || (background && previewing())) return false;
+      query.sort = order.sort;
+      const key = pageKey("images", query);
+      next ??= readPage(key);
+      if (pick) originalStatus.textContent = `正在读取第 ${next} 页…`;
       let data;
       let last;
       for (;;) {
@@ -2149,6 +2159,8 @@ export function mountImageReviews({
       savePage(key, list.page);
       list.last = last;
       list.sort = query.sort;
+      list.sortInput.value = list.sort;
+      list.orderRevision = order.revision;
       list.orderNeighbors = data.order_neighbors ?? {};
       if (snapshot !== list.snapshot) {
         list.snapshot = snapshot;
@@ -2200,7 +2212,6 @@ export function mountImageReviews({
     showBatchContext(pendingList);
     message("");
     pendingList.snapshot = "";
-    restoreGallerySelection("image-sort/unevaluate", pendingList.sortInput, "oldest");
     refreshList(pendingList);
   });
   function openImageGallery(state, title, tab) {
@@ -2211,10 +2222,10 @@ export function mountImageReviews({
       galleryList.page = 1;
       galleryList.last = 0;
       galleryList.items = [];
+      galleryList.sort = galleryList.sortInput.value = "newest";
     }
     galleryList.state = state;
     galleryList.snapshot = "";
-    restoreGallerySelection("image-sort/" + state, galleryList.sortInput, "newest");
     get("image-gallery-title").textContent = title;
     get("image-gallery-empty").textContent = `${title}暂无图片。`;
     showPanel("image-gallery", tab);
@@ -2270,10 +2281,24 @@ export function mountImageReviews({
     }
   });
   for (const list of [galleryList, pendingList]) {
-    list.sortInput.addEventListener("change", () => {
-      saveGallerySelection("image-sort/" + list.state, list.sortInput.value);
+    list.sortInput.addEventListener("change", async () => {
+      const {state, sortInput} = list;
+      if (list.orderSaving) {
+        sortInput.value = list.sort;
+        return;
+      }
+      sortInput.disabled = list.orderSaving = true;
       syncOrderHandles(list);
-      refreshList(list, undefined, {filtering: true});
+      try {
+        await bridge.apiPost("studio/images/order", {state, sort: sortInput.value});
+        if (list.state === state && !list.panel.hidden) await refreshList(list, undefined, {filtering: true});
+      } catch (error) {
+        if (list.state === state && !list.panel.hidden) message(error.message, true);
+      } finally {
+        sortInput.disabled = list.orderSaving = false;
+        sortInput.value = list.sort || (list === pendingList ? "oldest" : "newest");
+        syncOrderHandles(list);
+      }
     });
   }
   get("image-gallery-rating").addEventListener("change", () => {
@@ -2476,7 +2501,41 @@ export function mountImageReviews({
   controlPreview.addEventListener("close", () => {
     if (!controlPreview.open) controlPreviewAsset.replaceChildren();
   });
-  setInterval(() => refreshList(pendingList, pendingList.page, { background: true }), 5000);
+  let checkingOrder = false;
+  async function syncVisibleImageOrder() {
+    if (!canOpen() || document.hidden || checkingOrder) return;
+    checkingOrder = true;
+    try {
+      if (resourcePicker.open) {
+        const request = resourceRequest;
+        const source = resourceGallery.value;
+        const [kind, state] = splitGallerySource(source);
+        const version = resourceVersion;
+        if (request && request.source !== "input" && kind === "images" && !resourceList.inert
+            && resourcePreview.hidden && !lightbox.open) {
+          const order = await readImageOrder(state);
+          if (version === resourceVersion && resourcePicker.open && resourcePreview.hidden && !lightbox.open
+              && source === resourceGallery.value && order.revision !== request.orderRevision) {
+            await loadResources(order.sort === request.sort ? request.page : undefined, order);
+          }
+        }
+      } else if (!pending.hidden || !gallery.hidden) {
+        const list = pending.hidden ? galleryList : pendingList;
+        const {state, version} = list;
+        if (list.loading || list.orderSaving || list.dragging() || dialog.open) return;
+        const order = await readImageOrder(state);
+        if (version !== list.version || list.panel.hidden || state !== list.state || resourcePicker.open
+            || list.loading || list.orderSaving || list.dragging() || dialog.open) return;
+        if (list === pendingList || order.revision !== list.orderRevision) {
+          await refreshList(list, order.sort === list.sort ? list.page : undefined, {background: true, filtering: true, order});
+        }
+      }
+    } catch { /* A background check can retry on the next interval. */ }
+    finally { checkingOrder = false; }
+  }
+  setInterval(syncVisibleImageOrder, 5000);
+  window.addEventListener("focus", syncVisibleImageOrder);
+  document.addEventListener("visibilitychange", syncVisibleImageOrder);
   return { mask: () => mask, pickFavourite, pickResource, openOriginal, previews, magnify,
     referenceDraft() {
       return {id: referenceId.value, label: referenceLabel, mask, files: [...referenceFile.files].map(file => ({

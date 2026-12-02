@@ -239,6 +239,7 @@ MANUAL_ID = re.compile(rf"manual:({'|'.join(REVIEW_STATES)}):-?[0-9a-f]+:[0-9a-f
 UNSAFE_MANUAL_PATH = re.compile(r'[<>:"\\|?*\x00-\x1f]')
 IMAGE_FILTERS = ("preset", "workflow", "config", "lora")
 GALLERY_ORDER_LIMIT = 8 * 1024**2
+GALLERY_SORT_MODES = ("newest", "oldest", "custom")
 
 
 class ImageReviews:
@@ -249,6 +250,7 @@ class ImageReviews:
         self.root = (self.local_output or output_dir).resolve()
         self.index = data_dir / "image_reviews"
         self.order_dir = data_dir / "gallery_orders"
+        self.order_cache = {}
         self.metadata_dir = data_dir / "generation_metadata"
         self.legacy_metadata = OrderedDict()
         self.lock = Lock()
@@ -1233,28 +1235,80 @@ class ImageReviews:
         )
         return entries, hidden
 
-    def _order_path(self, owner, state):
+    def _order_path(self, state):
         if state not in REVIEW_STATES:
             raise WorkflowError("请选择有效的图集。")
-        account = hashlib.sha256(str(owner).encode("utf-8")).hexdigest()
-        path = self.order_dir / account / (state.replace("/", "__") + ".json")
+        path = self.order_dir / (state.replace("/", "__") + ".json")
         if path.resolve() != path.absolute():
             raise WorkflowError("图集排序目录不能使用链接。")
         return path
 
-    @staticmethod
-    def _read_order(path):
-        try:
-            with path.open("rb") as handle:
-                raw = handle.read(GALLERY_ORDER_LIMIT + 1)
-        except FileNotFoundError:
-            return []
+    def _read_order(self, path, *, legacy=False):
+        stat = path.stat()
+        if not S_ISREG(stat.st_mode) or stat.st_size > GALLERY_ORDER_LIMIT:
+            raise WorkflowError("图集排序文件无效或过大。")
+        version = stat.st_ino, stat.st_mtime_ns, stat.st_size
+        cached = self.order_cache.get(path.name)
+        if cached and cached[:2] == (path, version):
+            return cached[2]
+        with path.open("rb") as handle:
+            raw = handle.read(GALLERY_ORDER_LIMIT + 1)
         if len(raw) > GALLERY_ORDER_LIMIT:
             raise WorkflowError("图集排序数据过大。")
-        ids = json.loads(raw)
-        if not isinstance(ids, list) or any(not isinstance(identity, str) for identity in ids):
+        data = json.loads(raw)
+        if legacy:
+            data = {"sort": "custom", "ids": data}
+        if (not isinstance(data, dict) or data.get("sort") not in GALLERY_SORT_MODES
+                or not isinstance(data.get("ids"), list)
+                or any(not isinstance(identity, str) for identity in data["ids"])):
             raise WorkflowError("图集排序数据无效。")
-        return ids
+        order = data["sort"], data["ids"], hashlib.sha256(raw).hexdigest()
+        self.order_cache[path.name] = path, version, order
+        return order
+
+    def _gallery_order(self, state, path):
+        try:
+            return self._read_order(path)
+        except FileNotFoundError:
+            pass
+        candidates = []
+        for account in path.parent.iterdir() if path.parent.is_dir() else ():
+            if not re.fullmatch(r"[0-9a-f]{64}", account.name):
+                continue
+            legacy = account / path.name
+            try:
+                if legacy.resolve() == legacy.absolute() and legacy.is_file():
+                    candidates.append((legacy.stat().st_mtime_ns, account.name, legacy))
+            except (OSError, RuntimeError):
+                continue
+        for _, _, legacy in sorted(candidates, reverse=True):
+            try:
+                return self._read_order(legacy, legacy=True)
+            except (OSError, ValueError, RecursionError):
+                continue
+        return ("oldest" if state == "unevaluate" else "newest"), (), ""
+
+    def gallery_order(self, state):
+        with self.lock:
+            sort, _, revision = self._gallery_order(state, self._order_path(state))
+            return {"sort": sort, "revision": revision}
+
+    @staticmethod
+    def _write_order(path, sort, ids):
+        raw = profile_bytes({"sort": sort, "ids": ids})
+        if len(raw) > GALLERY_ORDER_LIMIT:
+            raise WorkflowError("图集排序数据过大。")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, raw)
+
+    def set_gallery_sort(self, state, sort):
+        if sort not in GALLERY_SORT_MODES:
+            raise WorkflowError("请选择有效的排序方式。")
+        with self.lock:
+            path = self._order_path(state)
+            current, ids, _ = self._gallery_order(state, path)
+            if sort != current:
+                self._write_order(path, sort, ids)
 
     @staticmethod
     def _sort_entries(entries, *, oldest, order=()):
@@ -1262,30 +1316,27 @@ class ImageReviews:
         entries.sort(key=lambda row: (ranks.get(row[1]["id"], len(order)),
                                       row[0] if oldest else -row[0], row[1]["id"]))
 
-    def reorder(self, owner, state, identity, anchor, placement):
-        path = self._order_path(owner, state)
+    def reorder(self, state, identity, anchor, placement):
         if identity == anchor or placement not in ("before", "after"):
             raise WorkflowError("请选择两张不同的图片来调整顺序。")
         with self.lock:
+            path = self._order_path(state)
+            _, order, _ = self._gallery_order(state, path)
             entries, _ = self._gallery_entries(state, None, None, "any", False, False)
-            self._sort_entries(entries, oldest=state == "unevaluate", order=self._read_order(path))
+            self._sort_entries(entries, oldest=state == "unevaluate", order=order)
             ids = [item["id"] for _, item, _ in entries]
             if identity not in ids or anchor not in ids:
                 raise WorkflowError("图片已移动或删除，请刷新图集后重试。")
             ids.remove(identity)
             ids.insert(ids.index(anchor) + (placement == "after"), identity)
-            raw = profile_bytes(ids)
-            if len(raw) > GALLERY_ORDER_LIMIT:
-                raise WorkflowError("图集排序数据过大。")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(path, raw)
+            self._write_order(path, "custom", ids)
 
     def gallery(self, rating, page, size=24, *, state="favourite", filters=None, lora_match="any",
-                include_sources=False, group_sources=False, sort=None, owner=None):
+                include_sources=False, group_sources=False, sort=None):
         with self.lock:
             start = (page - 1) * size
             entries, hidden = self._gallery_entries(state, rating, filters, lora_match, include_sources, group_sources)
-            order = self._read_order(self._order_path(owner, state)) if sort == "custom" and owner is not None else ()
+            order = self._gallery_order(state, self._order_path(state))[1] if sort == "custom" else ()
             self._sort_entries(entries, oldest=sort == "oldest" or (sort == "custom" and state == "unevaluate"), order=order)
             page_metadata = {}
             rows = []

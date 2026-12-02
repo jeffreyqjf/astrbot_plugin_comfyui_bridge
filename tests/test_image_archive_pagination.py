@@ -75,30 +75,57 @@ class ImageReviewPaginationTests(unittest.TestCase):
             self.assertEqual([call.args[0]["id"] for call in read.call_args_list],
                              [self.new_id, self.legacy_id])
 
-    def test_custom_order_is_per_account_and_persists_across_pages(self):
-        def images(archive, owner, **options):
-            return archive.gallery(None, 1, state="unevaluate", sort="custom", owner=owner, **options)
+    def test_shared_order_persists_across_pages_and_sort_mode_changes(self):
+        def images(archive, **options):
+            return archive.gallery(None, 1, state="unevaluate", sort="custom", **options)
 
-        original = [item["id"] for item in images(self.review, "first")["images"]]
+        self.assertEqual(self.review.gallery_order("unevaluate"), {"sort": "oldest", "revision": ""})
+        original = [item["id"] for item in images(self.review)["images"]]
         self.assertGreaterEqual(len(original), 4)
-        first_page = images(self.review, "first", size=2)
+        first_page = images(self.review, size=2)
         boundary = first_page["order_neighbors"]["next"]
         self.assertEqual(boundary, original[2])
-        self.review.reorder("first", "unevaluate", original[0], boundary, "after")
+        self.review.reorder("unevaluate", original[0], boundary, "after")
 
         reopened = ImageReviews(self.review.index.parent, self.review.root, None)
-        self.assertEqual([item["id"] for item in images(reopened, "first")["images"]],
-                         [*original[1:3], original[0], *original[3:]])
-        self.assertEqual([item["id"] for item in images(reopened, "other")["images"]], original)
-        second = reopened.gallery(None, 2, 2, state="unevaluate", sort="custom", owner="first")
+        expected = [*original[1:3], original[0], *original[3:]]
+        self.assertEqual([item["id"] for item in images(reopened)["images"]], expected)
+        second = reopened.gallery(None, 2, 2, state="unevaluate", sort="custom")
         self.assertEqual(second["order_neighbors"]["previous"], original[2])
         self.assertEqual(second["images"][0]["id"], original[0])
+        previous = reopened.gallery_order("unevaluate")
+        self.assertEqual(previous["sort"], "custom")
+        reopened.set_gallery_sort("unevaluate", "oldest")
+        self.assertNotEqual(self.review.gallery_order("unevaluate")["revision"], previous["revision"])
+        self.assertEqual(self.review.gallery_order("unevaluate")["sort"], "oldest")
         second_record = reopened.pending(24, sort="oldest")["jobs"][0]
         self.assertEqual(second_record["images"][0]["id"], original[0])
+        reopened.set_gallery_sort("unevaluate", "custom")
+        self.assertEqual([item["id"] for item in images(self.review)["images"]], expected)
+        self.assertEqual(reopened.gallery_order("favourite"), {"sort": "newest", "revision": ""})
         with self.assertRaises(WorkflowError):
-            reopened.reorder("first", "unevaluate", original[0], "missing", "before")
+            reopened.reorder("unevaluate", original[0], "missing", "before")
         with self.assertRaises(WorkflowError):
-            reopened.reorder("first", "../elsewhere", original[0], original[1], "before")
+            reopened.reorder("../elsewhere", original[0], original[1], "before")
+
+    def test_shared_order_imports_the_latest_valid_legacy_order(self):
+        state = "unevaluate"
+        original = [item["id"] for item in self.review.gallery(None, 1, state=state, sort="custom")["images"]]
+        paths = []
+        for account, ids, mtime in (("admin", original, 100), ("remote", original[::-1], 200), ("other", None, 300)):
+            path = self.review.order_dir / hashlib.sha256(account.encode()).hexdigest() / "unevaluate.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(ids), encoding="utf-8")
+            os.utime(path, (mtime, mtime))
+            paths.append(path)
+        shared = self.review.order_dir / "unevaluate.json"
+        self.assertEqual(self.review.gallery_order(state)["sort"], "custom")
+        self.assertEqual([item["id"] for item in self.review.gallery(None, 1, state=state, sort="custom")["images"]],
+                         original[::-1])
+        self.assertFalse(shared.exists())
+        self.review.reorder(state, original[0], original[-1], "before")
+        self.assertEqual(json.loads(shared.read_bytes()), {"sort": "custom", "ids": [original[0], *original[:0:-1]]})
+        self.assertEqual(json.loads(paths[1].read_bytes()), original[::-1])
 
     def test_character_sheets_are_reusable_gallery_images(self):
         data = io.BytesIO()

@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 import importlib
 import io
 import json
@@ -1017,6 +1018,82 @@ async def check_controlnet_profiles(instance, root, name):
         assert second["capabilities"]["any"]["types"] == ["canny", "depth"]
 
 
+async def check_shared_gallery_order(instance, context):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from astrbot.api.web import PluginRequest, bind_request_context
+    from PIL import Image
+    from starlette.requests import Request
+
+    studio, remote = instance.studio, instance.remote_studio
+    order_route, images_route = "studio/images/order", "studio/images"
+    state = "video_resources/characters"
+    query = f"state={state}"
+    reviews = instance.service.image_reviews
+    folder = reviews.root / state / "SFW"
+    folder.mkdir(parents=True, exist_ok=True)
+    for index in range(3):
+        path = folder / f"order_{index}.png"
+        Image.new("RGB", (2, 2)).save(path)
+        os.utime(path, (100 + index, 100 + index))
+    original = [row["id"] for row in reviews.gallery(None, 1, state=state)["images"]]
+    legacy = reviews.order_dir / hashlib.sha256(b"remote").hexdigest() / "video_resources__characters.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text(json.dumps(original[::-1]), encoding="utf-8")
+
+    async def embedded(handler, route=order_route, *, sort=None, payload=None, username="admin"):
+        async def receive():
+            return {"type": "http.request", "body": json.dumps(payload).encode()}
+
+        method = "GET" if payload is None else "POST"
+        path = f"/{PLUGIN}/{route}"
+        assert (method, path) in context.routes
+        params = query if sort is None else f"{query}&sort={sort}"
+        incoming = Request({"type": "http", "method": method, "path": path, "headers": [],
+                            "query_string": params.encode()}, receive)
+        with bind_request_context(PluginRequest(incoming, username=username)):
+            return await handler()
+
+    app = web.Application(middlewares=[remote.authorize])
+    for method, route in (("GET", order_route), ("GET", images_route), ("POST", order_route)):
+        assert (method, route) in remote.routes
+        app.router.add_route(method, f"/api/{route}", remote._api)
+    remote.token = "test-multi-device-gallery-order"
+    try:
+        async with TestClient(TestServer(app)) as client:
+            headers = {"Authorization": f"Bearer {remote.token}"}
+            url = f"/api/{order_route}?{query}"
+            assert (await client.get(url)).status == 401
+            assert (await embedded(studio.image_order, username=None)).status_code == 401
+            first = await (await client.get(url, headers=headers)).json()
+            assert first["sort"] == "custom" and first["revision"]
+            status = await embedded(studio.image_order)
+            assert status.headers["cache-control"] == "no-store"
+            assert json.loads(status.body) == first
+            images = await embedded(studio.images, images_route, sort="custom")
+            assert [row["id"] for row in json.loads(images.body)["images"]] == original[::-1]
+
+            response = await client.post(url, json={
+                "state": state, "id": original[0], "anchor": original[-1], "placement": "before",
+            }, headers=headers)
+            assert response.status == 200, await response.text()
+            changed = json.loads((await embedded(studio.image_order)).body)
+            assert changed["revision"] != first["revision"] and changed["sort"] == "custom"
+            images = await embedded(studio.images, images_route, sort="custom")
+            expected = [original[0], *original[:0:-1]]
+            assert [row["id"] for row in json.loads(images.body)["images"]] == expected
+
+            for sort in ("newest", "custom"):
+                response = await embedded(studio.save_image_order, payload={"state": state, "sort": sort})
+                assert response.status_code == 200, response.body
+                status = await (await client.get(url, headers=headers)).json()
+                assert status["sort"] == sort
+                images = await (await client.get(f"/api/{images_route}?{query}&sort={sort}", headers=headers)).json()
+                assert [row["id"] for row in images["images"]] == (expected if sort == "custom" else original)
+    finally:
+        remote.token = ""
+
+
 async def check(root, archive, core, *, anima_workspace=None, anima_schemas=None):
     os.environ["ASTRBOT_ROOT"] = str(root)
     plugins = root / "data" / "plugins"
@@ -1085,6 +1162,7 @@ async def check(root, archive, core, *, anima_workspace=None, anima_schemas=None
         await check_queue_loras(instance, root, module.ADVANCED_V40_WORKFLOW)
         assert ("GET", f"/{PLUGIN}/studio/images/export") in context.routes
         await check_gallery_export(instance, root)
+        await check_shared_gallery_order(instance, context)
         assert ("GET", f"/{PLUGIN}/studio/controlnet/profiles") in context.routes
         assert ("POST", f"/{PLUGIN}/studio/controlnet/profiles") in context.routes
         await check_controlnet_profiles(instance, root, module.ADVANCED_V40_WORKFLOW)
