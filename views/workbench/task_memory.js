@@ -22,7 +22,7 @@ export function createTaskMemory(bridge, report = () => {}, { hostedDrafts = fal
   const values = new Map(), pending = new Map();
   const drafts = new Map(), postedDrafts = new Map(), draftWrites = new Map();
   const encodedBlobs = new WeakMap();
-  let scope, database, lastDraftError;
+  let scope, database, lastDraftError, lastMemoryError;
   let timer, writing = false;
   function openDrafts() {
     database ??= new Promise((resolve, reject) => {
@@ -69,19 +69,26 @@ export function createTaskMemory(bridge, report = () => {}, { hostedDrafts = fal
     return write;
   }
   async function flush() {
-    if (writing) return;
+    if (writing || !pending.size) return;
+    clearTimeout(timer);
     writing = true;
-    let current;
+    const failed = new Map();
     try {
       while (pending.size) {
-        current = pending.entries().next().value;
-        pending.delete(current[0]);
-        await bridge.apiPost("studio/task-memory", {key: current[0], value: current[1]});
-        current = null;
+        const [key, value] = pending.entries().next().value;
+        pending.delete(key);
+        try {
+          await bridge.apiPost("studio/task-memory", {key, value});
+          failed.delete(key);
+        } catch (error) {
+          failed.set(key, {value, error});
+        }
       }
-    } catch {
-      if (current && !pending.has(current[0])) pending.set(...current);
-      report("任务记忆保存失败，下次调整时会重试。");
+      for (const [key, {value}] of failed) pending.set(key, value);
+      const failure = failed.values().next().value;
+      const message = failure && `任务记忆保存失败。${failure.error?.message || "调整设置后会重试。"}`;
+      if (message && message !== lastMemoryError) report(message);
+      lastMemoryError = message;
     } finally { writing = false; }
   }
   return {

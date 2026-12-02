@@ -2,7 +2,7 @@
 
 v5.2.2 在 `gallery_orders/<图集>.json` 保存实例共享的 `{sort, ids}`。图集状态中的斜杠用双下划线表示。没有共享文件时，读取旧版 `gallery_orders/<账号摘要>/<图集>.json` 中最近修改的有效顺序并应用自定义排序。首次改动后原子写入共享文件，旧文件保留。旧版 `gallery_pages` 中的排序偏好保留供旧客户端读取。归档锁内按最新顺序核对拖动项和目标项。新图追加到已排序图片之后，离开图集的 ID 在读取时跳过，下次拖动保存时清除。
 
-v3.24.0：task_memory/{sha256(username)}.json 保存 global 的 workflow/mode 和各 workflow:名称 的扁平任务草稿；config 名称、field:控件、lora:模型ID 对应强度、feature:功能ID 对应布尔、control:分支:参数对应字符串、open:区域对应折叠状态。文件名与登录账号绑定，不接受用户路径；state_lock 内按 scope 合并及原子写入，最多 200 个 scope／5 MiB。无原图、文件内容或临时遮罩。旧本地配置名称仅作缺省读取，成功应用后写入账号记忆，不自动迁移其他浏览器草稿。
+`task_memory/{sha256(username)}.json` 保存 `global` 的工作流与添加方式，以及各 `workflow:名称` 下的任务设置。v5.2.3 接受 `featureOverrides` 的布尔开关映射和 `lora-preset:<模型ID>` 的触发词预设名称。读取兼容旧版 `feature:<功能ID>` 和其他标量字段。服务器按账号保存，使用 `state_lock` 串行读写及原子替换，最多 200 组／5 MiB。图片文件与临时遮罩由图片草稿存储恢复。旧浏览器配置名称作为默认值，应用成功后写入账号记忆。
 
 v3.23.0：generation.refinement 兼容增加 source_info，保存来源图片的安全展示元数据快照（id、rating、generation 的工作流／配置预设／提示词预设／LoRA／种子等）。明确选择时即捕获，图集自动匹配时捕获，在结果 remember 时深拷贝保存；没有来源信息不推断。旧数据读取时回退对应生成记录，不自动迁移。正向 source 关系仍是唯一事实来源，溯源按需扫描记录推导双向连接，支持多结果共享来源和任意深度连续修复，无反向列表写入一致性问题。detached 按结果索引标记失效边，历史边保留但不恢复移动联动。手动文件按来源摘要与相对位置形成内部稳定键以兼容移动后的 manual ID。
 

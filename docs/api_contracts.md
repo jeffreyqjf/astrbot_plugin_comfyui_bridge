@@ -42,7 +42,9 @@ v4.0.0 的 `task_inputs.h3_toolbox` 返回已识别面板的节点 ID、类名�
 
 H3 片段的单个与批量删除走 `/amiaomiao_h3/clip_bin/delete` 和 `/amiaomiao_h3/clip_bin/delete_many`。这两个请求须通过工作台认证并使用 JSON。转发的来源由服务端根据已配置的 ComfyUI 地址生成，片段锁定和删除结果沿用 H3 Toolbox 接口。
 
-v3.24.0：登录保护 GET studio/task-memory 返回 `{memory:{scope:flat_values}}`；POST 接受 `{key,value}`，scope 为 global 或 workflow:工作流名称，值为不超过 400 项的扁平字典，仅接收 workflow/mode/config 及 field:/lora:/feature:/control:/open: 前缀字段，值为字符串／有限数字／布尔，文本最长 8000 字、字段名 512 字、scope 256 字、正文 64 KiB。按当前用户名摘要独立原子保存到 task_memory，最多 200 个 scope／5 MiB，禁止目录链接，未登录 401、非法输入或读写失败 400。前端只保存指定任务字段，不传图片／遮罩。按 workflow scope 合并写入，不覆盖其他工作流，桌面／远程工作台均提供。
+`GET studio/task-memory` 返回 `{scope,memory}`，其中 `scope` 标识当前账号，`memory` 以 `global` 和 `workflow:工作流名称` 为键。POST 接受 `{key,value}`，每次保存一个键，正文最多 512 KiB，键最长 256 字符，每份设置最多 400 项。字段名最长 512 字符。除 `workflow`、`mode`、`config` 及原有的 `field:`、`lora:`、`feature:`、`control:`、`open:` 外，v5.2.3 接受字符串 `lora-preset:<模型ID>`，以及工作流内最多 400 项的布尔字典 `featureOverrides`。
+
+一般文本字段限 8000 字符，任务命令限 16000 字符，H3 双采与 PH3 的正向提示词限 32000 字符。设置按账号原子写入，最多 200 组／5 MiB。桌面和远程工作台都需登录，未登录返回 401，非法输入或读写失败返回 400。图片和遮罩使用各自的草稿存储。
 
 v3.23.0：GET studio/images/refinement 增加 image（来源展示元数据快照或旧生成记录回退），src 保持兼容。新增登录保护 GET studio/images/lineage?id=图片ID，返回 `{root,nodes:[{id,image}],edges:[{source,target,active}],truncated}`；未登录 401、无效 ID／路径 400。节点内部 ID 只标识图关系，不作磁盘路径使用；手动源按摘要和相对位置规范化，源文件状态改变不打断历史关系。active=false 是已解除的历史关联。按需扫描上限 5000 记录，连通分量上限 500 节点，超限 truncated=true；闭环／共享节点通过集合收敛不递归遍历。只返回连接到当前图的元数据，不返回凭据、用户目录或原文件绝对路径，桌面及远程工作台均注册。
 

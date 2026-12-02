@@ -241,6 +241,9 @@ def validate_presets(presets):
 
 WORKFLOW_ZIP_NAME = "astrbot-comfyui-workflows.zip"
 CONTROLNET_PROFILES_LIMIT = 128 * 1024
+TASK_MEMORY_BODY_LIMIT = 512 * 1024
+TASK_MEMORY_FILE_LIMIT = 5 * 1024**2
+TASK_COMMAND_LIMIT = 16000
 WORKFLOW_ZIP_DIALOG = """
 import sys
 from tkinter import Tk, filedialog
@@ -288,28 +291,49 @@ class StudioSettings:
             path = self.service.data_dir / "task_memory" / f"{owner}.json"
             if path.resolve() != path.absolute():
                 raise WorkflowError("任务记忆目录不能使用链接。")
+
             def read():
-                if not path.exists():
+                try:
+                    with path.open("rb") as stored:
+                        raw = stored.read(TASK_MEMORY_FILE_LIMIT + 1)
+                except FileNotFoundError:
                     return {}
-                if path.stat().st_size > 5 * 1024**2:
+                if len(raw) > TASK_MEMORY_FILE_LIMIT:
                     raise WorkflowError("任务记忆数据过大。")
-                saved = json.loads(path.read_bytes())
+                saved = json.loads(raw)
                 if not isinstance(saved, dict):
                     raise WorkflowError("任务记忆格式无效。")
                 return saved
+
             if request.method == "GET":
-                return json_response({"scope": owner, "memory": await asyncio.to_thread(read)})
+                async with self.service.state_lock:
+                    saved = await asyncio.to_thread(read)
+                return json_response({"scope": owner, "memory": saved}, headers={"Cache-Control": "no-store"})
             body = await request.body()
-            if len(body) > 65536:
+            if len(body) > TASK_MEMORY_BODY_LIMIT:
                 raise WorkflowError("任务记忆请求过大。")
             data = json.loads(body)
+            if not isinstance(data, dict):
+                raise WorkflowError("任务记忆格式无效。")
             key, value = data.get("key"), data.get("value")
             if not isinstance(key, str) or len(key) > 256 or not (key == "global" or key.startswith("workflow:")) or not isinstance(value, dict) or len(value) > 400:
                 raise WorkflowError("任务记忆格式无效。")
+            text_limits = {"field:queue-command-text": TASK_COMMAND_LIMIT}
+            if key.removeprefix("workflow:") in TOOLBOX_WORKFLOWS:
+                text_limits["field:queue-positive"] = TOOLBOX_PROMPT_LIMIT
             for field, item in value.items():
-                if (len(field) > 512 or not field.startswith(("field:", "lora:", "feature:", "control:", "open:")) and field not in {"workflow", "mode", "config"}
-                        or type(item) not in (str, int, float, bool) or isinstance(item, str) and len(item) > 8000
-                        or isinstance(item, float) and not (-1e9 < item < 1e9)):
+                if field == "featureOverrides":
+                    if (key == "global" or not isinstance(item, dict) or len(item) > 400
+                            or any(not 1 <= len(name) <= 512 or type(enabled) is not bool
+                                   for name, enabled in item.items())):
+                        raise WorkflowError("任务记忆的可选功能开关无效。")
+                elif (len(field) > 512
+                      or (field not in {"workflow", "mode", "config"} and not field.startswith(
+                          ("field:", "lora:", "lora-preset:", "feature:", "control:", "open:")))
+                      or type(item) not in (str, int, float, bool)
+                      or (field.startswith("lora-preset:") and not isinstance(item, str))
+                      or (isinstance(item, str) and len(item) > text_limits.get(field, 8000))
+                      or (isinstance(item, float) and not (-1e9 < item < 1e9))):
                     raise WorkflowError("任务记忆字段无效。")
             async with self.service.state_lock:
                 saved = await asyncio.to_thread(read)
@@ -317,12 +341,12 @@ class StudioSettings:
                 saved[key] = value
                 saved = dict(list(saved.items())[-200:])
                 raw = profile_bytes(saved)
-                if len(raw) > 5 * 1024**2:
+                if len(raw) > TASK_MEMORY_FILE_LIMIT:
                     raise WorkflowError("任务记忆数据过大。")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 await asyncio.to_thread(atomic_write, path, raw)
             return json_response({})
-        except (OSError, ValueError, AttributeError) as exc:
+        except (OSError, ValueError, RecursionError) as exc:
             return error_response(str(exc), status_code=400)
 
     async def task_draft(self):
@@ -2004,7 +2028,7 @@ class StudioSettings:
 
     @staticmethod
     def _command_template_text(command):
-        if not isinstance(command, str) or not 1 <= len(command.strip()) <= 16000:
+        if not isinstance(command, str) or not 1 <= len(command.strip()) <= TASK_COMMAND_LIMIT:
             raise WorkflowError("请填写不超过 16000 字符的任务命令。")
         return command.strip()
 

@@ -39,6 +39,30 @@ class TaskMemoryTests(unittest.IsolatedAsyncioTestCase):
                             {"key": "global", "value": {"workflow": []}}, {"key": "global", "value": {"field:text": "x" * 8001}}):
                 self.assertEqual((await call(invalid)).status_code, 400)
 
+            for fields in ({"featureOverrides": {}}, {"lora-preset:style": "轮廓"},
+                           {"featureOverrides": {"role_ref_kv": True, "sampling.hires_pre": False}}):
+                data["value"].update(fields)
+                reply = await call(data)
+                self.assertEqual(reply.status_code, 200, reply.body)
+                self.assertEqual(json.loads((await call()).body)["memory"][data["key"]], data["value"])
+
+            data = {"key": "workflow:MiniMax_H3_Dual_Continuation_AstrBot", "value": {
+                "field:queue-positive": "场" * 32000,
+                "field:queue-negative": "雾" * 8000,
+                "field:queue-command-text": "景" * 16000,
+            }}
+            reply = await call(data)
+            self.assertEqual(reply.status_code, 200, reply.body)
+            restored = await call()
+            self.assertEqual(restored.headers["Cache-Control"], "no-store")
+            self.assertEqual(json.loads(restored.body)["memory"][data["key"]], data["value"])
+            self.assertEqual((await call({"key": "workflow:test", "value": {"field:queue-positive": "x" * 8001}})).status_code, 400)
+            for invalid in ({"featureOverrides": {"role_ref_kv": 1}}, {"featureOverrides": []},
+                            {"lora-preset:style": True}, {"field:queue-command-text": "x" * 16001},
+                            {"field:queue-positive": "x" * 32001}):
+                self.assertEqual((await call({"key": data["key"], "value": invalid})).status_code, 400)
+            self.assertEqual(json.loads((await call()).body)["memory"][data["key"]], data["value"])
+
     async def test_hosted_image_draft_restores_last_save_per_account_workflow_and_mode(self):
         with tempfile.TemporaryDirectory() as folder:
             studio = StudioSettings.__new__(StudioSettings)
