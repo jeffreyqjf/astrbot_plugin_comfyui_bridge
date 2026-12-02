@@ -1,4 +1,4 @@
-import { mountImageReorder } from "./image_reorder.js";
+import { mountImageReorder, setImageReorderEnabled } from "./image_reorder.js";
 import { pageKey, readGallerySelection, readPage, restoreGallerySelection, saveGallerySelection, savePage } from "./page_memory.js";
 
 const controlBranches = { openpose: "OpenPose", any: "Any", lllite: "LLLite" };
@@ -885,7 +885,9 @@ export function mountImageReviews({
     if (!list.sortInput) return;
     const allowed = canReorder(list);
     list.panel.querySelector(".image-order-hint").hidden = !allowed || !list.items.length;
-    for (const handle of list.panel.querySelectorAll("[data-order-handle]")) handle.draggable = allowed;
+    for (const handle of list.panel.querySelectorAll("[data-order-handle]")) {
+      setImageReorderEnabled(handle, allowed);
+    }
   }
 
   async function saveImageOrder(list, id, destination) {

@@ -1,4 +1,4 @@
-import { mountImageReorder } from "./image_reorder.js";
+import { mountImageReorder, setImageReorderEnabled } from "./image_reorder.js";
 
 const MAX_SIDE = 16384;
 const MAX_PIXELS = 40_000_000;
@@ -163,7 +163,7 @@ export function mountCollage({host, bridge, encodeReference, pickGallery, magnif
       const zoom = button(item.name, () => magnify(item.url, item.origin));
       zoom.title = item.name;
       zoom.dataset.orderHandle = "";
-      zoom.draggable = true;
+      setImageReorderEnabled(zoom, true);
       const image = document.createElement("img");
       image.draggable = false;
       image.src = item.url;
