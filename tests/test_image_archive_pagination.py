@@ -75,6 +75,31 @@ class ImageReviewPaginationTests(unittest.TestCase):
             self.assertEqual([call.args[0]["id"] for call in read.call_args_list],
                              [self.new_id, self.legacy_id])
 
+    def test_custom_order_is_per_account_and_persists_across_pages(self):
+        def images(archive, owner, **options):
+            return archive.gallery(None, 1, state="unevaluate", sort="custom", owner=owner, **options)
+
+        original = [item["id"] for item in images(self.review, "first")["images"]]
+        self.assertGreaterEqual(len(original), 4)
+        first_page = images(self.review, "first", size=2)
+        boundary = first_page["order_neighbors"]["next"]
+        self.assertEqual(boundary, original[2])
+        self.review.reorder("first", "unevaluate", original[0], boundary, "after")
+
+        reopened = ImageReviews(self.review.index.parent, self.review.root, None)
+        self.assertEqual([item["id"] for item in images(reopened, "first")["images"]],
+                         [*original[1:3], original[0], *original[3:]])
+        self.assertEqual([item["id"] for item in images(reopened, "other")["images"]], original)
+        second = reopened.gallery(None, 2, 2, state="unevaluate", sort="custom", owner="first")
+        self.assertEqual(second["order_neighbors"]["previous"], original[2])
+        self.assertEqual(second["images"][0]["id"], original[0])
+        second_record = reopened.pending(24, sort="oldest")["jobs"][0]
+        self.assertEqual(second_record["images"][0]["id"], original[0])
+        with self.assertRaises(WorkflowError):
+            reopened.reorder("first", "unevaluate", original[0], "missing", "before")
+        with self.assertRaises(WorkflowError):
+            reopened.reorder("first", "../elsewhere", original[0], original[1], "before")
+
     def test_character_sheets_are_reusable_gallery_images(self):
         data = io.BytesIO()
         Image.new("RGBA", (9, 3), (0, 0, 0, 0)).save(data, format="PNG")

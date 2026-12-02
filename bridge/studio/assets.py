@@ -10,7 +10,7 @@ ASSETS = (
     "h3_prompt.js", "h3_prompt_transport.js", "h3_prompt_vendor.js", "h3_prompt_vendor.css", "h3_prompt_LICENSE.txt",
     "h3_prompt_ide_core.mjs", "h3_prompt_completion_core.mjs", "h3_prompt_schema_core.mjs",
     "h3_prompt_ide_settings_core.mjs", "h3_legacy_widget_width.mjs", "task_features.js", "task_inspect.js", "image_task_copy.js",
-    "h3_toolbox.js", "h3_toolbox.css", "collage.js",
+    "h3_toolbox.js", "h3_toolbox.css", "collage.js", "image_reorder.js",
     *(path.relative_to(VIEW).as_posix() for path in sorted((VIEW / "toolbox").rglob("*"))
       if path.is_file() and not path.is_symlink()),
 )

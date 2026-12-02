@@ -1,3 +1,5 @@
+import { mountImageReorder } from "./image_reorder.js";
+
 const MAX_SIDE = 16384;
 const MAX_PIXELS = 40_000_000;
 const MAX_ITEMS = 32;
@@ -101,7 +103,15 @@ export function mountCollage({host, bridge, encodeReference, pickGallery, magnif
   const items = [];
   let result;
   let busy = false;
-  let dragIndex = -1;
+
+  mountImageReorder(strip, {
+    canMove: () => !busy,
+    move(id, {id: anchor, placement}) {
+      const from = Number(id);
+      const position = Number(anchor) + (placement === "after" ? 1 : 0);
+      move(from, position > from ? position - 1 : position);
+    },
+  });
 
   function number(key, fallback) {
     const input = get(key);
@@ -149,10 +159,13 @@ export function mountCollage({host, bridge, encodeReference, pickGallery, magnif
   function updateItems() {
     const rows = items.map((item, index) => {
       const tile = document.createElement("li");
-      tile.draggable = true;
+      tile.dataset.orderItem = index;
       const zoom = button(item.name, () => magnify(item.url, item.origin));
       zoom.title = item.name;
+      zoom.dataset.orderHandle = "";
+      zoom.draggable = true;
       const image = document.createElement("img");
+      image.draggable = false;
       image.src = item.url;
       image.alt = "";
       zoom.prepend(image);
@@ -167,20 +180,6 @@ export function mountCollage({host, bridge, encodeReference, pickGallery, magnif
         URL.revokeObjectURL(item.url);
         updateItems();
       }, "移除 " + item.name));
-      tile.ondragstart = event => {
-        dragIndex = index;
-        event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", item.name);
-      };
-      tile.ondragend = () => { dragIndex = -1; };
-      tile.ondragover = event => { if (dragIndex >= 0) event.preventDefault(); };
-      tile.ondrop = event => {
-        if (dragIndex < 0) return;
-        event.preventDefault();
-        const from = dragIndex;
-        dragIndex = -1;
-        move(from, index);
-      };
       tile.append(zoom, actions);
       return tile;
     });

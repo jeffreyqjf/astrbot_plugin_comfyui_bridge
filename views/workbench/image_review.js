@@ -1,4 +1,5 @@
-import { pageKey, readPage, restoreGallerySelection, saveGallerySelection, savePage } from "./page_memory.js";
+import { mountImageReorder } from "./image_reorder.js";
+import { pageKey, readGallerySelection, readPage, restoreGallerySelection, saveGallerySelection, savePage } from "./page_memory.js";
 
 const controlBranches = { openpose: "OpenPose", any: "Any", lllite: "LLLite" };
 const controlTypes = { openpose: "OpenPose", canny: "Canny", depth: "Depth" };
@@ -550,6 +551,7 @@ export function mountImageReviews({
     return {
       query: filterQuery,
       load: loadFacets,
+      close() { if (panel.open) panel.close(); },
       report(text) {
         if (!panel.open) return;
         const status = getFilter("image-filter-status");
@@ -571,6 +573,7 @@ export function mountImageReviews({
   pickerFilters.id = "picker-image-filters";
   for (const element of pickerFilters.querySelectorAll("[id]")) element.id = "picker-" + element.id;
   get("task-resource-filters").append(pickerFilters);
+  document.body.append(filters.querySelector("dialog"), pickerFilters.querySelector("dialog"));
 
   const galleryFilters = mountFilters("", () => {
     if (!pending.hidden) return { state: "unevaluate" };
@@ -850,9 +853,56 @@ export function mountImageReviews({
   }
 
   function imageList(state, panel, pagerId) {
-    const list = { state, panel, page: 1, last: 0, items: [], version: 0, loading: false, navigating: false, snapshot: "" };
-    list.pager = makePager(pagerId, (page) => refreshList(list, page));
+    const sortInput = get(state === "unevaluate" ? "image-review-sort" : "image-gallery-sort");
+    const list = {
+      state, panel, sortInput, page: 1, last: 0, items: [], version: 0, loading: false, navigating: false,
+      snapshot: "", sort: "", orderNeighbors: {}, orderSaving: false,
+    };
+    list.pager = makePager(pagerId, page => refreshList(list, page));
+    list.dragging = mountImageReorder(panel, {
+      canMove: () => canReorder(list) && !list.loading && !list.orderSaving,
+      boundary(element) {
+        const node = element.closest("[data-page-step]");
+        if (!node || node.disabled || node.parentElement !== get(pagerId)) return null;
+        const previous = node.dataset.pageStep === "-1";
+        const identity = list.orderNeighbors[previous ? "previous" : "next"];
+        return identity ? {
+          node, id: identity, placement: previous ? "before" : "after",
+          page: list.page + (previous ? -1 : 1),
+        } : null;
+      },
+      move: (id, destination) => saveImageOrder(list, id, destination),
+    });
     return list;
+  }
+
+  function canReorder(list) {
+    return list.sort === "custom" && list.sortInput.value === "custom" && !list.panel.hidden
+      && !(batch.active && batch.list === list);
+  }
+
+  function syncOrderHandles(list) {
+    if (!list.sortInput) return;
+    const allowed = canReorder(list);
+    list.panel.querySelector(".image-order-hint").hidden = !allowed || !list.items.length;
+    for (const handle of list.panel.querySelectorAll("[data-order-handle]")) handle.draggable = allowed;
+  }
+
+  async function saveImageOrder(list, id, destination) {
+    if (list.orderSaving || !canReorder(list)) return;
+    const state = list.state;
+    list.orderSaving = true;
+    try {
+      await bridge.apiPost("studio/images/order", {state, id, anchor: destination.id, placement: destination.placement});
+      if (!list.panel.hidden && list.state === state && list.sortInput.value === "custom") {
+        await refreshList(list, destination.page ?? list.page, {filtering: true});
+      }
+      notify("图集顺序已保存。");
+    } catch (error) {
+      message(error.message, true);
+    } finally {
+      list.orderSaving = false;
+    }
   }
 
   function showBatchContext(list) {
@@ -870,6 +920,7 @@ export function mountImageReviews({
   function renderBatch() {
     const {list, active, selected} = batch;
     list.panel.classList.toggle("is-image-batch", active);
+    syncOrderHandles(list);
     batchToggle.setAttribute("aria-expanded", String(active));
     batchToggle.textContent = active ? "退出批量选择" : "批量选择";
     get("image-batch-actions").hidden = !active;
@@ -989,6 +1040,8 @@ export function mountImageReviews({
     const query = isInput ? {directory: request.path.at(-1).id} : {
       state, ...(kind === "controls" ? {type: request.type} : {rating: resourceRating(state), group_sources: "1", ...resourceFilters.query()}),
     };
+    const order = kind === "images" && readGallerySelection("image-sort/" + state);
+    if (["custom", "newest", "oldest"].includes(order)) query.sort = order;
     const key = pageKey(`resources/${kind}`, query);
     page ??= readPage(key);
     clearResourcePreview();
@@ -1257,6 +1310,7 @@ export function mountImageReviews({
   resourcePicker.addEventListener("close", () => {
     if (!resourcePicker.open) {
       resourceVersion++;
+      resourceFilters.close();
       clearResourcePreview();
     }
   });
@@ -1898,6 +1952,7 @@ export function mountImageReviews({
     if (existing) previews.unobserve(existing.querySelector("img"));
     const frame = document.createElement("article");
     frame.className = "review-card";
+    frame.dataset.orderItem = item.id;
     frame.dataset.generation = JSON.stringify(item.generation ?? null);
     frame.dataset.rating = item.rating;
     const preview = document.createElement("button");
@@ -1909,6 +1964,7 @@ export function mountImageReviews({
     image.alt = "";
     image.dataset.image = item.id;
     image.dataset.state = state;
+    image.draggable = false;
     image.decoding = "async";
     preview.append(image);
     preview.addEventListener("click", () => {
@@ -1985,7 +2041,9 @@ export function mountImageReviews({
     remove.onclick = () => confirmImageDeletion(item, state);
     actions.append(move, remove);
     footer.append(actions);
-    frame.append(protectThumbnail(preview, item), footer);
+    const media = protectThumbnail(preview, item);
+    media.dataset.orderHandle = "";
+    frame.append(media, footer);
     addBatchCheckbox(frame, item, item.name || imageLabel(item));
     cards.set(key, frame);
     const cached = galleryThumbnails.get(thumbKey(item.id, state))?.src;
@@ -2009,6 +2067,15 @@ export function mountImageReviews({
       get("image-gallery-count").textContent = `${data.total ?? list.items.length} 张图片`;
       get("image-gallery-grid").replaceChildren(...list.items.map((item) => card(item, list)));
       get("image-gallery-empty").hidden = list.items.length !== 0;
+      return;
+    }
+    if (data.images) {
+      get("image-review-count").textContent = `${data.total ?? list.items.length} 张图片`;
+      const grid = document.createElement("div");
+      grid.className = "review-grid";
+      grid.append(...list.items.map(item => card(item, list)));
+      get("image-review-jobs").replaceChildren(grid);
+      get("image-review-empty").hidden = Boolean(list.items.length);
       return;
     }
     get("image-review-count").textContent = `${data.total ?? data.jobs.length} 项任务`;
@@ -2039,11 +2106,11 @@ export function mountImageReviews({
 
   async function refreshList(list, next, { background = false, pick, keepPreview = false, filtering = false } = {}) {
     const previewing = () => dialog.open && openedImage?.list === list;
-    if (list.panel.hidden || (background && (list.loading || previewing()))) return false;
+    if (list.panel.hidden || (background && (list.loading || list.orderSaving || list.dragging() || previewing()))) return false;
     const version = ++list.version;
     const preview = openedImage;
     const query = { state: list.state, ...filterQuery() };
-    query.sort = get(list === galleryList ? "image-gallery-sort" : "image-review-sort").value;
+    query.sort = list.sortInput.value;
     if (list === galleryList) query.rating = get("image-gallery-rating").value;
     const key = pageKey("images", query);
     next ??= readPage(key);
@@ -2079,6 +2146,8 @@ export function mountImageReviews({
       list.page = data.page ?? next;
       savePage(key, list.page);
       list.last = last;
+      list.sort = query.sort;
+      list.orderNeighbors = data.order_neighbors ?? {};
       if (snapshot !== list.snapshot) {
         list.snapshot = snapshot;
         list.items = items;
@@ -2116,6 +2185,7 @@ export function mountImageReviews({
         list.loading = list.navigating = false;
         list.pager(list.page, list.last, false);
         if (batch.list === list) renderBatch();
+        else syncOrderHandles(list);
         if (dialog.open && openedImage?.list === list) renderOriginalControls();
       }
     }
@@ -2128,6 +2198,7 @@ export function mountImageReviews({
     showBatchContext(pendingList);
     message("");
     pendingList.snapshot = "";
+    restoreGallerySelection("image-sort/unevaluate", pendingList.sortInput, "oldest");
     refreshList(pendingList);
   });
   function openImageGallery(state, title, tab) {
@@ -2141,6 +2212,7 @@ export function mountImageReviews({
     }
     galleryList.state = state;
     galleryList.snapshot = "";
+    restoreGallerySelection("image-sort/" + state, galleryList.sortInput, "newest");
     get("image-gallery-title").textContent = title;
     get("image-gallery-empty").textContent = `${title}暂无图片。`;
     showPanel("image-gallery", tab);
@@ -2195,8 +2267,12 @@ export function mountImageReviews({
       button.disabled = false;
     }
   });
-  for (const [id, list] of [["image-gallery-sort", galleryList], ["image-review-sort", pendingList]]) {
-    get(id).addEventListener("change", () => refreshList(list));
+  for (const list of [galleryList, pendingList]) {
+    list.sortInput.addEventListener("change", () => {
+      saveGallerySelection("image-sort/" + list.state, list.sortInput.value);
+      syncOrderHandles(list);
+      refreshList(list, undefined, {filtering: true});
+    });
   }
   get("image-gallery-rating").addEventListener("change", () => {
     loadFacets();

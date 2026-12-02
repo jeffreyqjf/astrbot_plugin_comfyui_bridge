@@ -77,6 +77,7 @@ def register_workbench_routes(plugin, context, plugin_name):
     shared("studio/control-assets", get=studio.control_assets, post=studio.rate_control_asset)
     shared("studio/control-assets/preview", get=studio.control_asset_preview)
     shared("studio/images", get=studio.images, post=studio.rate_image)
+    shared("studio/images/order", post=studio.save_image_order)
     shared("studio/images/delete", post=studio.delete_image)
     shared("studio/images/batch", post=studio.batch_images)
     shared("studio/images/file", get=studio.image_file)

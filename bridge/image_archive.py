@@ -238,6 +238,7 @@ FLAT_IMAGE = re.compile(r"[a-z0-9_]+__([0-9a-f]{32})_[0-9]{4,}_?\.(?:png|jpe?g|w
 MANUAL_ID = re.compile(rf"manual:({'|'.join(REVIEW_STATES)}):-?[0-9a-f]+:[0-9a-f]+:(.+)")
 UNSAFE_MANUAL_PATH = re.compile(r'[<>:"\\|?*\x00-\x1f]')
 IMAGE_FILTERS = ("preset", "workflow", "config", "lora")
+GALLERY_ORDER_LIMIT = 8 * 1024**2
 
 
 class ImageReviews:
@@ -247,6 +248,7 @@ class ImageReviews:
         ) else None
         self.root = (self.local_output or output_dir).resolve()
         self.index = data_dir / "image_reviews"
+        self.order_dir = data_dir / "gallery_orders"
         self.metadata_dir = data_dir / "generation_metadata"
         self.legacy_metadata = OrderedDict()
         self.lock = Lock()
@@ -1211,26 +1213,81 @@ class ImageReviews:
                 result.update(total=len(jobs), page=page, page_size=limit, has_more=len(jobs) > end)
             return result
 
-    def gallery(self, rating, page, size=24, *, state="favourite", filters=None, lora_match="any", include_sources=False, group_sources=False, sort=None):
+    def _gallery_entries(self, state, rating, filters, lora_match, include_sources, group_sources):
+        hidden = self._hd_source_paths() if state == "hd" else set()
+        root = self.root / state
+        expose_sources = include_sources and not group_sources
+        entries = []
+        for record in self._records(state, rating):
+            legacy = self._legacy_metadata(record) if filters else None
+            for index, path in self._files(record, state, rating):
+                if not expose_sources and path.relative_to(root).as_posix() in hidden:
+                    continue
+                item = self._item(record, index, legacy, include_generation=bool(filters))
+                if not filters or self._matches_filters(item, filters, lora_match):
+                    entries.append((record["created"], item, record))
+        entries.extend(
+            (created, item, None) for created, item, path in self._manual_files(state, rating)
+            if (expose_sources or path.relative_to(root).as_posix() not in hidden)
+            and (not filters or self._matches_filters(item, filters, lora_match))
+        )
+        return entries, hidden
+
+    def _order_path(self, owner, state):
+        if state not in REVIEW_STATES:
+            raise WorkflowError("请选择有效的图集。")
+        account = hashlib.sha256(str(owner).encode("utf-8")).hexdigest()
+        path = self.order_dir / account / (state.replace("/", "__") + ".json")
+        if path.resolve() != path.absolute():
+            raise WorkflowError("图集排序目录不能使用链接。")
+        return path
+
+    @staticmethod
+    def _read_order(path):
+        try:
+            with path.open("rb") as handle:
+                raw = handle.read(GALLERY_ORDER_LIMIT + 1)
+        except FileNotFoundError:
+            return []
+        if len(raw) > GALLERY_ORDER_LIMIT:
+            raise WorkflowError("图集排序数据过大。")
+        ids = json.loads(raw)
+        if not isinstance(ids, list) or any(not isinstance(identity, str) for identity in ids):
+            raise WorkflowError("图集排序数据无效。")
+        return ids
+
+    @staticmethod
+    def _sort_entries(entries, *, oldest, order=()):
+        ranks = {identity: index for index, identity in enumerate(order)}
+        entries.sort(key=lambda row: (ranks.get(row[1]["id"], len(order)),
+                                      row[0] if oldest else -row[0], row[1]["id"]))
+
+    def reorder(self, owner, state, identity, anchor, placement):
+        path = self._order_path(owner, state)
+        if identity == anchor or placement not in ("before", "after"):
+            raise WorkflowError("请选择两张不同的图片来调整顺序。")
         with self.lock:
-            hidden = self._hd_source_paths() if state == "hd" else set()
+            entries, _ = self._gallery_entries(state, None, None, "any", False, False)
+            self._sort_entries(entries, oldest=state == "unevaluate", order=self._read_order(path))
+            ids = [item["id"] for _, item, _ in entries]
+            if identity not in ids or anchor not in ids:
+                raise WorkflowError("图片已移动或删除，请刷新图集后重试。")
+            ids.remove(identity)
+            ids.insert(ids.index(anchor) + (placement == "after"), identity)
+            raw = profile_bytes(ids)
+            if len(raw) > GALLERY_ORDER_LIMIT:
+                raise WorkflowError("图集排序数据过大。")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(path, raw)
+
+    def gallery(self, rating, page, size=24, *, state="favourite", filters=None, lora_match="any",
+                include_sources=False, group_sources=False, sort=None, owner=None):
+        with self.lock:
             start = (page - 1) * size
-            entries = []
+            entries, hidden = self._gallery_entries(state, rating, filters, lora_match, include_sources, group_sources)
+            order = self._read_order(self._order_path(owner, state)) if sort == "custom" and owner is not None else ()
+            self._sort_entries(entries, oldest=sort == "oldest" or (sort == "custom" and state == "unevaluate"), order=order)
             page_metadata = {}
-            for record in self._records(state, rating):
-                legacy = self._legacy_metadata(record) if filters else None
-                for index, path in self._files(record, state, rating):
-                    if (not include_sources or group_sources) and path.relative_to(self.root / state).as_posix() in hidden:
-                        continue
-                    item = self._item(record, index, legacy, include_generation=bool(filters))
-                    if not filters or self._matches_filters(item, filters, lora_match):
-                        entries.append((record["created"], item, record))
-            entries.extend(
-                (created, item, None) for created, item, path in self._manual_files(state, rating)
-                if (include_sources and not group_sources or path.relative_to(self.root / state).as_posix() not in hidden)
-                and (not filters or self._matches_filters(item, filters, lora_match))
-            )
-            entries.sort(key=lambda row: (row[0] if sort == "oldest" else -row[0], row[1]["id"]))
             rows = []
             for _, item, record in entries[start:start + size]:
                 if record and not filters:
@@ -1278,10 +1335,17 @@ class ImageReviews:
                                     ]
                                 except (OSError, ValueError, Image.DecompressionBombError):
                                     pass
-            return {
+            result = {
                 "images": rows, "has_more": len(entries) > start + size,
                 "total": len(entries), "page": page, "page_size": size,
             }
+            if sort == "custom":
+                end = start + size
+                result["order_neighbors"] = {
+                    "previous": entries[start - 1][1]["id"] if 0 < start < len(entries) else None,
+                    "next": entries[end][1]["id"] if end < len(entries) else None,
+                }
+            return result
 
     def filter_options(self, state, rating, *, include_sources=False):
         with self.lock:

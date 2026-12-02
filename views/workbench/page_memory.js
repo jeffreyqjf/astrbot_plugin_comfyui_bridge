@@ -58,12 +58,17 @@ export function savePage(key, page) {
   if (bridge) { pending.set(key, {page}); flush(); }
 }
 
-export function restoreGallerySelection(scope, select, fallback) {
+export function readGallerySelection(scope) {
   const key = selectionPrefix + scope;
   let value = selections.get(key);
   if (value === undefined && !selectionsLoaded) {
     try { value = localStorage.getItem(key); } catch { /* Browser storage may be disabled. */ }
   }
+  return value;
+}
+
+export function restoreGallerySelection(scope, select, fallback) {
+  const value = readGallerySelection(scope);
   const available = [...select.options].some(option => option.value === value &&
     !option.disabled && !option.closest("optgroup")?.disabled);
   select.value = available ? value : fallback;

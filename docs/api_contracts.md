@@ -26,6 +26,8 @@ v4.3.0 的图片列表、图集导出、原图读取和移动接口接受 `video
 
 v5.1.0 增加 `video_resources/character_sheets`。内嵌和远程工作台通过 `POST studio/images/character-sheet` 保存拼图，请求含 `data`（PNG 或 JPEG 文件的 Base64）和 `rating`（SFW 或 NSFW）。返回 `{ image, state }`。成图作为手动归档图处理，可用现有列表、缩略图、详情、选图和移动接口。
 
+v5.2.0 的 `GET studio/images?sort=custom` 按登录账号读取指定图集的自定义顺序。待评价状态此时返回按图片分页的 `images`。响应中的 `order_neighbors.previous/next` 是相邻页末项／首项的 ID，用于跨页拖动。`POST studio/images/order` 接受 `state`、`id`、`anchor` 和 `placement`（`before` 或 `after`），重新核对两张图片当前属于选定图集后保存。
+
 H3 双采生成从片段保存节点 #50 的 `h3_clip_v2` 取得项目与片段 ID，再用选中的一采或二采视频作为任务结果。合成节点输出临时预览。PH3 的 #62 使用普通图片归档前缀。
 
 v4.2.0 的图片新建接口 `POST studio/queue` 和 `POST studio/queue/command` 增加可选布尔值 `image_nsfw`。默认 `false`，仅图片生成任务可设为 `true`。公开图集接口继续使用 `<任务 ID>:<序号>`，文件平铺与旧资料迁移不改变此标识。

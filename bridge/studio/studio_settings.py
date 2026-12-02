@@ -415,8 +415,10 @@ class StudioSettings:
                     choices = controls
                 elif scope in ("h3-media", "reference", "regional", "controlnet-direct"):
                     choices = (*images, *(f"controls/{state}" for state in controls))
-                elif scope in ("lora-preview", "preset-preview", "controlnet-source"):
+                elif scope in ("lora-preview", "preset-preview", "controlnet-source", "collage"):
                     choices = images
+                elif scope.startswith("image-sort/") and scope.removeprefix("image-sort/") in REVIEW_STATES:
+                    choices = ("oldest", "newest", "custom")
                 else:
                     choices = ()
                 if value not in choices or "page" in data:
@@ -2226,7 +2228,7 @@ class StudioSettings:
             group_sources = request.query.get("group_sources") == "1"
             sort = request.query.get("sort")
             if (state not in ("unevaluate", *GALLERY_STATES) or rating not in ("", *REVIEW_RATINGS)
-                    or lora_match not in ("any", "all") or sort not in (None, "newest", "oldest")):
+                    or lora_match not in ("any", "all") or sort not in (None, "newest", "oldest", "custom")):
                 raise WorkflowError("图片列表参数无效。")
             if request.query.get("facets") == "1":
                 facets = await asyncio.to_thread(review.filter_options, state, rating, include_sources=include_sources and not group_sources)
@@ -2243,14 +2245,14 @@ class StudioSettings:
             if page is not None and not re.fullmatch(r"[1-9][0-9]{0,6}", page):
                 raise WorkflowError("图片列表参数无效。")
             page = int(page) if page is not None else None
-            if state == "unevaluate":
+            if state == "unevaluate" and sort != "custom":
                 limit = number(self.service.config, "review_task_limit", 5, 1, 50)
                 result = await asyncio.to_thread(review.pending, limit, filters=filters, page=page, lora_match=lora_match, sort=sort)
             else:
                 result = await asyncio.to_thread(
                     review.gallery, rating, page or 1, state=state, filters=filters, lora_match=lora_match,
                     include_sources=include_sources,
-                    group_sources=group_sources, sort=sort,
+                    group_sources=group_sources, sort=sort, owner=request.username,
                 )
             items = result.get("images")
             if items is None:
@@ -2269,6 +2271,26 @@ class StudioSettings:
                     }
             return json_response(result)
         except (OSError, ValueError) as exc:
+            return error_response(str(exc), status_code=400)
+
+    async def save_image_order(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            body = await request.body()
+            if len(body) > 8192:
+                raise WorkflowError("图集排序请求过大。")
+            move = json.loads(body)
+            if (not isinstance(move, dict) or move.keys() != {"state", "id", "anchor", "placement"}
+                    or any(not isinstance(value, str) or not value for value in move.values())):
+                raise WorkflowError("图集排序参数无效。")
+            await self.service.initialize()
+            await asyncio.to_thread(
+                self.service.image_reviews.reorder, request.username,
+                move["state"], move["id"], move["anchor"], move["placement"],
+            )
+            return json_response({})
+        except (OSError, ValueError, RecursionError) as exc:
             return error_response(str(exc), status_code=400)
 
     async def _current_gallery_presets(self, identities):

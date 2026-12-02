@@ -400,7 +400,11 @@ body:has(#error-notice:not([hidden]) #unsaved-actions:not([hidden])) main {
   width: min(520px, calc(100vw - 24px)); max-width: none; max-height: 82dvh; overflow: auto;
   padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
 }
+.image-filter-panel {
+  position: fixed; inset: 0; margin: auto; overscroll-behavior: contain; color: inherit;
+}
 .image-filter-panel::backdrop, .image-details-popup::backdrop { background: #14182555; }
+body:has(> .image-filter-panel[open]) .nsfw-cover { visibility: hidden; }
 .image-filter-panel > .panel-heading, .image-details-popup > .panel-heading {
   position: sticky; top: -14px; z-index: 1; background: var(--surface); padding-block: 6px;
 }
@@ -659,9 +663,23 @@ button.order-name { border-color: transparent; background: transparent; text-ali
 #image-delete-status, #video-resource-move-status { white-space: pre-line; overflow-wrap: anywhere; }
 .review-preview { display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 0; background: var(--soft); }
 .review-preview:focus-visible { outline-offset: -3px; }
+.image-order-hint { display: block; color: var(--muted); margin-block: 4px 8px; }
+[data-order-handle][draggable=true] { cursor: grab; user-select: none; }
+.image-order-moving { opacity: .55; }
+[data-order-item][data-drop-placement] { position: relative; }
+[data-order-item][data-drop-placement]::after {
+  content: ""; position: absolute; z-index: 4; inset-block: 2px; width: 4px;
+  border-radius: 2px; background: var(--accent); pointer-events: none;
+}
+[data-order-item][data-drop-placement=before]::after { inset-inline-start: 1px; }
+[data-order-item][data-drop-placement=after]::after { inset-inline-end: 1px; }
+[data-page-step][data-drop-placement] { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: none) and (pointer: coarse) {
+  .image-order-hint { display: none; }
+}
 .review-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .nsfw-global-toggle { min-height: 44px; white-space: nowrap; }
-.nsfw-preview { position: relative; min-width: 0; }
+.nsfw-preview { position: relative; min-width: 0; isolation: isolate; }
 .nsfw-preview.is-blurred img { filter: blur(22px); transform: scale(1.14); }
 .nsfw-preview.is-blurred { overflow: hidden; }
 .nsfw-cover {
