@@ -61,6 +61,35 @@ class ImageReviewPaginationTests(unittest.TestCase):
             "lora_name": lora["name"], "strength_model": lora["model"], "strength_clip": lora["clip"], **links,
         }}
 
+    def test_png_thumbnails_preserve_transparency_and_rebuild_legacy_color_key(self):
+        folder = self.review.root / "pass" / "SFW"
+        folder.mkdir(parents=True, exist_ok=True)
+        transparent = Image.new("RGBA", (600, 200), "white")
+        transparent.paste((0, 0, 0, 0), (0, 0, 300, 200))
+        transparent.save(folder / "rgba.png")
+        white = Image.new("RGB", (600, 200), "white")
+        white.save(folder / "white.png")
+        keyed = white.copy()
+        keyed.paste("black", (0, 0, 300, 200))
+        keyed.save(folder / "keyed.png", transparency=(0, 0, 0))
+        ids = {row["name"]: row["id"] for row in self.review.gallery("", 1, state="pass")["images"]}
+        legacy = self.review._manual_thumbnail(ids["keyed.png"])
+        legacy.parent.mkdir(parents=True, exist_ok=True)
+        white.save(legacy, "WEBP")
+
+        self.assertEqual(self.review.generate_gallery_thumbnails("pass"), {"created": 3, "existing": 0, "failed": 0})
+        self.assertEqual(self.review.generate_gallery_thumbnails("pass"), {"created": 0, "existing": 3, "failed": 0})
+        for name, extrema in (("rgba.png", (0, 255)), ("keyed.png", (0, 255)), ("white.png", (255, 255))):
+            mime, raw = self.review.read(ids[name], False, 1024**2, state="pass")
+            self.assertEqual(mime, "image/webp")
+            with Image.open(io.BytesIO(raw)) as preview:
+                self.assertEqual(preview.size, (384, 128))
+                self.assertEqual(preview.convert("RGBA").getchannel("A").getextrema(), extrema)
+            self.assertEqual(self.review.read(ids[name], True, 1024**2, state="pass")[1], (folder / name).read_bytes())
+        self.review.delete(ids["keyed.png"], "pass")
+        self.assertFalse(legacy.exists())
+        self.assertFalse(legacy.with_suffix(".alpha.webp").exists())
+
     def test_unfiltered_pending_paginates_before_loading_legacy_metadata(self):
         with patch.object(self.review, "_legacy_metadata", wraps=self.review._legacy_metadata) as read:
             first = self.review.pending(1, page=1)

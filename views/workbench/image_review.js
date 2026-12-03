@@ -389,15 +389,15 @@ export function mountImageReviews({
   }
 
   function protectThumbnail(action, item, image) {
-    if (item.rating !== "NSFW") return action;
-    const frame = document.createElement("div");
     if (image) {
-      frame.className = "nsfw-resource-entry";
       const media = document.createElement("span");
-      media.className = "nsfw-thumbnail";
+      media.className = "resource-thumbnail";
       image.replaceWith(media);
       media.append(image);
     }
+    if (item.rating !== "NSFW") return action;
+    const frame = document.createElement("div");
+    if (image) frame.className = "nsfw-resource-entry";
     frame.append(action);
     protectPreview(frame, item, action);
     return frame;
@@ -1126,7 +1126,6 @@ export function mountImageReviews({
         let thumbnail;
         if (!isInput || entry.kind === "image") {
           thumbnail = document.createElement("img");
-          thumbnail.className = "resource-entry-thumbnail";
           thumbnail.alt = "";
           thumbnail.hidden = true;
           button.prepend(thumbnail);

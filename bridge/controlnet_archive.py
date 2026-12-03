@@ -290,6 +290,8 @@ class ControlNetArchive:
             return FORMATS[row["format"]][1], data
         with Image.open(io.BytesIO(data), formats=(row["format"],)) as image:
             preview = ImageOps.exif_transpose(image)
+            if "transparency" in preview.info:
+                preview = preview.convert("RGBA")
             preview.thumbnail((384, 384), Image.Resampling.LANCZOS)
             preview.info.clear()
             with io.BytesIO() as output:

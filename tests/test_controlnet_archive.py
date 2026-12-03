@@ -74,6 +74,19 @@ class ControlNetArchiveTests(unittest.TestCase):
     def media(self, asset_id, state):
         return self.input_root / "my_input" / state / f"{asset_id}.png"
 
+    def test_palette_png_thumbnail_keeps_transparent_pixels(self):
+        image = Image.new("P", (12, 8), 0)
+        image.putpalette([255, 255, 255, 0, 0, 0])
+        image.putpixel((0, 0), 1)
+        with io.BytesIO() as buffer:
+            image.save(buffer, "PNG", transparency=1)
+            self.data = buffer.getvalue()
+        asset = self.record()
+        mime, raw = self.archive.read(asset["asset_id"])
+        self.assertEqual(mime, "image/webp")
+        with Image.open(io.BytesIO(raw)) as preview:
+            self.assertEqual(preview.convert("RGBA").getchannel("A").getextrema(), (0, 255))
+
     def test_stable_asset_media_and_rating(self):
         asset = self.record()
         asset_id = asset["asset_id"]

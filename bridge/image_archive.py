@@ -705,7 +705,7 @@ class ImageReviews:
                 raise WorkflowError("该图片没有细化原图记录。")
             path = self._refinement_path(record["id"], relation["suffix"])
             if not original:
-                path = self._make_thumbnail(self._refinement_path(record["id"], ".thumb.webp"), path)
+                path = self._make_thumbnail(self._refinement_path(record["id"], ".thumb.webp"), path)[0]
             if path is None:
                 raise WorkflowError("细化原图无法预览。")
             with path.open("rb") as stream:
@@ -1601,6 +1601,7 @@ class ImageReviews:
                     raise WorkflowError("原图已变更或移走，请刷新列表。")
                 thumbnail = self._thumbnail_path(record, index)
             thumbnail.unlink(missing_ok=True)
+            thumbnail.with_suffix(".alpha.webp").unlink(missing_ok=True)
             path.unlink()
 
     def _rate_manual(self, image_id, state, source_state):
@@ -1684,24 +1685,34 @@ class ImageReviews:
         return self._path(f".astrbot-thumbnails/manual/{key}.webp")
 
     def _thumbnail(self, record, index, source):
-        return self._make_thumbnail(self._thumbnail_path(record, index), source)
+        return self._make_thumbnail(self._thumbnail_path(record, index), source)[0]
 
     @staticmethod
     def _make_thumbnail(path, source):
-        if not path.is_file():
-            try:
-                if source.resolve() != source or not source.is_file():
-                    return None
-                with Image.open(source, formats=("PNG", "JPEG", "WEBP", "GIF")) as image:
-                    image.thumbnail((384, 384), Image.Resampling.LANCZOS)
-                    preview = ImageOps.exif_transpose(image)
-                    with io.BytesIO() as data:
-                        preview.save(data, "WEBP", quality=78)
-                        path.parent.mkdir(parents=True, exist_ok=True)
-                        atomic_write(path, data.getvalue())
-            except (OSError, ValueError, Image.DecompressionBombError):
-                return None
-        return path
+        try:
+            if source.suffix.lower() != ".png" and path.is_file():
+                return path, False
+            if source.resolve() != source or not source.is_file():
+                return None, False
+            with Image.open(source, formats=("PNG", "JPEG", "WEBP", "GIF")) as image:
+                keyed_png = image.format == "PNG" and "transparency" in image.info
+                if keyed_png:
+                    # Older WebP previews can discard the PNG color key during resizing.
+                    path = path.with_suffix(".alpha.webp")
+                    if path.resolve() != path:
+                        return None, False
+                if path.is_file():
+                    return path, False
+                preview = image.convert("RGBA") if keyed_png else image
+                preview.thumbnail((384, 384), Image.Resampling.LANCZOS)
+                preview = ImageOps.exif_transpose(preview)
+                with io.BytesIO() as data:
+                    preview.save(data, "WEBP", quality=78)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    atomic_write(path, data.getvalue())
+                return path, True
+        except (OSError, ValueError, Image.DecompressionBombError):
+            return None, False
 
     def generate_gallery_thumbnails(self, state="favourite"):
         with self.lock:
@@ -1714,12 +1725,11 @@ class ImageReviews:
         counts = {"created": 0, "existing": 0, "failed": 0}
         for thumbnail, source in files:
             with self.lock:
-                if thumbnail.is_file():
-                    counts["existing"] += 1
-                elif self._make_thumbnail(thumbnail, source) is not None:
-                    counts["created"] += 1
-                else:
-                    counts["failed"] += 1
+                path, created = self._make_thumbnail(thumbnail, source)
+            if path is None:
+                counts["failed"] += 1
+            else:
+                counts["created" if created else "existing"] += 1
         return counts
 
     def write_gallery_zip(self, state, archive):
@@ -1760,7 +1770,7 @@ class ImageReviews:
                 if state is not None and state != current:
                     raise WorkflowError("图片已不在所选图集，请刷新列表。")
                 if not original:
-                    path = self._make_thumbnail(self._manual_thumbnail(image_id), path)
+                    path, _ = self._make_thumbnail(self._manual_thumbnail(image_id), path)
             else:
                 record, index = self._lookup(image_id)
                 name = record["files"][index - 1]
