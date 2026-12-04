@@ -581,13 +581,18 @@ class ImageReviews:
             raise WorkflowError("细化原图目录不能是链接。")
         return ImageFavorites._contained_file(root, f"detailer_inputs/{identity}{suffix}")
 
-    def verify_reference_origin(self, image, origin):
-        if not isinstance(origin, dict) or origin.keys() != {"id", "state"} or origin["state"] not in REVIEW_STATES:
+    def verify_reference_origin(self, image, origin, *, limit=None):
+        if (not isinstance(origin, dict) or not {"id", "state"} <= origin.keys() <= {"id", "state", "sha256"}
+                or origin["state"] not in REVIEW_STATES):
             raise WorkflowError("参考图来源无效。")
+        expected = origin.get("sha256")
+        if "sha256" in origin and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
+            raise WorkflowError("参考图校验值无效。")
         with self.lock:
             identity, state = origin["id"], origin["state"]
             if not isinstance(identity, str):
                 raise WorkflowError("参考图来源无效。")
+            indexed_digest = None
             if identity.startswith("manual:"):
                 current, path, _ = self._manual_lookup(identity)
                 if current != state:
@@ -596,9 +601,22 @@ class ImageReviews:
                 record, index = self._lookup(identity)
                 name = record["files"][index - 1]
                 path = self._path(f"{state}/{self._image_directory(record, name)}/{name}")
-            digest = hashlib.sha256(image or b"").hexdigest()
-            if not _matches_digest(path, digest):
-                raise WorkflowError("参考图与所选原图不匹配，请重新选择。")
+                indexed_digest = record["digests"][name]
+            if image is None and limit is not None and expected:
+                try:
+                    with path.open("rb") as handle:
+                        image = handle.read(limit + 1)
+                except FileNotFoundError as exc:
+                    raise WorkflowError("参考图已移走，请重新选择。") from exc
+                if not image or len(image) > limit:
+                    raise WorkflowError("参考图为空或超过插件配置的大小上限。")
+                digest = hashlib.sha256(image).hexdigest()
+                if digest != expected or (indexed_digest is not None and digest != indexed_digest):
+                    raise WorkflowError("参考图内容已变更，请重新选择。")
+            else:
+                digest = hashlib.sha256(image or b"").hexdigest()
+                if (expected and expected != digest) or not _matches_digest(path, digest):
+                    raise WorkflowError("参考图与所选原图不匹配，请重新选择。")
             return {"image": image, "source": {"id": identity, "state": state, "digest": digest,
                     "relative": path.relative_to(self.root / state).as_posix()},
                     "source_info": self._source_info({"id": identity})}

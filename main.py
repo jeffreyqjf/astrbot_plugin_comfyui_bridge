@@ -752,7 +752,8 @@ class ComfyUIBridge(Star):
             reference_origin=reference_origin,
             image_nsfw=image_nsfw,
         )
-        return {"queued": True, "message": f"已加入 1 项生成任务。\n{qq_job_summary(job)}"}
+        return {"queued": True, "message": f"已加入 1 项生成任务。\n{qq_job_summary(job)}",
+                "jobs": [self.studio._queue_row(job)]}
 
     async def _start_generation(
         self, event, wf, prompt, negative, seed, image_index, options, image_folder,

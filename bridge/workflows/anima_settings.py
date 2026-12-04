@@ -6,6 +6,7 @@ import os
 import subprocess
 from copy import deepcopy
 from pathlib import Path
+from time import monotonic
 from urllib.parse import quote
 
 from astrbot.api.web import error_response, json_response, request
@@ -212,6 +213,8 @@ class AnimaSettings(LoraSettings):
         self.state_path = service.data_dir / "anima_state.json"
         self.states = None
         self.canvas_path = self.workspace / "user/default/workflows" / self.path.name
+        self.schema_lock = asyncio.Lock()
+        self.schema_snapshot = None
 
     def canvas_source(self):
         candidates = (
@@ -397,6 +400,14 @@ class AnimaSettings(LoraSettings):
         )
         return await self.service.client.node_schemas(node_types, cached=True)
 
+    async def _all_schemas(self, *, cached=False):
+        async with self.schema_lock:
+            if cached and self.schema_snapshot and self.schema_snapshot[0] > monotonic():
+                return self.schema_snapshot[1]
+            schemas = await self.service.client.request("GET", "/object_info")
+            self.schema_snapshot = (monotonic() + 60, schemas)
+            return schemas
+
     async def describe_profile(self, revision, graph, settings, canvas):
         schemas = await self._settings_schemas(graph, canvas)
         return await asyncio.to_thread(self._describe, revision, graph, settings, canvas, schemas)
@@ -417,7 +428,7 @@ class AnimaSettings(LoraSettings):
         try:
             await self.service.initialize()
             revision, current, settings, canvas = self._read()
-            schemas = await self.service.client.request("GET", "/object_info")
+            schemas = await self._all_schemas()
             return json_response(
                 await self._check_branches(revision, current, settings, canvas, schemas)
             )
@@ -519,7 +530,7 @@ class AnimaSettings(LoraSettings):
             denoise = IMG2IMG_DENOISE
         schemas = None
         if switches or any((controlnets or {}).values()) or regional is not None:
-            schemas = await self.service.client.request("GET", "/object_info")
+            schemas = await self._all_schemas(cached=True)
             _, workflow = await self._prepare(
                 {
                     "branches": {**switches, **task_switches},
@@ -587,7 +598,7 @@ class AnimaSettings(LoraSettings):
         return await self.apply_lora_variants(workflow, [[{"id": entry["id"]}] for entry in characters], catalog)
 
     async def apply_lora_variants(self, workflow, variants, catalog):
-        schemas = await self.service.client.request("GET", "/object_info/LoraLoaderModelOnly")
+        schemas = await self.service.client.node_schemas({"LoraLoaderModelOnly"}, cached=True)
         return [
             await self._apply_loras(workflow, rows, catalog, schemas)
             for rows in variants
@@ -605,7 +616,7 @@ class AnimaSettings(LoraSettings):
         tags = []
         if rows:
             if schemas is None:
-                schemas = await self.service.client.request("GET", "/object_info/LoraLoaderModelOnly")
+                schemas = await self.service.client.node_schemas({"LoraLoaderModelOnly"}, cached=True)
             spec = schemas.get("LoraLoaderModelOnly", {}).get("input", {}).get("required", {})
             files = {name.replace("\\", "/"): name for name in spec.get("lora_name", [[]])[0]}
             for row in rows:
@@ -653,7 +664,7 @@ class AnimaSettings(LoraSettings):
                 if payload.get("revision") != revision:
                     return error_response("工作流已更新，请刷新参数页后重试。", status_code=409)
                 if payload.get("rebuild") is True or payload.get("branches"):
-                    schemas = await self.service.client.request("GET", "/object_info")
+                    schemas = await self._all_schemas()
                 else:
                     schemas = await self._settings_schemas(graph, canvas)
                 profile, workflow = await self._prepare(payload, graph, settings, canvas, schemas)

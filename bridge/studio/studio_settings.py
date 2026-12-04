@@ -1486,7 +1486,9 @@ class StudioSettings:
         else:
             image = base64.b64decode(encoded, validate=True) if encoded else None
         if data.get("reference_origin") is not None:
-            data["_reference_origin"] = self.service.image_reviews.verify_reference_origin(image, data["reference_origin"])
+            origin = self.service.image_reviews.verify_reference_origin(image, data["reference_origin"], limit=limit)
+            data["_reference_origin"] = origin
+            image = origin["image"]
         elif reference:
             data["_reference_origin"] = self.service.image_reviews.verify_reference_origin(image, {"id": reference, "state": "favourite"})
         if mask:
@@ -1899,7 +1901,7 @@ class StudioSettings:
                 raise WorkflowError("当前工作流不能用生成任务表单执行。")
             if (prompt.strip() and not inputs["positive"]) or (negative.strip() and not inputs["negative"]):
                 raise WorkflowError("当前工作流没有对应的提示词输入。")
-            if any(data.get(key) for key in ("image", "reference_id", "mask")) and not inputs["reference"]:
+            if any(data.get(key) for key in ("image", "reference_id", "reference_origin", "mask")) and not inputs["reference"]:
                 raise WorkflowError("当前工作流没有对应的单张参考图输入。")
             if data.get("mask") and not inputs["mask"]:
                 raise WorkflowError("当前工作流没有对应的遮罩输入。")
@@ -2669,11 +2671,19 @@ class StudioSettings:
             state = request.query.get("state")
             if state is not None and state not in (*GALLERY_STATES, "unevaluate"):
                 raise WorkflowError("请选择有效的图集。")
-            mime, data = await asyncio.to_thread(
-                self.service.image_reviews.read, request.query.get("id"), request.query.get("original") == "1",
-                self.service.client.max_image_bytes, state=state,
-            )
-            return json_response({"src": f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"})
+            identity = request.query.get("id")
+            original = request.query.get("original") == "1"
+            digest = original and request.query.get("digest") == "1"
+            def read():
+                mime, data = self.service.image_reviews.read(
+                    identity, original, self.service.client.max_image_bytes, state=state,
+                )
+                result = {"src": f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"}
+                if digest:
+                    result["sha256"] = hashlib.sha256(data).hexdigest()
+                return result
+
+            return json_response(await asyncio.to_thread(read))
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
 
@@ -2830,11 +2840,11 @@ class StudioSettings:
             if adapter_switches.get(branch) and apply not in result.active:
                 raise WorkflowError(f"{title} 未连接到最终输出。")
         if name == ANIMA_DETAILER_WORKFLOW and "103" in result.active:
-            validate_graph({"103": result.graph["103"]}, await self.service.client.node_schemas({"ModelPatchLoader"}))
+            validate_graph({"103": result.graph["103"]}, await self.service.client.node_schemas({"ModelPatchLoader"}, cached=True))
         if detailer_task:
             loaders = {key: result.graph[key] for key in ("35", "36") if key in result.active}
             if loaders:
-                validate_graph(loaders, await self.service.client.node_schemas({"ControlNetLoader"}))
+                validate_graph(loaders, await self.service.client.node_schemas({"ControlNetLoader"}, cached=True))
         result.input_images = images
         return result
 

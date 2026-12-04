@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import io
 import json
 import tempfile
@@ -252,6 +253,27 @@ class RefinementPairsTests(unittest.TestCase):
         data = {"image": base64.b64encode(self.result.read_bytes()).decode(), "_reference_origin": {"source": "forged"}}
         studio.read_queue_reference(data)
         self.assertNotIn("_reference_origin", data)
+
+    def test_gallery_reference_can_be_submitted_without_resending_image_bytes(self):
+        studio = StudioSettings.__new__(StudioSettings)
+        studio.service = SimpleNamespace(image_reviews=self.review, client=SimpleNamespace(max_image_bytes=1000000))
+        raw = self.source.read_bytes()
+        identity = f"{self.source_id}:1"
+        origin = {"id": identity, "state": "favourite", "sha256": hashlib.sha256(raw).hexdigest()}
+        payload = {"reference_origin": origin}
+        with patch("bridge.studio.studio_settings.base64.b64decode", side_effect=AssertionError("Unexpected image upload")):
+            self.assertEqual(studio.read_queue_reference(payload), raw)
+        self.assertEqual(payload["_reference_origin"]["source"]["id"], identity)
+        self.assertEqual(payload["_reference_origin"]["image"], raw)
+
+        invalid = {"reference_origin": {**origin, "sha256": "0" * 64}}
+        with self.assertRaisesRegex(WorkflowError, "内容已变更"):
+            studio.read_queue_reference(invalid)
+        with self.assertRaises(WorkflowError):
+            studio.read_queue_reference({"reference_origin": {"id": identity, "state": "favourite"}})
+        self.review.rate(identity, "pass", source="favourite")
+        with self.assertRaisesRegex(WorkflowError, "参考图已移走"):
+            studio.read_queue_reference(payload)
 
     def test_picker_includes_linked_low_resolution_original_and_its_filters(self):
         output = self.remember_result()

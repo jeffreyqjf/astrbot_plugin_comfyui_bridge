@@ -737,7 +737,7 @@ export function mountImageReviews({
       try {
         const files = new DataTransfer();
         for (const {entry, kind, state, label} of Array.isArray(selection) ? selection : [selection]) {
-          const {src, asset} = await readResourcePreview(entry, kind, state, true);
+          const {src, asset, sha256} = await readResourcePreview(entry, kind, state, true, {digest: true});
           if (version !== sourceVersion) return;
           const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(src);
           if (!match) throw new Error("图集原图格式无效。");
@@ -747,7 +747,7 @@ export function mountImageReviews({
           const filename = /\.(?:png|jpe?g|webp|gif)$/i.test(name) ? name : `${name}.${suffix}`;
           const file = new File([bytes], filename, {type: match[1]});
           files.items.add(file);
-          if (kind === "images") referenceOrigins.set(file, {id: entry.id, state, rating: entry.rating});
+          if (kind === "images") referenceOrigins.set(file, {id: entry.id, state, rating: entry.rating, sha256});
         }
         referenceFile.files = files.files;
         referenceOrigin = null;
@@ -1188,12 +1188,12 @@ export function mountImageReviews({
     return {...entry, id: null};
   }
 
-  function readResourcePreview(entry, kind, state, original = false) {
+  function readResourcePreview(entry, kind, state, original = false, {digest = false} = {}) {
     if (kind === "input") return bridge.apiGet("studio/input/preview", {id: entry.id});
     const format = original ? {original: "1"} : {};
     if (kind === "controls") return bridge.apiGet("studio/control-assets/preview", {id: controlAssetId(entry), ...format});
     if (!original) return galleryThumbnail(entry.id, state);
-    return bridge.apiGet("studio/images/file", {id: entry.id, state, ...format});
+    return bridge.apiGet("studio/images/file", {id: entry.id, state, ...format, ...(digest ? {digest: "1"} : {})});
   }
 
   const resourceVersions = document.createElement("div"); resourceVersions.className = "resource-versions";
@@ -2667,6 +2667,6 @@ export function mountImageReviews({
     },
     referenceOrigin(file = referenceFile.files[0]) {
       const origin = referenceOrigins.get(file) ?? (referenceOrigin?.file === file ? referenceOrigin : null);
-      return origin ? {id: origin.id, state: origin.state} : null;
+      return origin ? {id: origin.id, state: origin.state, ...(origin.sha256 ? {sha256: origin.sha256} : {})} : null;
     } };
 }

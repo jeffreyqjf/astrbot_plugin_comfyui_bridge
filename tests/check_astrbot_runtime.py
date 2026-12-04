@@ -440,6 +440,12 @@ async def check_refinement_pairs(instance, root):
     gallery = await call("GET", "studio/images", query=b"state=hd&include_sources=1")
     assert gallery.status_code == 200, gallery.body
     assert any(item.get("refinement_source") for item in json.loads(gallery.body)["images"])
+    query = f"id={source_id}:1&state=hd&original=1&digest=1".encode()
+    response = await call("GET", "studio/images/file", query=query)
+    assert response.status_code == 200, response.body
+    origin = {"id": f"{source_id}:1", "state": "hd", "sha256": json.loads(response.body)["sha256"]}
+    reference = instance.studio.read_queue_reference({"reference_origin": origin})
+    assert reference == original.read_bytes()
     route = "studio/images/refinement/detach"
     payload = {"id": f"{output_id}:1", "state": "hd"}
     lineage_route = "studio/images/lineage"

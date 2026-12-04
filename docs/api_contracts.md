@@ -12,6 +12,8 @@ v5.4.0 的 `POST studio/images/inherit` 接受 `{id,state}`，校验当前结果
 
 `POST studio/images/replay` 可附带从 1 开始的整数 `stage`，使用经校验的当前结果读取已保存执行图。首轮或后续图集源文件删除后也可选择已继承的执行记录。当前结果的分级用于复现任务。省略 `stage` 时沿用当前图的复现。
 
+v5.4.1 支持 `GET studio/images/file?original=1&digest=1` 随原图返回 `sha256`。提交 `studio/queue` 或 `studio/queue/command` 时可只传 `reference_origin: {id,state,sha256}`，由服务端读原图并比对摘要。旧版图片上传及 `reference_id` 继续支持。普通生成命令的受理回执增加 `jobs`，用于即时显示任务。
+
 从 v4.6.0 起，`GET studio/task-memory` 随 `memory` 返回当前登录用户的草稿分区标识 `scope`。独立工作台用它在浏览器本地保存包含 File 和 Blob 的草稿。POST 继续接受原有文本和数值字段。
 
 AstrBot 内嵌面板使用登录保护的 `GET studio/task-draft?key=…` 和 `POST studio/task-draft`。键为 `simple:工作流名` 或 `command:工作流名`，仅接受已加载工作流。POST 接受 `{key,draft}`，File 和 Blob 在草稿 JSON 中保存为 Base64 数据及文件元信息。GET 返回最近保存的草稿，首次使用返回 `{draft:null}`。此接口只向 AstrBot 面板注册。

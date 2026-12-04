@@ -1717,6 +1717,7 @@ function clearQueueWorkflowOptions() {
   taskControlWorkflow = null;
   savedQQTimeout = undefined;
   queueSnapshot = "";
+  queueJobs = [];
 }
 
 function archiveRow(rule = { tag: "", folder: "" }) {
@@ -2192,6 +2193,7 @@ const queueStates = { queued: "等待中", running: "处理中", completed: "已
 const taskPresets = mountTaskPresets({bridge, select: get("queue-preset"), button: get("queue-preset-picker")});
 const jobDetails = mountJobDetails({bridge, workflowTitle, states: queueStates});
 let queueSnapshot = "";
+let queueJobs = [];
 let queueReading = false;
 let queueWriting = false;
 let queueMutation = 0;
@@ -2281,6 +2283,24 @@ function renderQueueJobs(id, jobs, empty) {
   }
 }
 
+const activeQueueJob = job => job.state === "queued" || job.state === "running";
+
+function updateQueueJobs(jobs) {
+  queueJobs = jobs;
+  get("queue-cancel-all").disabled = !jobs.some(activeQueueJob);
+  renderQueueJobs("queue-active", jobs.filter(activeQueueJob), "当前没有等待或处理中的任务。");
+  renderQueueJobs("queue-recent", jobs.filter(job => !activeQueueJob(job)).reverse().slice(0, 30), "暂无最近任务。");
+}
+
+function showAcceptedJobs(rows) {
+  if (!rows?.length) return;
+  const jobs = new Map(queueJobs.map(job => [job.id, job]));
+  for (const job of rows) jobs.set(job.id, job);
+  updateQueueJobs([...jobs.values()]);
+  queueSnapshot = "";
+  get("queue-summary").textContent = "任务已受理，正在同步队列…";
+}
+
 async function refreshQueue(reportError = false) {
   const panel = get("queue");
   if (panel.hidden) return;
@@ -2300,7 +2320,6 @@ async function refreshQueue(reportError = false) {
       queueMessage("");
       notify("队列已刷新。");
     }
-    get("queue-cancel-all").disabled = !data.jobs.some((job) => job.state === "queued" || job.state === "running");
     const snapshot = JSON.stringify(data);
     if (snapshot === queueSnapshot) return;
     queueSnapshot = snapshot;
@@ -2309,9 +2328,7 @@ async function refreshQueue(reportError = false) {
     qqTimeouts = new Map(Object.entries(data.qq_timeouts));
     renderQQTimeout();
     summary.textContent = `当前队列 · ${data.active} / ${data.limit}`;
-    const active = (job) => job.state === "queued" || job.state === "running";
-    renderQueueJobs("queue-active", data.jobs.filter(active), "当前没有等待或处理中的任务。");
-    renderQueueJobs("queue-recent", data.jobs.filter((job) => !active(job)).reverse().slice(0, 30), "暂无最近任务。");
+    updateQueueJobs(data.jobs);
   } catch (error) {
     if (!panel.hidden && mutation === queueMutation
         && (reportError || (!queueSnapshot && !get("queue-status").textContent))) {
@@ -2333,6 +2350,11 @@ async function changeQueue(endpoint, data, button, successMessage, { create = fa
   queueWriting = button.disabled = true;
   queueMutation++;
   const report = (text, error = false) => create && !get("create-task").hidden ? createTaskMessage(text, error) : queueMessage(text, error);
+  const accepted = (result) => {
+    if (!create || !opensQueue(result)) return;
+    if (!get("create-task").hidden) openQueue();
+    if (!get("queue").hidden) showAcceptedJobs(result.jobs);
+  };
   report("正在处理…");
   notify("正在处理…");
   try {
@@ -2343,26 +2365,26 @@ async function changeQueue(endpoint, data, button, successMessage, { create = fa
       for (const [index, item] of payload.entries()) {
         report(`正在提交第 ${index + 1} / ${payload.length} 张…`);
         try {
-          const response = await bridge.apiPost(endpoint, item);
+          const response = await bridge.apiPost(endpoint, typeof item === "function" ? await item() : item);
           result.jobs.push(...(response.jobs ?? []));
-          if (create && !get("create-task").hidden && opensQueue(response)) openQueue();
+          accepted(response);
         } catch (error) {
           throw new Error(`第 ${index + 1} 张失败：${error.message}。前 ${index} 张已受理，请勿重复提交。`);
         }
       }
-    } else result = await bridge.apiPost(endpoint, payload);
+    } else {
+      result = await bridge.apiPost(endpoint, payload);
+      accepted(result);
+    }
     const text = successMessage(result);
     report(text);
-    if (create && !get("create-task").hidden && opensQueue(result)) {
-      openQueue();
-      queueMessage(text);
-    }
     notify(text);
   } catch (error) {
     report(error.message, true);
   } finally {
     queueWriting = button.disabled = false;
-    await refreshQueue();
+    if (create && !get("create-task").hidden) queueDraftSave();
+    void refreshQueue();
   }
 }
 
@@ -3387,9 +3409,9 @@ async function restoreTaskDraft() {
 }
 let draftTimer;
 function queueDraftSave() {
-  if (restoringTaskMemory || get("create-task").hidden) return;
+  if (restoringTaskMemory || queueWriting || get("create-task").hidden) return;
   clearTimeout(draftTimer);
-  draftTimer = setTimeout(() => { if (!get("create-task").hidden) saveTaskDraft(); }, 100);
+  draftTimer = setTimeout(() => { if (!queueWriting && !get("create-task").hidden) saveTaskDraft(); }, 100);
 }
 for (const event of ["input", "change", "click"]) get("create-task").addEventListener(event, e => {
   if (e.target === queueWorkflow || e.target === queueConfig) return;
@@ -3521,20 +3543,21 @@ get("queue-form").addEventListener("submit", async (event) => {
     if (queueLoraMode.value === "sweep") data.lora_sweep = true;
   }
   changeQueue("studio/queue", async () => {
-    const [reference, controlnets, media] = await Promise.all([
-      taskInputs.reference ? queueReferencePayload(taskInputs.mask) : {},
-      queueControlnetPayload(),
-      h3Media.payload(),
-    ]);
-    const payload = { ...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...await taskFeatures.payload() };
-    const files = [...get("queue-reference-file").files];
-    if (taskInputs.reference && files.length > 1) {
+    const files = taskInputs.reference ? [...get("queue-reference-file").files] : [];
+    const multiple = files.length > 1;
+    if (multiple) {
       if (files.length > 32) throw new Error("每次最多选择 32 张图片，请分批添加。");
       if (data.lora_sweep) throw new Error("多图输入请使用叠加 LoRA 模式，每张图一个任务。");
       if (queueMask()) throw new Error("多图输入请先移除单图遮罩，每张图片需使用各自的遮罩。");
-      return Promise.all(files.map(async file => ({...payload, count: 1, reference_id: "", mask: "", image: await encodeReference(file), reference_origin: imageReviews.referenceOrigin(file)})));
     }
-    return payload;
+    const [reference, controlnets, media, features] = await Promise.all([
+      taskInputs.reference && !multiple ? queueReferencePayload(taskInputs.mask) : {},
+      queueControlnetPayload(),
+      h3Media.payload(),
+      taskFeatures.payload(),
+    ]);
+    const payload = {...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...features};
+    return multiple ? files.map(file => async () => ({...payload, count: 1, ...await queueReferencePayload(false, file)})) : payload;
   }, get("queue-add"), (result) => {
     get("queue-image-nsfw").checked = false;
     if (toolboxPayload.h3_toolbox) void h3Toolbox.watch(result.jobs);
@@ -3566,13 +3589,14 @@ function encodeReference(file) {
   });
 }
 
-async function queueReferencePayload(withMask = true) {
-  const referenceId = get("queue-reference-id").value;
+async function queueReferencePayload(withMask = true, file = get("queue-reference-file").files[0]) {
+  const referenceId = file ? "" : get("queue-reference-id").value;
+  const origin = imageReviews.referenceOrigin(file);
   const [image, mask] = await Promise.all([
-    encodeReference(get("queue-reference-file").files[0]),
+    origin?.sha256 ? "" : encodeReference(file),
     encodeReference(withMask ? queueMask() : null),
   ]);
-  return { reference_id: referenceId, image, mask, reference_origin: imageReviews.referenceOrigin() };
+  return { reference_id: referenceId, image, mask, reference_origin: origin };
 }
 
 get("remote-command-form").addEventListener("submit", async (event) => {
@@ -3590,7 +3614,8 @@ get("remote-command-form").addEventListener("submit", async (event) => {
   const file = get("queue-reference-file").files[0];
   const options = { create: true, opensQueue: ({ queued }) => queued === true };
   const hasControls = [...taskControlnets.values()].some(({ enabled }) => enabled.value);
-  if (remote && !imageNsfw && taskInputs.reference && file?.size && (!taskInputs.mask || !queueMask()) && !hasControls && !taskInputs.features?.length) {
+  if (remote && !imageNsfw && taskInputs.reference && file?.size && !imageReviews.referenceOrigin(file)?.sha256
+      && (!taskInputs.mask || !queueMask()) && !hasControls && !taskInputs.features?.length) {
     form.set("image", file);
     changeQueue("command", form, button, (result) => result.message, options);
     return;
