@@ -26,6 +26,7 @@ tests/*
 !tests/test_simple_reverse.py
 !tests/test_task_memory.py
 !tests/test_task_memory.mjs
+!tests/test_prompt_presets.py
 !tests/test_workbench_assets.py
 !tests/test_client.py
 /astrbot_plugin_comfyui_bridge.zip

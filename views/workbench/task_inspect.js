@@ -1,17 +1,31 @@
-export function mountTaskPresets({bridge, select, button}) {
+export function presetGroupFilter(select, groups, value = select.value) {
+  select.replaceChildren(new Option("全部分组", ""), new Option("未分组", "ungrouped"),
+    ...groups.map(name => new Option(name, `group:${name}`)));
+  select.value = [...select.options].some(option => option.value === value) ? value : "";
+}
+
+export function inPresetGroup(row, filter) {
+  return Boolean(row) && (!filter || filter === (row.group ? `group:${row.group}` : "ungrouped"));
+}
+
+export function mountTaskPresets({bridge, select, button, onSelect}) {
   const dialog = document.createElement("dialog");
   dialog.className = "task-info-dialog preset-picker-dialog";
   dialog.setAttribute("aria-labelledby", "task-preset-title");
   dialog.innerHTML = `<div class="panel-heading"><h2 id="task-preset-title">选择提示词预设</h2><button type="button" data-close>关闭</button></div>
     <small id="task-preset-hint">点按选择，长按预览效果图；键盘可按住空格预览。</small>
+    <label class="field">按分组查看<select data-group></select></label>
     <div class="task-preset-options"></div><footer class="task-preset-pages"><button type="button" data-prev>上一页</button><span data-page></span><button type="button" data-next>下一页</button></footer>
     <div class="task-preset-preview" role="status" hidden><strong></strong><img alt="提示词预设效果图" hidden><small></small></div>`;
   document.body.append(dialog);
   const list = dialog.querySelector(".task-preset-options");
+  const group = dialog.querySelector("[data-group]");
   const preview = dialog.querySelector(".task-preset-preview");
   const image = preview.querySelector("img"), note = preview.querySelector("small");
   const cache = new Map();
   let rows = [], page = 1, timer, request = 0, stopPress = () => {};
+  const entries = () => [{name: "不使用预设", value: ""}, ...rows.map((row, index) => ({...row, index: index + 1, value: row.name}))
+    .filter(row => inPresetGroup(row, group.value))];
 
   function hidePreview() {
     clearTimeout(timer);
@@ -54,14 +68,14 @@ export function mountTaskPresets({bridge, select, button}) {
     stopPress();
     hidePreview();
     list.replaceChildren();
-    const entries = [{name: "不使用预设", value: ""}, ...rows.map((row, index) => ({...row, index: index + 1, value: row.name}))];
-    const pages = Math.max(1, Math.ceil(entries.length / 12));
+    const filtered = entries();
+    const pages = Math.max(1, Math.ceil(filtered.length / 12));
     page = Math.min(page, pages);
-    entries.slice((page - 1) * 12, page * 12).forEach(row => {
+    filtered.slice((page - 1) * 12, page * 12).forEach(row => {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "task-preset-option";
-      item.textContent = row.value ? `${row.index}. ${row.name}` : row.name;
+      item.textContent = row.value ? `${row.index}. ${row.name}${!group.value && row.group ? ` · ${row.group}` : ""}` : row.name;
       item.dataset.preset = row.value;
       item.setAttribute("aria-pressed", String(row.value === select.value));
       item.setAttribute("aria-describedby", "task-preset-hint");
@@ -102,18 +116,27 @@ export function mountTaskPresets({bridge, select, button}) {
     button.textContent = select.selectedOptions[0]?.textContent || "不使用预设";
     button.disabled = select.disabled || !rows.length;
     if (select.disabled && dialog.open) dialog.close();
+    onSelect(rows.find(row => row.name === select.value));
   }
   select.addEventListener("change", updateButton);
   button.addEventListener("click", () => {
-    const index = rows.findIndex(row => row.name === select.value);
-    page = index < 0 ? 1 : Math.floor((index + 1) / 12) + 1;
+    const selected = rows.find(row => row.name === select.value);
+    if (selected && !inPresetGroup(selected, group.value)) group.value = "";
+    const index = entries().findIndex(row => row.value === select.value);
+    page = Math.floor(Math.max(index, 0) / 12) + 1;
     render(); dialog.showModal(); button.setAttribute("aria-expanded", "true");
   });
   dialog.querySelector("[data-close]").onclick = () => dialog.close();
+  group.addEventListener("change", () => { page = 1; render(); });
   dialog.querySelector("[data-prev]").onclick = () => { page--; render(); };
   dialog.querySelector("[data-next]").onclick = () => { page++; render(); };
   dialog.addEventListener("close", () => { stopPress(); hidePreview(); button.setAttribute("aria-expanded", "false"); });
-  return {updateButton, setRows(values) { rows = values; stopPress(); hidePreview(); updateButton(); if (dialog.open) render(); }};
+  return {updateButton, setRows(values, groups = []) {
+    rows = values;
+    presetGroupFilter(group, groups);
+    group.closest("label").hidden = !groups.length;
+    stopPress(); hidePreview(); updateButton(); if (dialog.open) render();
+  }};
 }
 
 export function mountJobDetails({bridge, workflowTitle, states}) {

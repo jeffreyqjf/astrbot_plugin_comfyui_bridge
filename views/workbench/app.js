@@ -5,7 +5,7 @@ import { mountH3Media, readH3GalleryFile } from "./h3_media.js";
 import { mountH3Prompt } from "./h3_prompt.js";
 import { mountH3Toolbox } from "./h3_toolbox.js";
 import { mountTaskFeatures } from "./task_features.js";
-import { mountJobDetails, mountTaskPresets } from "./task_inspect.js";
+import { inPresetGroup, mountJobDetails, mountTaskPresets, presetGroupFilter } from "./task_inspect.js";
 import { mountImageTaskCopy } from "./image_task_copy.js";
 import { mountReverseHistory } from "./reverse_history.js";
 import { mountModelCatalog } from "./model_catalog.js";
@@ -1187,8 +1187,8 @@ function renderOrderList(list, items, {
     grip.textContent = "⠿";
     grip.title = pointer ? "拖动调整顺序" : "拖动调整编号";
     grip.setAttribute("aria-hidden", "true");
-    grip.draggable = !pointer && !locked && items.length > 1;
-    if (pointer && !locked && items.length > 1) {
+    grip.draggable = Boolean(onMove) && !pointer && !locked && items.length > 1;
+    if (onMove && pointer && !locked && items.length > 1) {
       grip.classList.add("pointer-grip");
       bindNavigationDrag(list, row, null, (source, target, after) => {
         const rows = [...list.children];
@@ -1226,7 +1226,7 @@ function renderOrderList(list, items, {
     }
     const actions = document.createElement("div");
     actions.className = "order-actions";
-    for (const [offset, symbol, verb] of [[-1, "↑", "上移"], [1, "↓", "下移"]]) {
+    for (const [offset, symbol, verb] of onMove ? [[-1, "↑", "上移"], [1, "↓", "下移"]] : []) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = symbol;
@@ -1237,6 +1237,7 @@ function renderOrderList(list, items, {
       button.addEventListener("click", () => onMove(position, to));
       actions.append(button);
     }
+    if (!onMove) grip.style.visibility = "hidden";
     row.append(grip, number, label, actions);
     list.append(row);
   });
@@ -1835,10 +1836,21 @@ get("persona").addEventListener("submit", async (event) => {
 const presetFields = ["name", "positive", "negative"];
 const presetPageSize = 12;
 const presetPageSelect = get("preset-page");
+const presetFilter = get("preset-group-filter");
+const presetGroup = get("preset-group");
+const presetRecommendationWorkflow = get("preset-recommended-workflow");
+const presetRecommendationConfig = get("preset-recommended-config");
 let presetPage = 1;
 let presetPreview = "";
 let presetPreviewRequest = 0;
+let presetRecommendationRequest = 0;
 const presetAccountLabel = (account) => account === "legacy" ? "旧版共享预设（仅后台）" : account;
+const presetGroupDefault = () => presetFilter.value.startsWith("group:") ? presetFilter.value.slice(6) : "";
+const recommendableWorkflow = row => row?.task_inputs?.simple && row.task_inputs.presets;
+
+function matchingPresetIndices() {
+  return presets.presets.flatMap((row, index) => inPresetGroup(row, presetFilter.value) ? [index] : []);
+}
 
 async function loadPresetAccounts(select, placeholder, current = "") {
   const data = await bridge.apiGet("studio/presets/accounts");
@@ -1851,10 +1863,10 @@ async function loadPresetAccounts(select, placeholder, current = "") {
 
 function renderPresetList(busy = loading) {
   const locked = busy || !get("preset-discard").hidden;
-  get("preset-new").disabled = locked;
+  get("preset-new").disabled = presetFilter.disabled = get("preset-manage-groups").disabled = locked;
   const list = get("preset-list");
-  const rows = presets?.presets ?? [];
-  const last = Math.max(1, Math.ceil(rows.length / presetPageSize));
+  const indices = presets ? matchingPresetIndices() : [];
+  const last = Math.max(1, Math.ceil(indices.length / presetPageSize));
   presetPage = Math.min(presetPage, last);
   const start = (presetPage - 1) * presetPageSize;
   get("preset-pages").hidden = last <= 1;
@@ -1866,11 +1878,13 @@ function renderPresetList(busy = loading) {
   get("preset-page-prev").disabled = busy || presetPage <= 1;
   get("preset-page-next").disabled = busy || presetPage >= last;
   for (const image of list.querySelectorAll("img")) imageReviews.previews.unobserve(image);
-  renderOrderList(list, rows.slice(start, start + presetPageSize).map((row) => ({
-    title: row.name, preview: row.preview,
-  })), {
-    locked, start, total: rows.length, onMove: movePreset, onSelect: selectPreset, selectedIndex: presetIndex,
-    empty: "还没有预设。新建的第一条会成为 1 号。",
+  renderOrderList(list, indices.slice(start, start + presetPageSize).map(index => {
+    const row = presets.presets[index];
+    return { title: row.name, preview: row.preview, number: index + 1, detail: presetFilter.value ? "" : row.group };
+  }), {
+    locked, start, total: indices.length, onMove: presetFilter.value ? null : movePreset,
+    onSelect: position => selectPreset(indices[position]), selectedIndex: indices.indexOf(presetIndex),
+    empty: presetFilter.value ? "此分组没有预设。" : "还没有预设。新建的第一条会成为 1 号。",
   });
 }
 
@@ -1883,10 +1897,54 @@ function flipPresetPage(page) {
 presetPageSelect.addEventListener("change", () => flipPresetPage(Number(presetPageSelect.value)));
 get("preset-page-prev").addEventListener("click", () => flipPresetPage(presetPage - 1));
 get("preset-page-next").addEventListener("click", () => flipPresetPage(presetPage + 1));
+presetFilter.addEventListener("change", () => {
+  const indices = matchingPresetIndices();
+  if (!indices.includes(presetIndex)) presetIndex = indices[0] ?? -1;
+  presetPage = 1;
+  fillPreset();
+});
+
+async function loadPresetRecommendation(name = "") {
+  const version = ++presetRecommendationRequest;
+  const workflow = presetRecommendationWorkflow.value;
+  const config = presetRecommendationConfig;
+  const defaultLabel = workflow ? "请选择已保存的配置" : "未指定";
+  config.replaceChildren(new Option(defaultLabel, ""));
+  if (name) config.add(new Option(name, name));
+  config.value = name;
+  config.required = Boolean(workflow);
+  config.disabled = true;
+  if (!workflow) return;
+  try {
+    const {names} = await bridge.apiGet(workflowConfigRoute, {workflow});
+    if (version !== presetRecommendationRequest) return;
+    for (const option of names) if (option !== name) config.add(new Option(option, option));
+    if (name && !names.includes(name)) config.selectedOptions[0].textContent = `${name}（已不可用）`;
+    if (!names.length && !name) config.options[0].textContent = "此工作流还没有保存配置";
+  } catch (error) {
+    if (version === presetRecommendationRequest) config.options[0].textContent = `读取配置失败：${error.message}`;
+  } finally {
+    if (version === presetRecommendationRequest) config.disabled = loading || get("preset-save").disabled;
+  }
+}
+
+presetRecommendationWorkflow.addEventListener("change", () => { void loadPresetRecommendation(); updatePresetDraft(); });
+presetRecommendationConfig.addEventListener("change", updatePresetDraft);
+presetGroup.addEventListener("change", updatePresetDraft);
 
 function fillPreset() {
   const row = presets.presets[presetIndex];
   for (const key of presetFields) get(`preset-${key}`).value = row?.[key] ?? "";
+  presetGroup.replaceChildren(new Option("未分组", ""), ...presets.groups.map(group => new Option(group, group)));
+  presetGroup.value = row ? row.group ?? "" : presetGroupDefault();
+  const workflow = row?.recommended_config?.workflow;
+  presetRecommendationWorkflow.replaceChildren(new Option("不指定", ""),
+    ...orderByWorkflowTabs(studio.workflows.filter(recommendableWorkflow)).map(row => new Option(workflowTitle(row.name), row.name)));
+  if (workflow && ![...presetRecommendationWorkflow.options].some(option => option.value === workflow)) {
+    presetRecommendationWorkflow.add(new Option(`${workflowTitle(workflow)}（已不可用）`, workflow));
+  }
+  presetRecommendationWorkflow.value = workflow ?? "";
+  void loadPresetRecommendation(row?.recommended_config?.name);
   presetPreview = row?.preview ?? "";
   renderPresetPreview();
   const byNumber = `#${presetIndex + 1}`;
@@ -1925,6 +1983,7 @@ async function movePreset(from, to) {
 }
 
 function renderPresets(data, index, pageIndex = index) {
+  presetGroupFilter(presetFilter, data.groups, data.account === presets?.account ? presetFilter.value : "");
   presets = data;
   const accounts = get("preset-account");
   if (![...accounts.options].some((option) => option.value === data.account)) {
@@ -1936,7 +1995,8 @@ function renderPresets(data, index, pageIndex = index) {
   get("preset-form").hidden = get("preset-reload").hidden = false;
   get("preset-path").textContent = `本地文件 · ${data.path}`;
   presetIndex = index;
-  presetPage = Math.floor(Math.max(0, pageIndex) / presetPageSize) + 1;
+  if (pageIndex >= 0 && !inPresetGroup(data.presets[pageIndex], presetFilter.value)) presetFilter.value = "";
+  presetPage = Math.floor(Math.max(0, matchingPresetIndices().indexOf(pageIndex)) / presetPageSize) + 1;
   fillPreset();
 }
 
@@ -2013,7 +2073,65 @@ function setPresetBusy(busy) {
   for (const key of presetFields) get(`preset-${key}`).readOnly = busy;
   for (const id of ["preset-save", "preset-discard", "preset-reload", "preset-account", "preset-open-account"]) get(id).disabled = busy;
   get("preset-preview-select").disabled = get("preset-preview-clear").disabled = busy;
+  presetGroup.disabled = presetRecommendationWorkflow.disabled = busy;
+  presetRecommendationConfig.disabled = busy || !presetRecommendationWorkflow.value;
   renderPresetList(busy);
+}
+
+const presetGroupsDialog = get("preset-groups-dialog");
+const presetGroupsEdit = get("preset-groups-edit");
+const presetGroupName = get("preset-group-name");
+const presetGroupsStatus = get("preset-groups-status");
+function editPresetGroup() {
+  const group = presetGroupsEdit.value;
+  presetGroupName.value = group;
+  get("preset-group-save").textContent = group ? "保存组名" : "添加分组";
+  get("preset-group-delete").hidden = !group;
+  presetGroupsStatus.textContent = group ? "删除分组会把组内预设移到「未分组」。" : "";
+}
+
+get("preset-manage-groups").addEventListener("click", () => {
+  presetGroupsEdit.replaceChildren(new Option("＋ 新加分组", ""), ...presets.groups.map(group => new Option(group, group)));
+  presetGroupsEdit.value = presetGroupDefault();
+  editPresetGroup();
+  presetGroupsDialog.showModal();
+});
+presetGroupsEdit.addEventListener("change", editPresetGroup);
+get("preset-groups-close").addEventListener("click", () => presetGroupsDialog.close());
+presetGroupsDialog.addEventListener("cancel", event => { if (loading) event.preventDefault(); });
+get("preset-groups-form").addEventListener("submit", event => { event.preventDefault(); void savePresetGroup(false); });
+get("preset-group-delete").addEventListener("click", () => savePresetGroup(true));
+
+async function savePresetGroup(remove) {
+  if (loading || !presets) return;
+  const previous = presetGroupsEdit.value;
+  const name = remove ? "" : presetGroupName.value.trim();
+  const {account, revision, groups} = presets;
+  if (!remove && !name) { presetGroupsStatus.textContent = "请填写分组名称。"; return; }
+  if (groups.some(group => group !== previous && group.toLowerCase() === name.toLowerCase())) {
+    presetGroupsStatus.textContent = "已有同名分组。";
+    return;
+  }
+  const rows = presets.presets.map(row => row.group === previous ? {...row, group: name || null} : row);
+  const updatedGroups = previous ? groups.map(group => group === previous ? name : group).filter(Boolean) : [...groups, name];
+  const fields = [...presetGroupsDialog.querySelectorAll("button, input, select")];
+  loading = true;
+  fields.forEach(field => { field.disabled = true; });
+  try {
+    const data = await bridge.apiPost("studio/presets", {account, revision, presets: rows, groups: updatedGroups});
+    const filter = !previous || presetGroupDefault() === previous ? (name ? `group:${name}` : "ungrouped") : presetFilter.value;
+    presetGroupFilter(presetFilter, data.groups, filter);
+    const index = inPresetGroup(data.presets[presetIndex], filter) ? presetIndex : data.presets.findIndex(row => inPresetGroup(row, filter));
+    renderPresets(data, index);
+    presetGroupsDialog.close();
+    completed(remove ? "分组已删除。" : "分组已保存。");
+  } catch (error) {
+    presetGroupsStatus.textContent = error.message;
+  } finally {
+    loading = false;
+    fields.forEach(field => { field.disabled = false; });
+    setPresetBusy(false);
+  }
 }
 
 function comparePresets(existing, incoming, index, total) {
@@ -2029,16 +2147,19 @@ function comparePresets(existing, incoming, index, total) {
     columns.append(label);
   }
   comparison.append(columns);
-  for (const [key, title] of [["name", "名称"], ["positive", "正向提示词"], ["negative", "负向提示词"]]) {
+  for (const [key, title] of [["name", "名称"], ["group", "分组"], ["recommended_config", "建议配置"],
+    ["positive", "正向提示词"], ["negative", "负向提示词"]]) {
     const label = document.createElement("h3");
-    const changed = existing[key] !== incoming[key];
+    const values = [existing, incoming].map(row => key === "recommended_config" && row[key]
+      ? `${workflowTitle(row[key].workflow)} · ${row[key].name}` : row[key] ?? "");
+    const changed = values[0] !== values[1];
     label.textContent = changed ? `${title} · 有差异` : title;
     const pair = document.createElement("div");
     pair.className = "preset-pair";
     pair.classList.toggle("changed", changed);
-    for (const row of [existing, incoming]) {
+    for (const value of values) {
       const content = document.createElement("pre");
-      content.textContent = row[key] || "（空）";
+      content.textContent = value || "（空）";
       pair.append(content);
     }
     comparison.append(label, pair);
@@ -2062,7 +2183,7 @@ async function importPresets(file) {
   }
   const incoming = await readImportJson(file);
   const data = await bridge.apiPost("studio/presets/import", {
-    presets: Array.isArray(incoming) ? incoming : incoming?.presets, account,
+    presets: Array.isArray(incoming) ? incoming : incoming?.presets, groups: incoming?.groups ?? [], account,
   });
   const rows = [...data.presets];
   const reviewedPositions = new Set();
@@ -2091,21 +2212,26 @@ async function importPresets(file) {
       replaced++;
     }
   }
-  if (!added && !replaced) {
+  const groupKeys = new Set(data.groups.map(group => group.toLowerCase()));
+  const newGroups = data.incoming_groups.filter(group => !groupKeys.has(group.toLowerCase()));
+  if (!added && !replaced && !newGroups.length) {
     completed("已保留全部现有预设。");
     return;
   }
-  const saved = await bridge.apiPost("studio/presets", { presets: rows, revision: data.revision, account });
+  const saved = await bridge.apiPost("studio/presets", { presets: rows, groups: [...data.groups, ...newGroups], revision: data.revision, account });
   if (presets?.account === account) {
     renderPresets(saved, added ? data.presets.length : firstReplacement);
   }
-  completed(`已导入 ${added} 项，覆盖 ${replaced} 项，保留 ${total - replaced} 项同名预设。`);
+  completed(`已导入 ${added} 项预设及 ${newGroups.length} 个分组，覆盖 ${replaced} 项，保留 ${total - replaced} 项同名预设。`);
 }
 
 get("preset-new").addEventListener("click", () => selectPreset(-1));
 function updatePresetDraft() {
   const row = presets.presets[presetIndex];
   const modified = presetPreview !== (row?.preview ?? "")
+    || presetGroup.value !== (row ? row.group ?? "" : presetGroupDefault())
+    || presetRecommendationWorkflow.value !== (row?.recommended_config?.workflow ?? "")
+    || presetRecommendationConfig.value !== (row?.recommended_config?.name ?? "")
     || presetFields.some((key) => get(`preset-${key}`).value !== (row?.[key] ?? ""));
   if (get("preset-discard").hidden === !modified) return;
   get("preset-discard").hidden = !modified;
@@ -2160,6 +2286,9 @@ get("preset-discard").addEventListener("click", () => {
 get("preset-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (loading || !presets) return;
+  const workflow = presetRecommendationWorkflow.value;
+  const config = presetRecommendationConfig.value;
+  if (workflow && !config) { message("请选择建议工作流配置，或清除建议工作流。", true); return; }
   loading = true;
   const saved = presets.presets[presetIndex];
   const row = saved ? { id: saved.id } : {};
@@ -2168,6 +2297,8 @@ get("preset-form").addEventListener("submit", async (event) => {
     row[key] = input.value;
   }
   if (presetPreview) row.preview = presetPreview;
+  if (presetGroup.value) row.group = presetGroup.value;
+  if (workflow) row.recommended_config = {workflow, name: config};
   const rows = [...presets.presets];
   const index = presetIndex === -1 ? rows.length : presetIndex;
   rows[index] = row;
@@ -2190,7 +2321,8 @@ mountModelCatalog({get, bridge, showPanel, workflowTitle, orderWorkflows: orderB
   canOpen: () => studio && !loading && !get("save").disabled});
 
 const queueStates = { queued: "等待中", running: "处理中", completed: "已完成", failed: "失败", cancelled: "已取消" };
-const taskPresets = mountTaskPresets({bridge, select: get("queue-preset"), button: get("queue-preset-picker")});
+const taskPresets = mountTaskPresets({bridge, select: get("queue-preset"), button: get("queue-preset-picker"),
+  onSelect: showQueuePresetRecommendation});
 const jobDetails = mountJobDetails({bridge, workflowTitle, states: queueStates});
 let queueSnapshot = "";
 let queueJobs = [];
@@ -2404,7 +2536,7 @@ async function loadQueuePresets(keep = false) {
     if (!current()) return;
     for (const [index, row] of data.presets.entries()) select.add(new Option(`${index + 1}. ${row.name}`, row.name));
     if (data.presets.some((row) => row.name === selectedPreset)) select.value = selectedPreset;
-    taskPresets.setRows(data.presets);
+    taskPresets.setRows(data.presets, data.groups);
   } catch (error) {
     if (!get("create-task").hidden && current()) createTaskMessage(error.message, true);
   }
@@ -2498,6 +2630,8 @@ let queueConfigReady = Promise.resolve();
 let queueConfigRevision;
 let queueConfigError = "";
 let appliedQueueConfig;
+let queuePresetRecommendation;
+let applyingQueuePreset = false;
 const queueConfigKey = name => `comfy-task-config:${name}`;
 const taskMemory = createTaskMemory(bridge, text => notify(text, true), {
   hostedDrafts: !remote && window.origin === "null",
@@ -2558,14 +2692,14 @@ async function applyQueueConfig() {
     get("queue-features").inert = false;
   }
 }
-async function loadQueueConfigs() {
+async function loadQueueConfigs(preferred) {
   const workflow = queueWorkflow.value;
   queueConfigError = "";
   queueWorkflow.disabled = queueConfig.disabled = get("queue-add").disabled = true;
   try {
-    const {names, revision} = await bridge.apiGet(workflowConfigRoute, {workflow, task: "1"});
+    const {names, revision} = preferred ?? await bridge.apiGet(workflowConfigRoute, {workflow, task: "1"});
     queueConfigRevision = revision;
-    const cached = rememberedQueueConfig(workflow);
+    const cached = preferred?.name ?? rememberedQueueConfig(workflow);
     queueConfig.replaceChildren(new Option("当前参数（自行调整）", ""), ...names.map(name => new Option(name, name)));
     if (cached && !names.includes(cached)) queueConfig.add(new Option(`${cached}（已失效，请重新选择）`, cached));
     queueConfig.value = cached;
@@ -2578,7 +2712,7 @@ async function loadQueueConfigs() {
     get("queue-add").disabled = Boolean(queueConfigError) || queueWriting;
   }
 }
-queueConfig.addEventListener("change", () => {
+function changeTaskConfig() {
   clearTimeout(draftTimer);
   saveRichTaskDraft(queueMode.value);
   queueConfigReady = applyQueueConfig().then(async () => {
@@ -2590,6 +2724,55 @@ queueConfig.addEventListener("change", () => {
     }
     saveTaskDraft();
   });
+  return queueConfigReady;
+}
+queueConfig.addEventListener("change", changeTaskConfig);
+
+function showQueuePresetRecommendation(row) {
+  queuePresetRecommendation = row;
+  const recommendation = row?.recommended_config;
+  const visible = recommendation && !get("queue-preset").disabled;
+  get("queue-preset-recommendation").hidden = !visible;
+  if (!visible) return;
+  const {workflow, name} = recommendation;
+  const available = recommendableWorkflow(studio.workflows.find(row => row.name === workflow));
+  get("queue-preset-recommendation-label").textContent = `建议配置 · ${workflowTitle(workflow)} / ${name}${available ? "" : "（工作流不可用）"}`;
+  get("queue-preset-recommendation-apply").disabled = !available || applyingQueuePreset;
+}
+
+get("queue-preset-recommendation-apply").addEventListener("click", async () => {
+  if (applyingQueuePreset || queueWorkflow.disabled || queueWriting) return;
+  const row = queuePresetRecommendation;
+  if (!row?.recommended_config) return;
+  const {workflow, name} = row.recommended_config;
+  const originalWorkflow = queueWorkflow.value;
+  const accountSelect = get("queue-preset-account"), presetSelect = get("queue-preset");
+  const account = accountSelect.value;
+  applyingQueuePreset = true;
+  showQueuePresetRecommendation(row);
+  try {
+    const configs = await bridge.apiGet(workflowConfigRoute, {workflow, task: "1"});
+    if (get("create-task").hidden || queueMode.value !== "simple" || queueWorkflow.disabled || originalWorkflow !== queueWorkflow.value
+        || queuePresetRecommendation !== row || accountSelect.value !== account) return;
+    if (!configs.names.includes(name)) throw new Error(`建议配置「${name}」已不可用，请在提示词预设中重新选择。`);
+    if (workflow === originalWorkflow) {
+      queueConfig.replaceChildren(new Option("当前参数（自行调整）", ""), ...configs.names.map(name => new Option(name, name)));
+      queueConfigRevision = configs.revision;
+      queueConfig.value = name;
+      await changeTaskConfig();
+    } else {
+      queueWorkflow.value = workflow;
+      await changeTaskWorkflow({...configs, name}, {account, name: row.name});
+      if (queueWorkflow.value !== workflow || queueMode.value !== "simple" || get("create-task").hidden || queueConfigError) return;
+      if (accountSelect.value !== account || presetSelect.value !== row.name) throw new Error("所选提示词预设已不可用，请重新选择。");
+      saveTaskDraft();
+    }
+  } catch (error) {
+    createTaskMessage(error.message, true);
+  } finally {
+    applyingQueuePreset = false;
+    showQueuePresetRecommendation(queuePresetRecommendation);
+  }
 });
 const queueLora = get("queue-lora");
 const queueLoraMode = get("queue-lora-mode");
@@ -3187,7 +3370,7 @@ controlProfileForm.addEventListener("submit", (event) => {
   writeControlProfile();
 });
 
-queueWorkflow.addEventListener("change", () => {
+function changeTaskWorkflow(preferred, presetSelection) {
   clearTimeout(draftTimer);
   saveTaskDraft();
   taskMemoryWorkflow = queueWorkflow.value;
@@ -3195,8 +3378,10 @@ queueWorkflow.addEventListener("change", () => {
   for (const id of ["queue-positive", "queue-negative", "queue-preset-account"]) get(id).value = "";
   loadQueuePresets();
   taskMemory.save("global", {workflow: queueWorkflow.value, mode: queueMode.value});
-  queueConfigReady = Promise.all([showCreateMode(), loadQueueConfigs()]).then(restoreTaskDraft);
-});
+  queueConfigReady = Promise.all([showCreateMode(), loadQueueConfigs(preferred)]).then(() => restoreTaskDraft(presetSelection));
+  return queueConfigReady;
+}
+queueWorkflow.addEventListener("change", () => changeTaskWorkflow());
 function showCreateMode() {
   const mode = queueMode.value;
   get("remote-command-form").hidden = mode !== "command";
@@ -3231,7 +3416,7 @@ async function loadCreatePresetAccounts(mode) {
 queueMode.addEventListener("change", () => {
   saveTaskDraft(get("remote-command-form").hidden ? "simple" : "command");
   taskMemory.save("global", {workflow: queueWorkflow.value, mode: queueMode.value});
-  queueConfigReady = Promise.all([queueConfigReady, showCreateMode()]).then(restoreTaskDraft);
+  queueConfigReady = Promise.all([queueConfigReady, showCreateMode()]).then(() => restoreTaskDraft());
 });
 
 function saveTaskDraft(mode = queueMode.value) {
@@ -3331,9 +3516,12 @@ async function restoreRichTaskDraft() {
   }
 }
 
-async function restoreTaskDraft() {
+async function restoreTaskDraft(presetSelection) {
   const workflow = queueWorkflow.value, version = ++taskMemoryVersion;
-  const value = taskMemory.read(`workflow:${workflow}`);
+  let value = taskMemory.read(`workflow:${workflow}`);
+  if (presetSelection && !queueConfigError) {
+    value = {...value, "field:queue-preset-account": presetSelection.account, "field:queue-preset": presetSelection.name};
+  }
   restoringTaskMemory = true;
   queueWorkflow.disabled = queueConfig.disabled = get("queue-add").disabled = true;
   const current = () => version === taskMemoryVersion && workflow === queueWorkflow.value;
@@ -3438,7 +3626,7 @@ function openCreateTask() {
     get("queue-add").disabled = !queueWorkflow.options.length || queueWriting;
   }
   const modeReady = showCreateMode();
-  queueConfigReady = Promise.all([modeReady, loadQueueConfigs()]).then(restoreTaskDraft);
+  queueConfigReady = Promise.all([modeReady, loadQueueConfigs()]).then(() => restoreTaskDraft());
 }
 
 function openQueue() {
@@ -3491,6 +3679,7 @@ get("queue-qq-timeout-form").addEventListener("submit", (event) => {
 });
 get("queue-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (applyingQueuePreset) return;
   await queueConfigReady;
   if (queueConfigError) { createTaskMessage(queueConfigError, true); return; }
   let toolboxPayload;
@@ -3988,8 +4177,8 @@ exportJson("export-workflow", async () => {
 });
 exportJson("export-presets", async () => {
   const account = get("export-preset-account").value;
-  const { presets } = await bridge.apiGet("studio/presets", { account });
-  return [presets, "presets.json"];
+  const { presets, groups } = await bridge.apiGet("studio/presets", { account });
+  return [groups.length ? {presets, groups} : presets, "presets.json"];
 });
 exportJson("export-commands", async () => {
   const { templates } = await bridge.apiGet("studio/queue/templates");

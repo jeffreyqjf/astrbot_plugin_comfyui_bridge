@@ -955,6 +955,11 @@ button.image-download {
 #queue-preset-picker { text-align: left; background: var(--soft); min-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #queue-preset-picker::after { content: "⌄"; float: right; margin-left: 8px; }
 .preset-picker-dialog { width: min(92vw, 540px); }
+.preset-group-tools { align-items: end; margin-top: 10px; }
+.preset-group-tools .field { flex: 1 1 150px; margin: 0; }
+.preset-picker-dialog > .field { margin-top: 10px; }
+#queue-preset-recommendation { align-items: center; gap: 8px; }
+#queue-preset-recommendation-label { overflow-wrap: anywhere; }
 .task-preset-options { display: grid; gap: 6px; margin: 14px 0; }
 .task-preset-option { text-align: left; padding: 10px 12px; white-space: normal; overflow-wrap: anywhere; touch-action: pan-y; user-select: none; -webkit-touch-callout: none; }
 .task-preset-option[aria-pressed="true"] { border-color: var(--accent); background: var(--tint); color: var(--accent); }

@@ -315,9 +315,16 @@ async def check_video_duration(instance):
         for invalid in (0, -1, True, None, "5", 100000):
             assert (await post(wan, video_duration=invalid)).status_code == 400
         assert (await post("SDXL_Turbo_T2I_AstrBot", video_duration=5)).status_code == 400
-        assert run.call_count == 7
+        await instance.studio.change_preset("test:video", "Motion", positive="Wind over the shore")
+        assert (await post(h3, preset="Motion", preset_account="test:video")).status_code == 400
+        response = await post(wan, preset="Motion", preset_account="test:video", positive="sunset")
+        assert response.status_code == 200, response.body
+        await asyncio.sleep(0)
+        graph = run.call_args.args[1]
+        assert all(graph[field.node]["inputs"][field.name] == "Wind over the shore, sunset" for field in service.workflows[wan].positive)
+        assert run.call_count == 8
     assert service.workflows[wan].graph["7"]["inputs"]["length"] == 49
-    print("PASS: simple queue video duration, default frames, invalid inputs and saved workflow isolation")
+    print("PASS: simple queue video duration, prompt presets, invalid inputs and saved workflow isolation")
 
 
 async def check_h3_toolbox(instance):
@@ -1331,7 +1338,7 @@ async def check_h3_media(instance, root):
         inputs = row["task_inputs"]
         assert inputs["positive"] == bool(workflow.positive)
         assert inputs["negative"] == bool(workflow.negative)
-        assert inputs["presets"] == (inputs["positive"] and row["output_type"] == "image" and not inputs["h3_toolbox"])
+        assert inputs["presets"] == (inputs["positive"] and not inputs["h3_prompt"] and not inputs["h3_toolbox"])
         if inputs["reference"]:
             assert workflow.image_inputs or workflow.name == "Anima_I2I_AIO_AstrBot" or (
                 workflow.name.startswith("MiniMax_H3") and "5" in workflow.active)

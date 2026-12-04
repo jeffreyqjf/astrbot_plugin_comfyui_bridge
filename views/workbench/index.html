@@ -296,9 +296,13 @@
             <div class="order-heading">
               <div>
                 <h2 id="preset-account-title"></h2>
-                <p>点击名称编辑。拖动手柄或点击箭头，可调整编号并自动保存。</p>
+                <p>点击名称编辑。查看全部分组时，可拖动或点击箭头调整 QQ 编号。</p>
               </div>
               <button type="button" id="preset-new">＋ 新建预设</button>
+            </div>
+            <div class="row-actions preset-group-tools">
+              <label class="field">按分组查看<select id="preset-group-filter"></select></label>
+              <button type="button" id="preset-manage-groups">管理分组</button>
             </div>
             <ol id="preset-list" class="order-list" aria-label="提示词预设编号"></ol>
             <nav id="preset-pages" class="image-pages" aria-label="提示词预设分页" hidden>
@@ -323,6 +327,9 @@
               <label class="field wide">预设名称
                 <input id="preset-name" maxlength="64" placeholder="例如：水彩 人像" required>
               </label>
+              <label class="field wide">分组<select id="preset-group"></select></label>
+              <label class="field">建议工作流<select id="preset-recommended-workflow"></select></label>
+              <label class="field">建议工作流配置<select id="preset-recommended-config" disabled></select></label>
               <label class="field wide">正向提示词
                 <textarea id="preset-positive" rows="6" maxlength="8000" spellcheck="false" required></textarea>
               </label>
@@ -356,6 +363,15 @@
           </footer>
           </form>
         </div>
+        <dialog id="preset-groups-dialog" class="task-info-dialog preset-picker-dialog" aria-labelledby="preset-groups-title">
+          <form id="preset-groups-form">
+            <div class="panel-heading"><h2 id="preset-groups-title">管理预设分组</h2><button type="button" id="preset-groups-close" aria-label="关闭">×</button></div>
+            <label class="field">分组<select id="preset-groups-edit"></select></label>
+            <label class="field">分组名称<input id="preset-group-name" maxlength="64" placeholder="例如 NSFW、fix、video" required></label>
+            <p id="preset-groups-status" class="section-note" role="status"></p>
+            <footer><button type="button" id="preset-group-delete" hidden>删除分组</button><button type="submit" id="preset-group-save" class="primary">添加分组</button></footer>
+          </form>
+        </dialog>
         <dialog id="prompt-tag-preview" aria-labelledby="prompt-tag-preview-title">
           <h2 id="prompt-tag-preview-title"></h2>
           <p id="prompt-tag-preview-label"></p>
@@ -843,6 +859,10 @@
                   <select id="queue-preset" hidden disabled></select>
                   <button type="button" id="queue-preset-picker" aria-haspopup="dialog" aria-expanded="false" disabled>不使用预设</button>
                 </label>
+                <div id="queue-preset-recommendation" class="row-actions wide" hidden>
+                  <small id="queue-preset-recommendation-label"></small>
+                  <button type="button" id="queue-preset-recommendation-apply">使用建议配置</button>
+                </div>
                 <label class="field wide"><span id="queue-positive-title">正向提示词</span>
                   <textarea id="queue-positive" rows="4" maxlength="8000" spellcheck="false"></textarea>
                 </label>

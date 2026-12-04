@@ -235,8 +235,41 @@ def validate_presets(presets):
                     or not (re.fullmatch(r"[0-9a-f]{32}:[1-9][0-9]*", preview) or MANUAL_ID.fullmatch(preview))):
                 raise WorkflowError(f"「{name}」的预览图标识无效。")
             normalized["preview"] = preview
+        if row.get("group") is not None:
+            normalized["group"] = preset_group_name(row["group"])
+        if row.get("recommended_config") is not None:
+            recommendation = row["recommended_config"]
+            if not isinstance(recommendation, dict) or recommendation.keys() != {"workflow", "name"}:
+                raise WorkflowError(f"「{name}」的建议工作流配置无效。")
+            workflow = recommendation["workflow"]
+            if not isinstance(workflow, str):
+                raise WorkflowError(f"「{name}」的建议工作流无效。")
+            normalized["recommended_config"] = {
+                "workflow": workflow_file_stem(f"{workflow}.json"),
+                "name": StudioSettings._config_name(recommendation["name"]),
+            }
         rows.append(normalized)
     return rows
+
+
+def preset_group_name(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[^\x00-\x1f\x7f]{1,64}", value.strip()):
+        raise WorkflowError("分组名称须为 1 到 64 个字符，不能包含控制字符。")
+    return value.strip()
+
+
+def preset_groups(groups, rows):
+    if not isinstance(groups, list):
+        raise WorkflowError("提示词预设分组格式无效。")
+    names = {}
+    for value in groups:
+        group = preset_group_name(value)
+        names.setdefault(group.casefold(), group)
+    for row in rows:
+        if "group" in row:
+            group = row["group"]
+            row["group"] = names.setdefault(group.casefold(), group)
+    return list(names.values())
 
 
 WORKFLOW_ZIP_NAME = "astrbot-comfyui-workflows.zip"
@@ -602,21 +635,22 @@ class StudioSettings:
             with path.open("rb") as file:
                 raw = file.read(PRESET_FILE_LIMIT + 1)
         except FileNotFoundError:
-            return {"presets": [], "revision": self._preset_revision(path, b"")}
+            return {"presets": [], "groups": [], "revision": self._preset_revision(path, b"")}
         if len(raw) > PRESET_FILE_LIMIT:
             raise WorkflowError("提示词预设文件过大。")
         try:
-            rows = json.loads(raw)
+            data = json.loads(raw)
         except json.JSONDecodeError as exc:
             raise WorkflowError(f"提示词预设文件的 JSON 格式有误（第 {exc.lineno} 行）。") from exc
-        rows = validate_presets(rows)
+        rows = validate_presets(data.get("presets") if isinstance(data, dict) else data)
+        groups = preset_groups(data.get("groups", []) if isinstance(data, dict) else [], rows)
         revision = self._preset_revision(path, raw)
         if any("id" not in row for row in rows):
             for row in rows:
                 if "id" not in row:
                     row["id"] = uuid.uuid4().hex
-            revision = self._write_presets(path, rows)
-        return {"presets": rows, "revision": revision}
+            revision = self._write_presets(path, rows, groups)
+        return {"presets": rows, "groups": groups, "revision": revision}
 
     async def preset_rows(self, account):
         return (await self._read_presets(account))["presets"]
@@ -673,8 +707,9 @@ class StudioSettings:
             path = self._preset_path(account)
             return {**self._preset_snapshot(path), "path": str(path), "account": account}
 
-    def _write_presets(self, path, rows):
-        raw = json.dumps(rows, ensure_ascii=False, indent=2).encode("utf-8")
+    def _write_presets(self, path, rows, groups):
+        data = {"presets": rows, "groups": groups} if groups else rows
+        raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
         if len(raw) > PRESET_FILE_LIMIT:
             raise WorkflowError("提示词预设数据过大。")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -684,7 +719,8 @@ class StudioSettings:
     async def change_preset(self, account, name, *, positive=None, negative="", overwrite=False):
         async with self.service.state_lock:
             path = self._preset_path(account)
-            rows = self._preset_snapshot(path)["presets"]
+            snapshot = self._preset_snapshot(path)
+            rows = snapshot["presets"]
             if overwrite:
                 row = self._find_preset(rows, name)
                 row.update(positive=positive, negative=negative)
@@ -697,7 +733,7 @@ class StudioSettings:
             else:
                 row = self._find_preset(rows, name)
                 rows.remove(row)
-            self._write_presets(path, rows)
+            self._write_presets(path, rows, snapshot["groups"])
             return row["name"]
 
     async def preset_accounts(self):
@@ -758,7 +794,8 @@ class StudioSettings:
                 raise WorkflowError("提示词预设数据过大。")
             data = json.loads(body)
             incoming = validate_presets(data.get("presets") if isinstance(data, dict) else None)
-            if not incoming:
+            incoming_groups = preset_groups(data.get("groups", []), incoming)
+            if not incoming and not incoming_groups:
                 raise WorkflowError("导入文件没有提示词预设。")
             snapshot = await self._read_presets(data.get("account"))
             positions = {row["name"].casefold(): index for index, row in enumerate(snapshot["presets"])}
@@ -766,6 +803,7 @@ class StudioSettings:
             return json_response({
                 **snapshot,
                 "incoming": incoming,
+                "incoming_groups": incoming_groups,
                 "positions": [positions.get(row["name"].casefold(), identities.get(row.get("id"))) for row in incoming],
             })
         except (OSError, ValueError) as exc:
@@ -792,9 +830,10 @@ class StudioSettings:
                     if "id" not in row:
                         row["id"] = existing.get(row["name"].casefold()) or uuid.uuid4().hex
                 rows = validate_presets(rows)
-                revision = self._write_presets(path, rows)
+                groups = preset_groups(data.get("groups", current["groups"]), rows)
+                revision = self._write_presets(path, rows, groups)
             return json_response({
-                "presets": rows, "revision": revision,
+                "presets": rows, "groups": groups, "revision": revision,
                 "path": str(path), "account": account,
             })
         except (OSError, ValueError) as exc:
@@ -898,7 +937,7 @@ class StudioSettings:
         return {
             "simple": simple, "positive": positive,
             "negative": bool(prompt_workflow.negative) and workflow.kind != "image_to_text",
-            "presets": positive and not workflow.is_video and workflow.name not in TOOLBOX_WORKFLOWS,
+            "presets": positive and not full_h3 and workflow.name not in TOOLBOX_WORKFLOWS,
             "reference": reference and not full_h3, "mask": reference and mask and not full_h3,
             "h3_prompt": full_h3 and bool(workflow.positive),
             "h3_media": full_h3 and "416" in workflow.active,
