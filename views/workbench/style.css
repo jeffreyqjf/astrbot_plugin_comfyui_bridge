@@ -958,8 +958,11 @@ button.image-download {
 .preset-group-tools { align-items: end; margin-top: 10px; }
 .preset-group-tools .field { flex: 1 1 150px; margin: 0; }
 .preset-picker-dialog > .field { margin-top: 10px; }
-#queue-preset-recommendation { align-items: center; gap: 8px; }
-#queue-preset-recommendation-label { overflow-wrap: anywhere; }
+.preset-recommendations { display: grid; gap: 5px; justify-items: start; min-width: 0; }
+.preset-recommendation-list { display: grid; gap: 4px; width: 100%; padding: 0; margin: 0; list-style: none; }
+.preset-recommendation-list li { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 8px; background: var(--soft); }
+.preset-recommendation-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.preset-recommendation-list button { min-height: 32px; padding: 3px 8px; flex-shrink: 0; }
 .task-preset-options { display: grid; gap: 6px; margin: 14px 0; }
 .task-preset-option { text-align: left; padding: 10px 12px; white-space: normal; overflow-wrap: anywhere; touch-action: pan-y; user-select: none; -webkit-touch-callout: none; }
 .task-preset-option[aria-pressed="true"] { border-color: var(--accent); background: var(--tint); color: var(--accent); }

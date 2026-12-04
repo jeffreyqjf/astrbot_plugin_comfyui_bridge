@@ -65,7 +65,7 @@ v3.20.0：图片列表 generation 增加可选 workflow_config 字符串，表�
 ## 任务预设预览与配置详情（v3.7.0）
 
 - 预设列表沿用 `GET studio/presets?account=…` 返回的 `preview` 图片 ID。长按时按需调用 `GET studio/images/file?id=…`，不在加载预设时读取全库图片；无预览、失效图片或松开后的迟到响应不影响选择。
-- v5.5.0 起，`GET/POST studio/presets` 的快照增加按账号保存的 `groups` 字符串数组，预设行可含 `group` 和 `recommended_config: {workflow, name}`。旧数组文件继续读取，编号由完整列表顺序决定。提示词预设导入预览返回 `incoming_groups`，带分组的整库导出为 `{presets, groups}`。建议只有在工作台显式点击时才使用既有 `studio/workflow/configs` 接口应用，QQ 指令和队列提交继续按原有方式解析提示词预设。
+- `GET/POST studio/presets` 快照按账号保存 `groups` 字符串数组，预设行可含 `group` 及 `recommended_configs: [{workflow, name}, …]`。v5.6.0 起每个工作流对应一条建议，旧 `recommended_config` 在读取及导入时转成列表。旧数组文件继续读取，编号由完整列表顺序决定。提示词预设导入预览返回 `incoming_groups`，带分组的整库导出为 `{presets, groups}`。工作台在用户点击指定项后使用既有 `studio/workflow/configs` 接口应用建议。QQ 指令和队列提交继续按原有方式解析提示词预设。
 - 新增登录保护的 `GET studio/queue/details?id=…`，支持 8–32 位十六进制任务 ID／唯一前缀。未登录 401、非法 ID 400、找不到或前缀不唯一 404。远程入口沿用已有工作台鉴权。队列轮询响应保持原结构，详情按需读取。
 - 返回 `{job, preset, configuration}`：`job` 沿用队列摘要，`preset` 不返回账号；`configuration` 包含 `positive/negative`（node、field、text）、`models`（node、field、name）、按输出节点分组的 `loras`（name、model、clip），以及 `nodes`（id、title、type、parameters）。无配置快照时为 null。仅展示执行图中可达节点，节点参数不重复展示上游连线；大于 JavaScript 安全整数范围的数值转为十进制字符串。
 - 快照引用 `Workflow.prepare()` 已为单次任务复制的执行图，保留最终提示词、单次分支和 LoRA 覆盖，上传成功后同步实际输入文件名；后续保存工作流不会改写既有任务。记录随现有内存任务清理，不新增数据库或历史任务恢复机制。

@@ -22,7 +22,8 @@ class PromptPresetTests(unittest.IsolatedAsyncioTestCase):
             account = "qq:one"
             path = studio._preset_path(account)
             path.parent.mkdir()
-            legacy = {"name": "Old", "positive": "forest"}
+            recommendation = {"workflow": "WAN22_T2V_AstrBot", "name": "Motion"}
+            legacy = {"name": "Old", "positive": "forest", "recommended_config": recommendation}
             path.write_text(json.dumps([legacy]), encoding="utf-8")
 
             async def call(handler, data=None, owner=account):
@@ -38,17 +39,21 @@ class PromptPresetTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(original["groups"], [])
             first = original["presets"][0]
             self.assertEqual(first["positive"], legacy["positive"])
-            recommendation = {"workflow": "WAN22_T2V_AstrBot", "name": "Motion"}
-            next_row = {"name": "Clip", "positive": "wind", "group": "Video", "recommended_config": recommendation}
+            self.assertEqual(first["recommended_configs"], [recommendation])
+            self.assertNotIn("recommended_config", first)
+            recommendations = [recommendation, {"workflow": "SDXL_Turbo_T2I_AstrBot", "name": "Still"}]
+            next_row = {"name": "Clip", "positive": "wind", "group": "Video", "recommended_configs": recommendations}
             payload = {"account": account, "revision": original["revision"], "presets": [first, next_row],
                        "groups": ["video", "fix"]}
-            invalid = {**next_row, "recommended_config": {**recommendation, "workflow": "../outside"}}
-            self.assertEqual((await call(studio.save_presets, {**payload, "presets": [first, invalid]})).status_code, 400)
+            for values in ({}, [None], [{**recommendation, "workflow": "../outside"}], [recommendation] * 2):
+                invalid = {**next_row, "recommended_configs": values}
+                self.assertEqual((await call(studio.save_presets, {**payload, "presets": [first, invalid]})).status_code, 400)
             response = await call(studio.save_presets, payload)
             self.assertEqual(response.status_code, 200, response.body)
             saved = json.loads(response.body)
             self.assertEqual(saved["groups"], ["video", "fix"])
             self.assertEqual(saved["presets"][1]["group"], "video")
+            self.assertEqual(saved["presets"][1]["recommended_configs"], recommendations)
             self.assertEqual((await call(studio.save_presets, payload)).status_code, 409)
             self.assertEqual((await studio.get_preset(account, "#1"))["id"], first["id"])
             await studio.change_preset(account, "#2", positive="waves", overwrite=True)
@@ -70,4 +75,8 @@ class PromptPresetTests(unittest.IsolatedAsyncioTestCase):
             removed = json.loads(response.body)
             self.assertEqual(removed["groups"], ["fix"])
             self.assertNotIn("group", removed["presets"][1])
-            self.assertEqual(removed["presets"][1]["recommended_config"], recommendation)
+            self.assertEqual(removed["presets"][1]["recommended_configs"], recommendations)
+            response = await call(studio.save_presets, {"account": account, "revision": removed["revision"],
+                                  "presets": [{**first, "recommended_configs": []}, removed["presets"][1]]})
+            self.assertEqual(response.status_code, 200, response.body)
+            self.assertNotIn("recommended_configs", (await studio.get_preset(account, "#1")))

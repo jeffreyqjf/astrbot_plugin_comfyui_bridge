@@ -8,6 +8,93 @@ export function inPresetGroup(row, filter) {
   return Boolean(row) && (!filter || filter === (row.group ? `group:${row.group}` : "ungrouped"));
 }
 
+export function presetRecommendationRow(label, ...actions) {
+  const row = document.createElement("li");
+  const title = document.createElement("span");
+  title.textContent = label;
+  row.append(title, ...actions);
+  return row;
+}
+
+export function mountPresetRecommendations({get, bridge, configRoute, workflows, workflowTitle, onChange}) {
+  const list = get("preset-recommendations"), add = get("preset-add-recommendation");
+  const dialog = get("preset-recommendation-editor"), workflow = get("preset-recommended-workflow");
+  const config = get("preset-recommended-config"), confirm = get("preset-recommendation-confirm");
+  let rows = [], editing = -1, request = 0;
+
+  function render() {
+    list.hidden = !rows.length;
+    const available = new Set(workflows().map(row => row.name));
+    list.replaceChildren(...rows.map((row, index) => {
+      const label = `${workflowTitle(row.workflow)} · ${row.name}`;
+      const edit = document.createElement("button"), remove = document.createElement("button");
+      edit.type = remove.type = "button";
+      edit.textContent = "修改";
+      edit.setAttribute("aria-label", `修改 ${label}`);
+      edit.disabled = !available.has(row.workflow);
+      edit.onclick = () => open(index);
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", `移除 ${label}`);
+      remove.onclick = () => { rows.splice(index, 1); changed(); add.focus(); };
+      return presetRecommendationRow(`${label}${edit.disabled ? "（工作流不可用）" : ""}`, edit, remove);
+    }));
+  }
+
+  function changed() { render(); onChange(); }
+
+  async function loadConfigs(name = "") {
+    const version = ++request;
+    const selection = workflow.value;
+    const prompt = new Option(selection ? "正在读取配置…" : "请先选择工作流", "");
+    config.replaceChildren(prompt);
+    confirm.disabled = config.disabled = true;
+    if (!selection) return;
+    try {
+      const {names} = await bridge.apiGet(configRoute, {workflow: selection});
+      if (version !== request || !dialog.open) return;
+      prompt.textContent = names.length ? "请选择已保存的配置" : "此工作流还没有保存配置";
+      for (const item of names) config.add(new Option(item, item));
+      if (name && !names.includes(name)) prompt.textContent = `${name}（已不可用，请重新选择）`;
+      if (names.includes(name)) config.value = name;
+      config.disabled = !names.length;
+      confirm.disabled = !config.value;
+    } catch (error) {
+      if (version === request && dialog.open) prompt.textContent = `读取配置失败：${error.message}`;
+    }
+  }
+
+  function open(index = -1) {
+    editing = index;
+    const row = rows[index];
+    get("preset-recommendation-title").textContent = row ? "修改建议配置" : "添加建议配置";
+    const used = new Set(rows.map(item => item.workflow));
+    const choices = row ? [row.workflow] : workflows().map(item => item.name).filter(name => !used.has(name));
+    workflow.replaceChildren(new Option(choices.length ? "请选择工作流" : "所有可用工作流都已添加", ""),
+      ...choices.map(name => new Option(workflowTitle(name), name)));
+    workflow.value = row?.workflow ?? "";
+    workflow.disabled = Boolean(row) || !choices.length;
+    dialog.showModal();
+    void loadConfigs(row?.name);
+  }
+
+  add.onclick = () => open();
+  get("preset-recommendation-close").onclick = () => dialog.close();
+  workflow.onchange = () => { void loadConfigs(); };
+  config.onchange = () => { confirm.disabled = !config.value; };
+  get("preset-recommendation-form").onsubmit = event => {
+    event.preventDefault();
+    if (confirm.disabled || !workflow.value || !config.value) return;
+    rows[editing < 0 ? rows.length : editing] = {workflow: workflow.value, name: config.value};
+    dialog.close();
+    changed();
+  };
+  return {
+    get rows() { return rows; },
+    setRows(items = []) { rows = [...items]; render(); },
+    setBusy(busy) { add.disabled = list.inert = busy; },
+  };
+}
+
 export function mountTaskPresets({bridge, select, button, onSelect}) {
   const dialog = document.createElement("dialog");
   dialog.className = "task-info-dialog preset-picker-dialog";

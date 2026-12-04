@@ -237,19 +237,29 @@ def validate_presets(presets):
             normalized["preview"] = preview
         if row.get("group") is not None:
             normalized["group"] = preset_group_name(row["group"])
-        if row.get("recommended_config") is not None:
-            recommendation = row["recommended_config"]
-            if not isinstance(recommendation, dict) or recommendation.keys() != {"workflow", "name"}:
-                raise WorkflowError(f"「{name}」的建议工作流配置无效。")
-            workflow = recommendation["workflow"]
-            if not isinstance(workflow, str):
-                raise WorkflowError(f"「{name}」的建议工作流无效。")
-            normalized["recommended_config"] = {
-                "workflow": workflow_file_stem(f"{workflow}.json"),
-                "name": StudioSettings._config_name(recommendation["name"]),
-            }
+        recommendations = preset_recommendations(row, name)
+        if recommendations:
+            normalized["recommended_configs"] = recommendations
         rows.append(normalized)
     return rows
+
+
+def preset_recommendations(row, name):
+    legacy = row.get("recommended_config")
+    candidates = row.get("recommended_configs", [legacy] if legacy is not None else [])
+    if not isinstance(candidates, list):
+        raise WorkflowError(f"「{name}」的建议工作流配置无效。")
+    recommendations, seen = [], set()
+    for candidate in candidates:
+        if (not isinstance(candidate, dict) or candidate.keys() != {"workflow", "name"}
+                or not isinstance(candidate["workflow"], str)):
+            raise WorkflowError(f"「{name}」的建议工作流配置无效。")
+        workflow = workflow_file_stem(f"{candidate['workflow']}.json")
+        if workflow.casefold() in seen:
+            raise WorkflowError(f"「{name}」对同一工作流只能设置一个建议配置。")
+        seen.add(workflow.casefold())
+        recommendations.append({"workflow": workflow, "name": StudioSettings._config_name(candidate["name"])})
+    return recommendations
 
 
 def preset_group_name(value):

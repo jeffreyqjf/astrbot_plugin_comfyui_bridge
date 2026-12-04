@@ -328,8 +328,10 @@
                 <input id="preset-name" maxlength="64" placeholder="例如：水彩 人像" required>
               </label>
               <label class="field wide">分组<select id="preset-group"></select></label>
-              <label class="field">建议工作流<select id="preset-recommended-workflow"></select></label>
-              <label class="field">建议工作流配置<select id="preset-recommended-config" disabled></select></label>
+              <div class="wide preset-recommendations">
+                <ul id="preset-recommendations" class="preset-recommendation-list" aria-label="建议工作流配置" hidden></ul>
+                <button type="button" id="preset-add-recommendation">＋ 添加建议配置</button>
+              </div>
               <label class="field wide">正向提示词
                 <textarea id="preset-positive" rows="6" maxlength="8000" spellcheck="false" required></textarea>
               </label>
@@ -363,6 +365,14 @@
           </footer>
           </form>
         </div>
+        <dialog id="preset-recommendation-editor" class="task-info-dialog preset-picker-dialog" aria-labelledby="preset-recommendation-title">
+          <form id="preset-recommendation-form">
+            <div class="panel-heading"><h2 id="preset-recommendation-title"></h2><button type="button" id="preset-recommendation-close" aria-label="关闭">×</button></div>
+            <label class="field">工作流<select id="preset-recommended-workflow" required></select></label>
+            <label class="field">工作流配置<select id="preset-recommended-config" required disabled></select></label>
+            <footer><button type="submit" class="primary" id="preset-recommendation-confirm" disabled>确定</button></footer>
+          </form>
+        </dialog>
         <dialog id="preset-groups-dialog" class="task-info-dialog preset-picker-dialog" aria-labelledby="preset-groups-title">
           <form id="preset-groups-form">
             <div class="panel-heading"><h2 id="preset-groups-title">管理预设分组</h2><button type="button" id="preset-groups-close" aria-label="关闭">×</button></div>
@@ -859,9 +869,9 @@
                   <select id="queue-preset" hidden disabled></select>
                   <button type="button" id="queue-preset-picker" aria-haspopup="dialog" aria-expanded="false" disabled>不使用预设</button>
                 </label>
-                <div id="queue-preset-recommendation" class="row-actions wide" hidden>
-                  <small id="queue-preset-recommendation-label"></small>
-                  <button type="button" id="queue-preset-recommendation-apply">使用建议配置</button>
+                <div id="queue-preset-recommendation" class="wide preset-recommendations" hidden>
+                  <strong>建议配置</strong>
+                  <ul id="queue-preset-recommendations" class="preset-recommendation-list" aria-label="建议工作流配置"></ul>
                 </div>
                 <label class="field wide"><span id="queue-positive-title">正向提示词</span>
                   <textarea id="queue-positive" rows="4" maxlength="8000" spellcheck="false"></textarea>

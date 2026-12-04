@@ -5,7 +5,8 @@ import { mountH3Media, readH3GalleryFile } from "./h3_media.js";
 import { mountH3Prompt } from "./h3_prompt.js";
 import { mountH3Toolbox } from "./h3_toolbox.js";
 import { mountTaskFeatures } from "./task_features.js";
-import { inPresetGroup, mountJobDetails, mountTaskPresets, presetGroupFilter } from "./task_inspect.js";
+import { inPresetGroup, mountJobDetails, mountPresetRecommendations, mountTaskPresets,
+  presetGroupFilter, presetRecommendationRow } from "./task_inspect.js";
 import { mountImageTaskCopy } from "./image_task_copy.js";
 import { mountReverseHistory } from "./reverse_history.js";
 import { mountModelCatalog } from "./model_catalog.js";
@@ -1838,15 +1839,14 @@ const presetPageSize = 12;
 const presetPageSelect = get("preset-page");
 const presetFilter = get("preset-group-filter");
 const presetGroup = get("preset-group");
-const presetRecommendationWorkflow = get("preset-recommended-workflow");
-const presetRecommendationConfig = get("preset-recommended-config");
 let presetPage = 1;
 let presetPreview = "";
 let presetPreviewRequest = 0;
-let presetRecommendationRequest = 0;
 const presetAccountLabel = (account) => account === "legacy" ? "旧版共享预设（仅后台）" : account;
 const presetGroupDefault = () => presetFilter.value.startsWith("group:") ? presetFilter.value.slice(6) : "";
 const recommendableWorkflow = row => row?.task_inputs?.simple && row.task_inputs.presets;
+const presetRecommendations = mountPresetRecommendations({get, bridge, configRoute: workflowConfigRoute, workflowTitle,
+  workflows: () => orderByWorkflowTabs(studio.workflows.filter(recommendableWorkflow)), onChange: updatePresetDraft});
 
 function matchingPresetIndices() {
   return presets.presets.flatMap((row, index) => inPresetGroup(row, presetFilter.value) ? [index] : []);
@@ -1904,32 +1904,6 @@ presetFilter.addEventListener("change", () => {
   fillPreset();
 });
 
-async function loadPresetRecommendation(name = "") {
-  const version = ++presetRecommendationRequest;
-  const workflow = presetRecommendationWorkflow.value;
-  const config = presetRecommendationConfig;
-  const defaultLabel = workflow ? "请选择已保存的配置" : "未指定";
-  config.replaceChildren(new Option(defaultLabel, ""));
-  if (name) config.add(new Option(name, name));
-  config.value = name;
-  config.required = Boolean(workflow);
-  config.disabled = true;
-  if (!workflow) return;
-  try {
-    const {names} = await bridge.apiGet(workflowConfigRoute, {workflow});
-    if (version !== presetRecommendationRequest) return;
-    for (const option of names) if (option !== name) config.add(new Option(option, option));
-    if (name && !names.includes(name)) config.selectedOptions[0].textContent = `${name}（已不可用）`;
-    if (!names.length && !name) config.options[0].textContent = "此工作流还没有保存配置";
-  } catch (error) {
-    if (version === presetRecommendationRequest) config.options[0].textContent = `读取配置失败：${error.message}`;
-  } finally {
-    if (version === presetRecommendationRequest) config.disabled = loading || get("preset-save").disabled;
-  }
-}
-
-presetRecommendationWorkflow.addEventListener("change", () => { void loadPresetRecommendation(); updatePresetDraft(); });
-presetRecommendationConfig.addEventListener("change", updatePresetDraft);
 presetGroup.addEventListener("change", updatePresetDraft);
 
 function fillPreset() {
@@ -1937,14 +1911,7 @@ function fillPreset() {
   for (const key of presetFields) get(`preset-${key}`).value = row?.[key] ?? "";
   presetGroup.replaceChildren(new Option("未分组", ""), ...presets.groups.map(group => new Option(group, group)));
   presetGroup.value = row ? row.group ?? "" : presetGroupDefault();
-  const workflow = row?.recommended_config?.workflow;
-  presetRecommendationWorkflow.replaceChildren(new Option("不指定", ""),
-    ...orderByWorkflowTabs(studio.workflows.filter(recommendableWorkflow)).map(row => new Option(workflowTitle(row.name), row.name)));
-  if (workflow && ![...presetRecommendationWorkflow.options].some(option => option.value === workflow)) {
-    presetRecommendationWorkflow.add(new Option(`${workflowTitle(workflow)}（已不可用）`, workflow));
-  }
-  presetRecommendationWorkflow.value = workflow ?? "";
-  void loadPresetRecommendation(row?.recommended_config?.name);
+  presetRecommendations.setRows(row?.recommended_configs);
   presetPreview = row?.preview ?? "";
   renderPresetPreview();
   const byNumber = `#${presetIndex + 1}`;
@@ -2073,8 +2040,8 @@ function setPresetBusy(busy) {
   for (const key of presetFields) get(`preset-${key}`).readOnly = busy;
   for (const id of ["preset-save", "preset-discard", "preset-reload", "preset-account", "preset-open-account"]) get(id).disabled = busy;
   get("preset-preview-select").disabled = get("preset-preview-clear").disabled = busy;
-  presetGroup.disabled = presetRecommendationWorkflow.disabled = busy;
-  presetRecommendationConfig.disabled = busy || !presetRecommendationWorkflow.value;
+  presetGroup.disabled = busy;
+  presetRecommendations.setBusy(busy);
   renderPresetList(busy);
 }
 
@@ -2147,11 +2114,11 @@ function comparePresets(existing, incoming, index, total) {
     columns.append(label);
   }
   comparison.append(columns);
-  for (const [key, title] of [["name", "名称"], ["group", "分组"], ["recommended_config", "建议配置"],
+  for (const [key, title] of [["name", "名称"], ["group", "分组"], ["recommended_configs", "建议配置"],
     ["positive", "正向提示词"], ["negative", "负向提示词"]]) {
     const label = document.createElement("h3");
-    const values = [existing, incoming].map(row => key === "recommended_config" && row[key]
-      ? `${workflowTitle(row[key].workflow)} · ${row[key].name}` : row[key] ?? "");
+    const values = [existing, incoming].map(row => key === "recommended_configs"
+      ? (row[key] ?? []).map(({workflow, name}) => `${workflowTitle(workflow)} · ${name}`).join("\n") : row[key] ?? "");
     const changed = values[0] !== values[1];
     label.textContent = changed ? `${title} · 有差异` : title;
     const pair = document.createElement("div");
@@ -2230,8 +2197,7 @@ function updatePresetDraft() {
   const row = presets.presets[presetIndex];
   const modified = presetPreview !== (row?.preview ?? "")
     || presetGroup.value !== (row ? row.group ?? "" : presetGroupDefault())
-    || presetRecommendationWorkflow.value !== (row?.recommended_config?.workflow ?? "")
-    || presetRecommendationConfig.value !== (row?.recommended_config?.name ?? "")
+    || JSON.stringify(presetRecommendations.rows) !== JSON.stringify(row?.recommended_configs ?? [])
     || presetFields.some((key) => get(`preset-${key}`).value !== (row?.[key] ?? ""));
   if (get("preset-discard").hidden === !modified) return;
   get("preset-discard").hidden = !modified;
@@ -2286,9 +2252,6 @@ get("preset-discard").addEventListener("click", () => {
 get("preset-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (loading || !presets) return;
-  const workflow = presetRecommendationWorkflow.value;
-  const config = presetRecommendationConfig.value;
-  if (workflow && !config) { message("请选择建议工作流配置，或清除建议工作流。", true); return; }
   loading = true;
   const saved = presets.presets[presetIndex];
   const row = saved ? { id: saved.id } : {};
@@ -2298,7 +2261,7 @@ get("preset-form").addEventListener("submit", async (event) => {
   }
   if (presetPreview) row.preview = presetPreview;
   if (presetGroup.value) row.group = presetGroup.value;
-  if (workflow) row.recommended_config = {workflow, name: config};
+  if (presetRecommendations.rows.length) row.recommended_configs = presetRecommendations.rows;
   const rows = [...presets.presets];
   const index = presetIndex === -1 ? rows.length : presetIndex;
   rows[index] = row;
@@ -2322,7 +2285,7 @@ mountModelCatalog({get, bridge, showPanel, workflowTitle, orderWorkflows: orderB
 
 const queueStates = { queued: "等待中", running: "处理中", completed: "已完成", failed: "失败", cancelled: "已取消" };
 const taskPresets = mountTaskPresets({bridge, select: get("queue-preset"), button: get("queue-preset-picker"),
-  onSelect: showQueuePresetRecommendation});
+  onSelect: showQueuePresetRecommendations});
 const jobDetails = mountJobDetails({bridge, workflowTitle, states: queueStates});
 let queueSnapshot = "";
 let queueJobs = [];
@@ -2728,28 +2691,31 @@ function changeTaskConfig() {
 }
 queueConfig.addEventListener("change", changeTaskConfig);
 
-function showQueuePresetRecommendation(row) {
+function showQueuePresetRecommendations(row) {
   queuePresetRecommendation = row;
-  const recommendation = row?.recommended_config;
-  const visible = recommendation && !get("queue-preset").disabled;
-  get("queue-preset-recommendation").hidden = !visible;
-  if (!visible) return;
-  const {workflow, name} = recommendation;
-  const available = recommendableWorkflow(studio.workflows.find(row => row.name === workflow));
-  get("queue-preset-recommendation-label").textContent = `建议配置 · ${workflowTitle(workflow)} / ${name}${available ? "" : "（工作流不可用）"}`;
-  get("queue-preset-recommendation-apply").disabled = !available || applyingQueuePreset;
+  const recommendations = get("queue-preset").disabled ? [] : row?.recommended_configs ?? [];
+  get("queue-preset-recommendation").hidden = !recommendations.length;
+  get("queue-preset-recommendations").replaceChildren(...recommendations.map(recommendation => {
+    const {workflow, name} = recommendation;
+    const available = recommendableWorkflow(studio.workflows.find(item => item.name === workflow));
+    const label = `${workflowTitle(workflow)} · ${name}`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "使用";
+    button.setAttribute("aria-label", `使用建议配置 ${label}`);
+    button.disabled = !available || applyingQueuePreset;
+    button.onclick = () => applyQueuePresetRecommendation(row, recommendation);
+    return presetRecommendationRow(`${label}${available ? "" : "（工作流不可用）"}`, button);
+  }));
 }
 
-get("queue-preset-recommendation-apply").addEventListener("click", async () => {
-  if (applyingQueuePreset || queueWorkflow.disabled || queueWriting) return;
-  const row = queuePresetRecommendation;
-  if (!row?.recommended_config) return;
-  const {workflow, name} = row.recommended_config;
+async function applyQueuePresetRecommendation(row, {workflow, name}) {
+  if (applyingQueuePreset || queueWorkflow.disabled || queueWriting || queuePresetRecommendation !== row) return;
   const originalWorkflow = queueWorkflow.value;
   const accountSelect = get("queue-preset-account"), presetSelect = get("queue-preset");
   const account = accountSelect.value;
   applyingQueuePreset = true;
-  showQueuePresetRecommendation(row);
+  showQueuePresetRecommendations(row);
   try {
     const configs = await bridge.apiGet(workflowConfigRoute, {workflow, task: "1"});
     if (get("create-task").hidden || queueMode.value !== "simple" || queueWorkflow.disabled || originalWorkflow !== queueWorkflow.value
@@ -2771,9 +2737,9 @@ get("queue-preset-recommendation-apply").addEventListener("click", async () => {
     createTaskMessage(error.message, true);
   } finally {
     applyingQueuePreset = false;
-    showQueuePresetRecommendation(queuePresetRecommendation);
+    showQueuePresetRecommendations(queuePresetRecommendation);
   }
-});
+}
 const queueLora = get("queue-lora");
 const queueLoraMode = get("queue-lora-mode");
 const queueLoraChoice = get("queue-lora-choice");
