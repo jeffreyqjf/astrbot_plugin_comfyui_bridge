@@ -36,7 +36,9 @@ from .workflows.workflow import (
     ANIMA_WORKFLOW,
     DETAILER_WORKFLOW,
     H3_DUAL,
+    H3_MOTION,
     SDXL_WORKFLOW,
+    VIDEO_DEPTH,
     WAI_MAPPING,
     WAI_WORKFLOW,
     Workflow,
@@ -108,6 +110,7 @@ class Job:
     configuration: dict | None = field(default=None, repr=False)
     caption: str = ""
     toolbox_result: dict | None = field(default=None, repr=False)
+    video_previews: list[dict] = field(default_factory=list)
 
     @property
     def short_id(self):
@@ -670,7 +673,7 @@ class ComfyService:
         refinement = reference_origin if wf.name in {DETAILER_WORKFLOW, ANIMA_DETAILER_WORKFLOW} else None
         prepared = []
         for wf, prompt, negative, seed, image_folder, preset in requests:
-            if not isinstance(prompt, str) or (wf.positive and not prompt.strip()):
+            if not isinstance(prompt, str) or (wf.positive and not wf.prompt_optional and not prompt.strip()):
                 raise WorkflowError("正向提示词不能为空。")
             if wf.is_video:
                 image_folder = None
@@ -684,7 +687,7 @@ class ComfyService:
                 if not image_nsfw and image_folder.casefold() == "nsfw":
                     image_folder = "SFW"
             job_id = uuid.uuid4().hex
-            actual_prompt = f"{prefix}, {prompt}" if prefix else prompt
+            actual_prompt = ", ".join(part for part in (prefix, prompt) if part) if wf.positive else prompt
             graph, actual_seed = wf.prepare(
                 actual_prompt, negative, seed,
                 "__astrbot_upload_pending__.png" if image_data else None,
@@ -993,7 +996,10 @@ class ComfyService:
                                                      outputs=list(dict.fromkeys([*targets, *(control_outputs or {}).values()])))
             job.submitted_at = time.monotonic()
             job.submission_done.set()
-            record = await self.client.wait(job.prompt_id, None)
+            if job.workflow == VIDEO_DEPTH and any(node["class_type"] == "VHS_BatchManager" for node in graph.values()):
+                record = await self.client.wait_batch(job.prompt_id, job.id, lambda prompt_id: setattr(job, "prompt_id", prompt_id))
+            else:
+                record = await self.client.wait(job.prompt_id, None)
             cut = any(graph[key]["class_type"] == TOOLBOX_CUT for key in outputs)
             if job.workflow == H3_DUAL:
                 job.toolbox_result = {
@@ -1025,7 +1031,18 @@ class ComfyService:
             try:
                 refs = output_refs(delivery_record, outputs, video=video, include_node=not video)
                 if video:
+                    if job.workflow in {H3_MOTION, VIDEO_DEPTH}:
+                        labels = {"6303": "播放成片", "8084": "首段一采", "6533": "首段二采",
+                                  "126": "播放深度视频", "134": "播放深度视频"}
+                        for ref in output_refs(delivery_record, outputs, video=True, include_node=True):
+                            folder = ref.get("subfolder", "").replace("\\", "/").strip("/")
+                            filename = ref["filename"]
+                            kind = ref.get("type", "output")
+                            file = f"{folder + '/' if folder else ''}{filename} [{kind}]"
+                            job.video_previews.append({"label": labels[ref["output_node"]], "file": file, "name": filename})
                     for ref in refs[len(job.paths):]:
+                        if job.workflow == H3_MOTION and ref.get("type") == "temp":
+                            continue
                         try:
                             if await asyncio.to_thread(self.video_library.original, ref) is None:
                                 await self.client.download_video(ref, directory)
@@ -1175,6 +1192,11 @@ class ComfyService:
             if not job.prompt_id:
                 raise ComfyError("任务正在提交，请稍后再取消。")
             cancelled = await self.client.cancel_prompt(job.prompt_id)
+            if not cancelled and job.workflow == VIDEO_DEPTH:
+                successor = await self.client.batch_prompt(job.id, exclude=job.prompt_id)
+                if successor is not None:
+                    job.prompt_id = successor[1]
+                    cancelled = await self.client.cancel_prompt(job.prompt_id)
             if job.state == "running" and not cancelled:
                 raise ComfyError("ComfyUI 未确认取消，任务可能正在完成。")
         if job.state in {"queued", "running"}:

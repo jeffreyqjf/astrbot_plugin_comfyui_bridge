@@ -196,7 +196,7 @@ class RemoteStudio:
                 limit = character_sheet_body_limit(self.plugin.service.client.max_image_bytes)
             elif route == "studio/queue/templates/import":
                 limit = COMMAND_IMPORT_LIMIT
-            elif route in {"studio/h3/media/upload", "studio/h3/toolbox/upload"}:
+            elif route in {"studio/h3/media/upload", "studio/h3/toolbox/upload", "studio/queue/video-source"}:
                 limit = max(self.plugin.service.client.max_image_bytes, self.plugin.service.client.max_video_bytes) + 1024 * 1024
         if request.content_length is not None and request.content_length > limit:
             return self._error("请求数据过大。", 413)

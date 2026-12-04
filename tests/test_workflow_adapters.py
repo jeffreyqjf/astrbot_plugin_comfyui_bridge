@@ -43,6 +43,7 @@ from bridge.workflows.regional import (
     workbench_features,
 )
 from bridge.workflows.v40 import advanced_v40_loras, upgrade_detailer, v40_workflow
+from bridge.workflows.video_tools import video_tool_workflow
 from bridge.workflows.workflow import (
     ADVANCED_V40_WORKFLOW,
     AIO_WORKFLOW,
@@ -50,10 +51,12 @@ from bridge.workflows.workflow import (
     ANIMA_WORKFLOW,
     DETAILER_WORKFLOW,
     H3_DUAL,
+    H3_MOTION,
     H3_SEED_FINAL,
     H3_SEED_FULL,
     H3_SEED_HUNTER,
     PH3_IMAGE,
+    VIDEO_DEPTH,
     WAI_WORKFLOW,
     Workflow,
     WorkflowError,
@@ -666,3 +669,65 @@ class AnimaDetailerTests(unittest.TestCase):
         self.assertEqual(next(n for n in canvas["nodes"] if n["id"] == 15)["type"], "SaveImage")
         self.assertEqual(data["astrbot"]["v40"]["branches"]["126"]["title"], "In/Outpaint")
         self.assertNotIn("feet", data["astrbot"]["v40"]["branches"])
+
+
+class VideoToolsTest(unittest.TestCase):
+    def test_motion_preserves_long_video_audio_and_four_independent_seeds(self):
+        data = profile(H3_MOTION)
+        raw = data["prompt"]
+        media = {"rgb": "rgb.mp4", "depth": "depth.mp4", "image1": "a.png", "image2": "b.png", "image3": "c.png"}
+        workflow = video_tool_workflow(H3_MOTION, raw, data["astrbot"], media=media)
+        graph, seed = workflow.prepare("Use all the reference images")
+        self.assertIsNone(seed)
+        self.assertEqual(workflow.outputs, ["6303", "8084", "6533"])
+        self.assertEqual(graph["138"]["inputs"]["value"], "Use all the reference images")
+        self.assertEqual(graph["6300"]["inputs"]["audio"], ["6450", 0])
+        self.assertEqual(graph["6450"]["inputs"]["audio"], ["5402", 2])
+        self.assertEqual(graph["6444"]["inputs"]["flow"], ["6432", 0])
+        self.assertEqual(graph["6445"]["inputs"]["on_true"], ["6444", 0])
+        self.assertFalse(graph["8084"]["inputs"]["save_output"])
+        self.assertFalse(graph["6533"]["inputs"]["save_output"])
+        for key in ("6548", "7011", "6555", "7042"):
+            self.assertEqual(graph[key]["inputs"]["noise_seed"], raw[key]["inputs"]["noise_seed"])
+        for key in ("261", "6001"):
+            self.assertEqual(graph[key]["inputs"]["ref_images.ref_image_2"], ["6419", 0])
+        self.assertEqual(graph["6419"]["inputs"]["image"], "c.png")
+
+    def test_motion_bypasses_optional_nodes_and_media(self):
+        data = profile(H3_MOTION)
+        options = {**data["astrbot"]["video_tools"], "sage_attention": False, "first_pass_preview": False}
+        workflow = video_tool_workflow(
+            H3_MOTION, data["prompt"], {**data["astrbot"], "video_tools": options},
+            media={"rgb": "rgb.mp4", "depth": "depth.mp4", "image1": "a.png", "image2": "b.png"},
+        )
+        graph, _ = workflow.prepare("")
+        for node in ("143", "213", "6538", "6419", "8084"):
+            self.assertNotIn(node, graph)
+        self.assertEqual(graph["5398"]["inputs"]["model"], ["682", 0])
+        self.assertEqual(workflow.outputs, ["6303", "6533"])
+        self.assertTrue(workflow_from_profile(H3_MOTION, data).graph["143"])
+        self.assertNotIn("ref_images.ref_image_2", graph["261"]["inputs"])
+
+    def test_depth_method_selects_only_its_own_graph(self):
+        data = profile(VIDEO_DEPTH)
+        for method, node, output, inactive in (
+            ("reshot", "127", "126", "134"), ("video_depth_anything", "130", "134", "126"),
+        ):
+            with self.subTest(method=method):
+                workflow = video_tool_workflow(
+                    VIDEO_DEPTH, data["prompt"], data["astrbot"], media={"source": "source.mp4"}, depth_method=method,
+                )
+                graph, _ = workflow.prepare("")
+                self.assertEqual(workflow.outputs, [output])
+                self.assertEqual(graph[node]["inputs"]["video"], "source.mp4")
+                self.assertNotIn(inactive, graph)
+                self.assertTrue(graph[output]["inputs"]["save_output"])
+
+    def test_bundled_profiles_require_task_media(self):
+        for name in (H3_MOTION, VIDEO_DEPTH):
+            data = profile(name)
+            workflow = workflow_from_profile(name, data)
+            with self.assertRaisesRegex(WorkflowError, "新建任务"):
+                workflow.prepare("")
+            with self.assertRaisesRegex(WorkflowError, "请选择"):
+                video_tool_workflow(name, data["prompt"], data["astrbot"], media={})

@@ -1,6 +1,19 @@
 # AstrBot ComfyUI Bridge 配置说明
 
-适用插件 v5.6.0。表中的工作流节点和参数以随包 API 图为基准。插件面板的全局配置、工作台里的工作流参数、QQ 会话设置是不同层级。在本机保存后以实际值为准。
+适用插件 v6.0.0。表中的工作流节点和参数以随包 API 图为基准。插件面板的全局配置、工作台里的工作流参数、QQ 会话设置是不同层级。在本机保存后以实际值为准。
+
+## 动作迁移和视频转深度
+
+在「新建任务 → 简易添加」选择工作流。视频可从「生成视频」「接续项目」选取，或上传 MP4、MOV、WebM、MKV、GIF。参考图可从图片图集选择，或上传 PNG、JPEG、WebP、GIF。点击已选素材可预览。
+
+| 工作流 | 素材与处理方式 | 工作流参数 |
+| --- | --- | --- |
+| `h3-motion` · MiniMax H3 动作迁移 | RGB 原视频、对齐的深度视频、两张参考图及可选第三张参考图。两条视频应使用同一段素材和对齐的帧序。留空提示词时使用配置里的默认词。 | 一采及二采分辨率、四个阶段各自的种子、模型和 LoRA、采样及潜空间接续、音频与编码。可切换 SageAttention、自选 Attention、低显存、分块 FFN、采样预览及首段预览。 |
+| `video-depth` · 视频转深度 | 一条源视频。默认 ReShot，可单次切换到 Video Depth Anything。 | 两种处理方式分别保存读取和输出参数，以及 ReShot 的质量、适配、反相、裁剪、Gamma 或 Video Depth Anything 的模型、批大小、分辨率、精度和色图。打开「显示旁路参数」可预先编辑另一条分支。 |
+
+动作迁移使用随包画布所列的 MiniMax H3 扩散模型、文本编码器、视频和音频 VAE、Turbo LoRA 及 3D Latent 放大模型，依赖 ComfyUI-KJNodes、ComfyUI-Easy-Use、ComfyUI Essentials、ComfyMath 和 VideoHelperSuite。若 SageAttention 补丁无法加载，可在工作流参数里关闭该补丁，或切换工作流的 Attention 后端。深度转换需要 VideoHelperSuite 和所选的 ComfyUI-ReShot 或 ComfyUI-Video-Depth-Anything 及其深度权重。
+
+动作迁移完整成片保留 RGB 原视频的音轨，首段一采和二采可各自预览。默认输出在 `output/videos/minimax_h3_motion_transfer/`。深度视频默认输出到 `output/videos/video_depth/`，结果可直接从视频库选入 H3 动作迁移。
 
 从 v4.x 升级时，继续使用已保存的 JSON。内嵌工作台和独立工作台仍各用原有的登录方式。任务草稿、LoRA 触发词预设和图集设置会按原有账号和工作流读取。
 

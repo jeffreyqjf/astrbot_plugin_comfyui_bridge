@@ -1,6 +1,7 @@
 import { controlAssetTitle, controlBranchTitle, controlTypeTitle, mountImageReviews, mountSelectedImage, splitGallerySource } from "./image_review.js";
 import { mountPromptLibrary } from "./prompt_library.js";
 import { mountVideos } from "./videos.js";
+import { mountVideoTask } from "./video_task.js";
 import { mountH3Media, readH3GalleryFile } from "./h3_media.js";
 import { mountH3Prompt } from "./h3_prompt.js";
 import { mountH3Toolbox } from "./h3_toolbox.js";
@@ -56,7 +57,7 @@ const h3Media = mountH3Media({
     target.classList.toggle("error", error);
   },
 });
-const kinds = { auto_image: "文生图 / 图生图", text_to_image: "文生图", image_to_image: "图生图", text_to_video: "文生视频", image_to_video: "图生视频", image_to_text: "图片反推" };
+const kinds = { auto_image: "文生图 / 图生图", text_to_image: "文生图", image_to_image: "图生图", text_to_video: "文生视频", image_to_video: "图生视频", video_to_video: "视频处理", image_to_text: "图片反推" };
 const loraCategories = { C: "人物", S: "风格", O: "其他" };
 const waiWorkflow = "WAI-Illustrious_T2I_AstrBot";
 const detailerWorkflow = "Detailer_V40_AstrBot";
@@ -81,6 +82,8 @@ const names = {
   MiniMax_H3_Seed_Final_AstrBot: "MiniMax H3 · 放大定稿",
   MiniMax_H3_Seed_Hunter_V3_AstrBot: "MiniMax H3 · Seed Hunter v3 完整版",
   MiniMax_H3_Dual_Continuation_AstrBot: "H3 双采接续",
+  MiniMax_H3_Motion_Transfer_AstrBot: "MiniMax H3 · 动作迁移",
+  Video_Depth_AstrBot: "视频转深度",
   PH3_Image_Edit_AstrBot: "PH3 图像编辑与生成",
   SDXL_Turbo_T2I_AstrBot: "SDXL Turbo",
 };
@@ -1090,9 +1093,16 @@ get("open-collage").addEventListener("click", async (event) => {
 get("collage-open-gallery").onclick = () => get("open-character-sheets").click();
 
 const queueMask = imageReviews.mask;
-mountVideos({
+const videos = mountVideos({
   get, bridge, showPanel, message, notify,
   canOpen: () => Boolean(studio && !loading && !get("save").disabled),
+});
+const videoTask = mountVideoTask({
+  host: get("queue-video-tool"), bridge, videos, encodeReference, magnify: imageReviews.magnify,
+  pickImage: (title, select) => imageReviews.pickResource("gallery", select, {
+    title: `选择${title}`, galleryScope: "video-task", gallery: "images/favourite",
+  }),
+  onChange: queueDraftSave,
 });
 
 function downloadJson(data, filename) {
@@ -2374,6 +2384,18 @@ function renderQueueJobs(id, jobs, empty) {
       detail.textContent = text;
       row.append(detail);
     }
+    if (job.video_previews?.length) {
+      const actions = document.createElement("div");
+      actions.className = "row-actions";
+      for (const { label, name, file } of job.video_previews) {
+        const preview = document.createElement("button");
+        preview.type = "button";
+        preview.textContent = label;
+        preview.onclick = () => videos.play({ name }, label, () => bridge.apiPost("studio/h3/media/preview", { file }));
+        actions.append(preview);
+      }
+      row.append(actions);
+    }
     list.append(row);
   }
 }
@@ -3034,6 +3056,9 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
   position.before(get("queue-h3-toolbox"));
   const toolbox = !isCommand && taskInputs.h3_toolbox;
   h3Toolbox.show(toolbox ? selectedName : null, toolbox);
+  const videoTool = !isCommand && taskInputs.video_tool;
+  videoTask.show(videoTool ? selectedName : null, videoTool);
+  get("queue-positive").placeholder = videoTool && taskInputs.positive ? "留空沿用工作流的默认提示词" : "";
   field("queue-positive", taskInputs.positive);
   field("queue-count", workflow?.kind !== "image_to_text");
   get("queue-add").textContent = workflow?.kind === "image_to_text" ? "开始反推" : "加入队列";
@@ -3428,6 +3453,7 @@ function saveRichTaskDraft(mode) {
     reference: imageReviews.referenceDraft(), controls, featureOverrides: taskFeatures.featureOverrides(), final,
     nsfw: get("queue-image-nsfw").checked, regional: taskFeatures.draft(),
     toolbox: mode === "simple" ? h3Toolbox.draft() : undefined, h3Media: h3Media.draft(),
+    videoTool: mode === "simple" ? videoTask.draft() : undefined,
   });
 }
 
@@ -3475,6 +3501,7 @@ async function restoreRichTaskDraft() {
       h3Media.restoreDraft(draft?.h3Media),
       mode === "simple" && h3Toolbox.restoreDraft(draft?.toolbox),
     ]);
+    if (mode === "simple") videoTask.restoreDraft(draft?.videoTool);
   } catch (error) {
     createTaskMessage(`部分任务草稿无法恢复：${error.message}`, true);
   } finally {
@@ -3657,7 +3684,7 @@ get("queue-form").addEventListener("submit", async (event) => {
   const preset = taskInputs.presets ? get("queue-preset").value : "";
   const positive = taskInputs.positive ? get("queue-positive").value : "";
   const workflow = queueWorkflow.value;
-  if (taskInputs.positive && !preset && !positive.trim() && !toolboxPayload.h3_toolbox?.picker?.refine_clip &&
+  if (taskInputs.positive && !taskInputs.video_tool && !preset && !positive.trim() && !toolboxPayload.h3_toolbox?.picker?.refine_clip &&
       ![advancedV40, detailerWorkflow, animaDetailerWorkflow].includes(workflow)) {
     createTaskMessage(taskInputs.presets ? "请填写正向提示词或选择预设。" : "请填写正向提示词。", true);
     return;
@@ -3705,13 +3732,14 @@ get("queue-form").addEventListener("submit", async (event) => {
       if (data.lora_sweep) throw new Error("多图输入请使用叠加 LoRA 模式，每张图一个任务。");
       if (queueMask()) throw new Error("多图输入请先移除单图遮罩，每张图片需使用各自的遮罩。");
     }
-    const [reference, controlnets, media, features] = await Promise.all([
+    const [reference, controlnets, media, features, videoSources] = await Promise.all([
       taskInputs.reference && !multiple ? queueReferencePayload(taskInputs.mask) : {},
       queueControlnetPayload(),
       h3Media.payload(),
       taskFeatures.payload(),
+      videoTask.payload(),
     ]);
-    const payload = {...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...features};
+    const payload = {...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...features, ...videoSources};
     return multiple ? files.map(file => async () => ({...payload, count: 1, ...await queueReferencePayload(false, file)})) : payload;
   }, get("queue-add"), (result) => {
     get("queue-image-nsfw").checked = false;

@@ -268,7 +268,9 @@ async def check_video_duration(instance):
 
     service = instance.service
     assert all(
-        bool(inputs["video_duration"]) == (workflow.is_video and not inputs["h3_toolbox"])
+        bool(inputs["video_duration"]) == (
+            workflow.is_video and not inputs["h3_toolbox"] and not inputs.get("video_tool")
+        )
         for workflow in service.workflows.values() if (inputs := instance.studio.task_inputs(workflow))
     )
     image = io.BytesIO()
@@ -1143,6 +1145,58 @@ async def check_shared_gallery_order(instance, context):
         remote.token = ""
 
 
+async def check_video_tools(instance, root):
+    from astrbot.api.web import PluginRequest, bind_request_context
+    from PIL import Image
+    from starlette.requests import Request
+
+    service, studio = instance.service, instance.studio
+    motion = "MiniMax_H3_Motion_Transfer_AstrBot"
+    depth = "Video_Depth_AstrBot"
+    assert [row["id"] for row in studio.task_inputs(service.workflows[motion])["video_tool"]["slots"]] == [
+        "rgb", "depth", "image1", "image2", "image3",
+    ]
+    assert "studio/queue/video-source" in {path for method, path in instance.remote_studio.routes if method == "POST"}
+
+    async def queue(data):
+        async def receive():
+            return {"type": "http.request", "body": json.dumps(data).encode()}
+        incoming = Request({"type": "http", "method": "POST", "path": "/studio/queue", "headers": [],
+                            "query_string": b""}, receive)
+        with bind_request_context(PluginRequest(incoming, username="test")):
+            return await studio.add_jobs()
+
+    image = io.BytesIO()
+    Image.new("RGB", (2, 2)).save(image, "PNG")
+    image = image.getvalue()
+    uploaded = "astrbot_bridge/astrbot_video_" + "a" * 64 + ".mp4"
+    video = root / "gallery.mp4"
+    video.write_bytes(b"\0\0\0\x18ftypisom")
+    selection = {"source": "comfyui", "name": "gallery.mp4", "version": "123"}
+    media = {"rgb": selection, "depth": uploaded, "image1": {"image": base64.b64encode(image).decode()},
+             "image2": {"id": "gallery", "state": "favourite"}}
+    with (
+        patch.object(service, "_run") as run,
+        patch.object(service.video_library, "file", return_value=video),
+        patch.object(service.image_reviews, "read", return_value=("gallery.png", image)) as read,
+        patch.object(service.client, "upload_video", new=AsyncMock(return_value=uploaded)) as upload_video,
+        patch.object(service.client, "upload_image", new=AsyncMock(side_effect=["first.png", "second.png"])),
+    ):
+        missing = await queue({"workflow": motion, "video_sources": {"rgb": selection}})
+        assert missing.status_code == 400 and not run.called and not upload_video.called
+        added = await queue({"workflow": motion, "video_sources": media})
+        assert added.status_code == 200, added.body
+        graph = run.call_args.args[1]
+        assert graph["5402"]["inputs"]["video"] == graph["6542"]["inputs"]["video"] == uploaded
+        assert graph["264"]["inputs"]["image"] == "first.png" and graph["6406"]["inputs"]["image"] == "second.png"
+        read.assert_called_once_with("gallery", True, service.client.max_image_bytes, state="favourite")
+        added = await queue({"workflow": depth, "video_sources": {"source": uploaded},
+                             "depth_method": "video_depth_anything"})
+        assert added.status_code == 200, added.body
+        assert run.call_args.args[2] == ["134"] and "126" not in run.call_args.args[1]
+    print("PASS: video task media validation, gallery selection, upload binding and depth method override")
+
+
 async def check(root, archive, core, *, anima_workspace=None, anima_schemas=None):
     os.environ["ASTRBOT_ROOT"] = str(root)
     plugins = root / "data" / "plugins"
@@ -1194,6 +1248,7 @@ async def check(root, archive, core, *, anima_workspace=None, anima_schemas=None
         assert not service.errors, service.errors
         await check_h3_final_inputs(instance)
         await check_video_duration(instance)
+        await check_video_tools(instance, root)
         await check_h3_toolbox(instance)
         await check_refinement_pairs(instance, root)
         await check_model_catalog(instance)

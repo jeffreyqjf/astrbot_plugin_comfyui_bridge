@@ -12,6 +12,7 @@ from .minimax_h3 import h3_v3_workflow
 from .parameter_layout import preserve_parameter_layout
 from .svi import svi_workflow
 from .v40 import V40_WORKFLOWS, remove_metadata_savers, upgrade_detailer, v40_workflow
+from .video_tools import video_tool_workflow
 from .workflow import (
     ADVANCED_V40_WORKFLOW,
     AIO_WORKFLOW,
@@ -19,6 +20,7 @@ from .workflow import (
     ANIMA_WORKFLOW,
     DETAILER_WORKFLOW,
     H3_DUAL,
+    H3_MOTION,
     H3_SEED_FINAL,
     H3_SEED_FULL,
     H3_SEED_HUNTER,
@@ -28,6 +30,8 @@ from .workflow import (
     SDXL_WORKFLOW,
     SVI_WORKFLOW,
     TOOLBOX_WORKFLOWS,
+    VIDEO_DEPTH,
+    VIDEO_TOOLS,
     WAI_WORKFLOW,
     Workflow,
     WorkflowError,
@@ -57,6 +61,8 @@ WORKFLOW_SHORT_NAMES = {
     H3_SEED_FINAL: "h3-final",
     H3_SEED_FULL: "h3-v3",
     H3_DUAL: "h3-dual",
+    H3_MOTION: "h3-motion",
+    VIDEO_DEPTH: "video-depth",
     PH3_IMAGE: "ph3",
     REVERSE_WORKFLOW: "reverse",
 }
@@ -106,6 +112,9 @@ def read_profile(path):
 
 
 def workflow_from_profile(name, data, mapping=None):
+    if name in VIDEO_TOOLS:
+        graph, settings = profile_parts(data)
+        return video_tool_workflow(name, graph, settings, mapping)
     if name in TOOLBOX_WORKFLOWS:
         graph, settings = profile_parts(data)
         return toolbox_workflow(name, graph, settings, mapping)

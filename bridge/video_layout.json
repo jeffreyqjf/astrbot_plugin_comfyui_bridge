@@ -9,9 +9,11 @@
     "wan22_lightning_long": "wan22_lightning_long_i2v"
   },
   "workflows": {
+    "MiniMax_H3_Motion_Transfer_AstrBot": "minimax_h3_motion_transfer",
     "MiniMax_H3_Seed_Final_AstrBot": "minimax_h3_seed_final",
     "MiniMax_H3_Seed_Hunter_AstrBot": "minimax_h3_seed_hunter",
     "MiniMax_H3_Seed_Hunter_V3_AstrBot": "minimax_h3_seed_hunter_v3",
+    "Video_Depth_AstrBot": "video_depth",
     "WAN22_I2V_AstrBot": "wan22_i2v",
     "WAN22_Lightning_Long_I2V_AstrBot": "wan22_lightning_long_i2v",
     "WAN22_SVI_I2V_AstrBot": "wan22_svi_i2v",

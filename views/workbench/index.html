@@ -957,6 +957,7 @@
                 </fieldset>
               </template>
               <small class="section-note">多批次会分别入队，任务可单独取消。提示词按原文提交，生成完成后自动归档。</small>
+              <section id="queue-video-tool" hidden aria-label="视频任务素材"></section>
               <footer><button type="submit" class="primary" id="queue-add">加入队列</button></footer>
             </form>
             <section id="queue-h3-prompt" class="h3-task-prompt wide" hidden aria-label="H3 提示词编辑器">
@@ -1199,6 +1200,22 @@
       </div>
     </div>
   </main>
+  <dialog id="task-video-picker" class="video-dialog" aria-labelledby="task-video-title">
+    <div class="panel-heading">
+      <h2 id="task-video-title">选择视频</h2>
+      <form method="dialog"><button autofocus>关闭</button></form>
+    </div>
+    <label class="field">视频来源<select id="task-video-scope">
+      <option value="generated">生成视频</option>
+      <option value="project">接续项目</option>
+    </select></label>
+    <div id="task-video-list"></div>
+    <footer class="row-actions">
+      <button type="button" id="task-video-prev" disabled>上一页</button>
+      <span id="task-video-status" role="status"></span>
+      <button type="button" id="task-video-next" disabled>下一页</button>
+    </footer>
+  </dialog>
   <dialog id="video-dialog" class="video-dialog" aria-labelledby="video-title">
     <h2 id="video-title"></h2>
     <video id="video-player" controls playsinline preload="metadata" hidden></video>

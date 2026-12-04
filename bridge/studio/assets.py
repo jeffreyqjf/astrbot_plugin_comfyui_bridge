@@ -4,7 +4,7 @@ from .. import PACKAGE_ROOT
 
 VIEW = PACKAGE_ROOT / "views" / "workbench"
 ASSETS = (
-    "page_memory.js", "task_memory.js",
+    "page_memory.js", "task_memory.js", "video_task.js",
     "style.css", "app.js", "image_review.js", "remote.js", "prompt_library.js", "mask_editor.js", "videos.js", "reverse_history.js", "model_catalog.js",
     "h3_media.js", "h3_media_transport.js", "h3_media_vendor.js", "h3_media_vendor.css", "h3_media_LICENSE.txt",
     "h3_prompt.js", "h3_prompt_transport.js", "h3_prompt_vendor.js", "h3_prompt_vendor.css", "h3_prompt_LICENSE.txt",

@@ -1,0 +1,1815 @@
+{
+  "prompt": {
+    "581": {
+      "inputs": {
+        "unet_name": "minimax_h3_fl2va_pruned_w6a8.safetensors",
+        "weight_dtype": "default"
+      },
+      "class_type": "UNETLoader",
+      "_meta": {
+        "title": "Load Diffusion Model",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "216": {
+      "inputs": {
+        "lora_name": "MiniMaxH3\\minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors",
+        "strength_model": 1,
+        "model": [
+          "581",
+          0
+        ]
+      },
+      "class_type": "LoraLoaderModelOnly",
+      "_meta": {
+        "title": "Load LoRA",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "682": {
+      "inputs": {
+        "shift_video": 12,
+        "shift_audio": 3,
+        "model": [
+          "216",
+          0
+        ]
+      },
+      "class_type": "MiniMaxH3SigmaShift",
+      "_meta": {
+        "title": "SigmaShift (12 / 3)",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "143": {
+      "inputs": {
+        "model": [
+          "682",
+          0
+        ]
+      },
+      "class_type": "MiniMaxH3MemoryEfficientSageAttentionPatch",
+      "_meta": {
+        "title": "SageAttention 补丁（默认启用）",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "213": {
+      "inputs": {
+        "attention": "comfy kitchen attention",
+        "model": [
+          "143",
+          0
+        ]
+      },
+      "class_type": "ModelAttentionBackend",
+      "_meta": {
+        "title": "Attention 后端（默认旁路，二选一）",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "5398": {
+      "inputs": {
+        "head_chunks": 2,
+        "model": [
+          "213",
+          0
+        ]
+      },
+      "class_type": "MiniMaxLowVRAMAttention",
+      "_meta": {
+        "title": "Low VRAM（默认旁路）",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "5399": {
+      "inputs": {
+        "chunks": 4,
+        "seq_threshold": 4096,
+        "model": [
+          "5398",
+          0
+        ]
+      },
+      "class_type": "MiniMaxChunkFeedForward",
+      "_meta": {
+        "title": "分块 FFN（默认旁路）",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "6538": {
+      "inputs": {
+        "max_resolution": 512,
+        "jpeg_quality": 80,
+        "suppress_default_preview": true,
+        "preview_frames": 1,
+        "preview_fps": 12,
+        "tiny_vae": "taeh3.safetensors",
+        "model": [
+          "5399",
+          0
+        ]
+      },
+      "class_type": "ModelPreviewOverrideKJ",
+      "_meta": {
+        "title": "采样预览（默认旁路）",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "582": {
+      "inputs": {
+        "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "type": "minimax",
+        "device": "default"
+      },
+      "class_type": "CLIPLoader",
+      "_meta": {
+        "title": "Load CLIP",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "583": {
+      "inputs": {
+        "vae_name": "minimax_h3_video_vae_int8_convrot.safetensors"
+      },
+      "class_type": "VAELoader",
+      "_meta": {
+        "title": "Load VAE",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "584": {
+      "inputs": {
+        "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+      },
+      "class_type": "VAELoader",
+      "_meta": {
+        "title": "Load VAE",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "7001": {
+      "inputs": {
+        "model_name": "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
+      },
+      "class_type": "LatentUpscaleModelLoader",
+      "_meta": {
+        "title": "3D Latent 放大模型（官方）",
+        "category": "01  模型 · b25-49 + Turbo8 · 3D 放大模型"
+      }
+    },
+    "264": {
+      "inputs": {
+        "image": ""
+      },
+      "class_type": "LoadImage",
+      "_meta": {
+        "title": "参考图 1",
+        "category": "02  参考图（首/循环同步）· 提示词 · 480p→704p 参数"
+      }
+    },
+    "6406": {
+      "inputs": {
+        "image": ""
+      },
+      "class_type": "LoadImage",
+      "_meta": {
+        "title": "参考图 2",
+        "category": "02  参考图（首/循环同步）· 提示词 · 480p→704p 参数"
+      }
+    },
+    "6419": {
+      "inputs": {
+        "image": ""
+      },
+      "class_type": "LoadImage",
+      "_meta": {
+        "title": "参考图 3（可选）",
+        "category": "02  参考图（首/循环同步）· 提示词 · 480p→704p 参数"
+      }
+    },
+    "138": {
+      "inputs": {
+        "value": ""
+      },
+      "class_type": "PrimitiveStringMultiline",
+      "_meta": {
+        "title": "提示词（注意：无音频参考，勿写 <Audio 1>）",
+        "category": "02  参考图（首/循环同步）· 提示词 · 480p→704p 参数"
+      }
+    },
+    "6699": {
+      "inputs": {
+        "value": 480
+      },
+      "class_type": "INTConstant",
+      "_meta": {
+        "title": "一采宽度",
+        "category": "02  参考图（首/循环同步）· 提示词 · 480p→704p 参数"
+      }
+    },
+    "6700": {
+      "inputs": {
+        "value": 864
+      },
+      "class_type": "INTConstant",
+      "_meta": {
+        "title": "一采高度",
+        "category": "02  参考图（首/循环同步）· 提示词 · 480p→704p 参数"
+      }
+    },
+    "7002": {
+      "inputs": {
+        "value": 704
+      },
+      "class_type": "INTConstant",
+      "_meta": {
+        "title": "二采宽度",
+        "category": "02  参考图（首/循环同步）· 提示词 · 480p→704p 参数"
+      }
+    },
+    "7003": {
+      "inputs": {
+        "value": 1280
+      },
+      "class_type": "INTConstant",
+      "_meta": {
+        "title": "二采高度",
+        "category": "02  参考图（首/循环同步）· 提示词 · 480p→704p 参数"
+      }
+    },
+    "6002": {
+      "inputs": {
+        "value": 124
+      },
+      "class_type": "INTConstant",
+      "_meta": {
+        "title": "INT Constant",
+        "category": "02  参考图（首/循环同步）· 提示词 · 480p→704p 参数"
+      }
+    },
+    "5402": {
+      "inputs": {
+        "video": "",
+        "force_rate": 24,
+        "frame_load_cap": 0,
+        "skip_first_frames": 0,
+        "select_every_nth": 1,
+        "format": "None",
+        "custom_width": [
+          "6699",
+          0
+        ],
+        "custom_height": [
+          "6700",
+          0
+        ]
+      },
+      "class_type": "VHS_LoadVideo",
+      "_meta": {
+        "title": "RGB 原视频",
+        "category": "03  参考视频 · RGB / Depth 同步 480×864"
+      }
+    },
+    "6542": {
+      "inputs": {
+        "video": "",
+        "force_rate": 24,
+        "frame_load_cap": 0,
+        "skip_first_frames": 0,
+        "select_every_nth": 1,
+        "format": "None",
+        "custom_width": [
+          "6699",
+          0
+        ],
+        "custom_height": [
+          "6700",
+          0
+        ]
+      },
+      "class_type": "VHS_LoadVideo",
+      "_meta": {
+        "title": "深度视频",
+        "category": "03  参考视频 · RGB / Depth 同步 480×864"
+      }
+    },
+    "6420": {
+      "inputs": {
+        "image": [
+          "5402",
+          0
+        ]
+      },
+      "class_type": "GetImageSize",
+      "_meta": {
+        "title": "Get Image Size",
+        "category": "03  参考视频 · RGB / Depth 同步 480×864"
+      }
+    },
+    "6426": {
+      "inputs": {
+        "start": 0,
+        "length": 124,
+        "image": [
+          "5402",
+          0
+        ]
+      },
+      "class_type": "ImageFromBatch+",
+      "_meta": {
+        "title": "🔧 Image From Batch",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "6428": {
+      "inputs": {
+        "size": 124,
+        "method": "repeat last",
+        "image": [
+          "6426",
+          0
+        ]
+      },
+      "class_type": "ImageExpandBatch+",
+      "_meta": {
+        "title": "🔧 Image Expand Batch",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "6427": {
+      "inputs": {
+        "start": 0,
+        "length": 124,
+        "image": [
+          "6542",
+          0
+        ]
+      },
+      "class_type": "ImageFromBatch+",
+      "_meta": {
+        "title": "🔧 Image From Batch",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "6429": {
+      "inputs": {
+        "size": 124,
+        "method": "repeat last",
+        "image": [
+          "6427",
+          0
+        ]
+      },
+      "class_type": "ImageExpandBatch+",
+      "_meta": {
+        "title": "🔧 Image Expand Batch",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "261": {
+      "inputs": {
+        "ref_image_size": "match",
+        "clip": [
+          "582",
+          0
+        ],
+        "prompt": [
+          "138",
+          0
+        ],
+        "width": [
+          "6699",
+          0
+        ],
+        "height": [
+          "6700",
+          0
+        ],
+        "length": [
+          "6002",
+          0
+        ],
+        "vae": [
+          "583",
+          0
+        ],
+        "audio_vae": [
+          "584",
+          0
+        ],
+        "ref_images.ref_image_0": [
+          "264",
+          0
+        ],
+        "ref_images.ref_image_1": [
+          "6406",
+          0
+        ],
+        "ref_images.ref_image_2": [
+          "6419",
+          0
+        ],
+        "ref_videos.ref_video_0": [
+          "6428",
+          0
+        ],
+        "ref_videos.ref_video_1": [
+          "6429",
+          0
+        ]
+      },
+      "class_type": "MiniMaxH3ReferenceToVideo",
+      "_meta": {
+        "title": "H3 Ref2VA · 首段参考（音频不送入模型）",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "6548": {
+      "inputs": {
+        "noise_seed": 869608904090192
+      },
+      "class_type": "RandomNoise",
+      "_meta": {
+        "title": "首段一采种子",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "6549": {
+      "inputs": {
+        "model": [
+          "6538",
+          0
+        ],
+        "conditioning": [
+          "261",
+          0
+        ]
+      },
+      "class_type": "BasicGuider",
+      "_meta": {
+        "title": "Basic Guider",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "6411": {
+      "inputs": {
+        "sampler_name": "euler"
+      },
+      "class_type": "KSamplerSelect",
+      "_meta": {
+        "title": "KSamplerSelect",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "6409": {
+      "inputs": {
+        "scheduler": "simple",
+        "steps": 6,
+        "denoise": 1,
+        "model": [
+          "6538",
+          0
+        ]
+      },
+      "class_type": "BasicScheduler",
+      "_meta": {
+        "title": "BasicScheduler",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "6552": {
+      "inputs": {
+        "noise": [
+          "6548",
+          0
+        ],
+        "guider": [
+          "6549",
+          0
+        ],
+        "sampler": [
+          "6411",
+          0
+        ],
+        "sigmas": [
+          "6409",
+          0
+        ],
+        "latent_image": [
+          "261",
+          1
+        ]
+      },
+      "class_type": "SamplerCustomAdvanced",
+      "_meta": {
+        "title": "SamplerCustomAdvanced",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "7010": {
+      "inputs": {
+        "model": [
+          "7001",
+          0
+        ],
+        "samples": [
+          "6552",
+          0
+        ],
+        "width": [
+          "7002",
+          0
+        ],
+        "height": [
+          "7003",
+          0
+        ]
+      },
+      "class_type": "MiniMaxH3LatentUpscaleWithModel",
+      "_meta": {
+        "title": "首段 3D Latent 放大 (→ 704×1280)",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "7011": {
+      "inputs": {
+        "noise_seed": 869608904090193
+      },
+      "class_type": "RandomNoise",
+      "_meta": {
+        "title": "首段二采种子",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "7012": {
+      "inputs": {
+        "scheduler": "simple",
+        "steps": 8,
+        "denoise": 0.7,
+        "model": [
+          "6538",
+          0
+        ]
+      },
+      "class_type": "BasicScheduler",
+      "_meta": {
+        "title": "BasicScheduler",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "7013": {
+      "inputs": {
+        "noise": [
+          "7011",
+          0
+        ],
+        "guider": [
+          "6549",
+          0
+        ],
+        "sampler": [
+          "6411",
+          0
+        ],
+        "sigmas": [
+          "7012",
+          0
+        ],
+        "latent_image": [
+          "7010",
+          0
+        ]
+      },
+      "class_type": "SamplerCustomAdvanced",
+      "_meta": {
+        "title": "SamplerCustomAdvanced",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "6105": {
+      "inputs": {
+        "samples": [
+          "7013",
+          0
+        ],
+        "vae": [
+          "583",
+          0
+        ]
+      },
+      "class_type": "VAEDecode",
+      "_meta": {
+        "title": "VAE Decode",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "6533": {
+      "inputs": {
+        "frame_rate": 24,
+        "loop_count": 0,
+        "filename_prefix": "videos/minimax_h3_motion_transfer/second_pass_preview",
+        "format": "video/h264-mp4",
+        "pingpong": false,
+        "save_output": false,
+        "images": [
+          "6105",
+          0
+        ],
+        "audio": [
+          "5402",
+          2
+        ],
+        "pix_fmt": "yuv420p",
+        "crf": 19,
+        "save_metadata": false,
+        "trim_to_audio": false
+      },
+      "class_type": "VHS_VideoCombine",
+      "_meta": {
+        "title": "第一轮二采",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "6421": {
+      "inputs": {
+        "b": 124,
+        "operation": "subtract",
+        "a": [
+          "6420",
+          2
+        ]
+      },
+      "class_type": "easy mathInt",
+      "_meta": {
+        "title": "easy mathInt",
+        "category": "05  自动循环 · 分段定位与三路状态启动"
+      }
+    },
+    "6422": {
+      "inputs": {
+        "b": 101,
+        "operation": "add",
+        "a": [
+          "6421",
+          0
+        ]
+      },
+      "class_type": "easy mathInt",
+      "_meta": {
+        "title": "easy mathInt",
+        "category": "05  自动循环 · 分段定位与三路状态启动"
+      }
+    },
+    "6423": {
+      "inputs": {
+        "b": 102,
+        "operation": "divide",
+        "a": [
+          "6422",
+          0
+        ]
+      },
+      "class_type": "easy mathInt",
+      "_meta": {
+        "title": "easy mathInt",
+        "category": "05  自动循环 · 分段定位与三路状态启动"
+      }
+    },
+    "6424": {
+      "inputs": {
+        "op": "Max",
+        "b": 1,
+        "a": [
+          "6423",
+          0
+        ]
+      },
+      "class_type": "CM_IntBinaryOperation",
+      "_meta": {
+        "title": "IntBinaryOperation",
+        "category": "05  自动循环 · 分段定位与三路状态启动"
+      }
+    },
+    "6425": {
+      "inputs": {
+        "comparison": "a > b",
+        "a": [
+          "6420",
+          2
+        ],
+        "b": [
+          "6002",
+          0
+        ]
+      },
+      "class_type": "easy compare",
+      "_meta": {
+        "title": "easy compare",
+        "category": "05  自动循环 · 分段定位与三路状态启动"
+      }
+    },
+    "6432": {
+      "inputs": {
+        "total": [
+          "6424",
+          0
+        ],
+        "initial_value1": [
+          "6105",
+          0
+        ],
+        "initial_value2": [
+          "6552",
+          0
+        ],
+        "initial_value3": [
+          "7013",
+          0
+        ]
+      },
+      "class_type": "easy forLoopStart",
+      "_meta": {
+        "title": "For Loop Start",
+        "category": "05  自动循环 · 分段定位与三路状态启动"
+      }
+    },
+    "6433": {
+      "inputs": {
+        "b": 1,
+        "operation": "add",
+        "a": [
+          "6432",
+          1
+        ]
+      },
+      "class_type": "easy mathInt",
+      "_meta": {
+        "title": "easy mathInt",
+        "category": "05  自动循环 · 分段定位与三路状态启动"
+      }
+    },
+    "6434": {
+      "inputs": {
+        "b": 102,
+        "operation": "multiply",
+        "a": [
+          "6433",
+          0
+        ]
+      },
+      "class_type": "easy mathInt",
+      "_meta": {
+        "title": "easy mathInt",
+        "category": "05  自动循环 · 分段定位与三路状态启动"
+      }
+    },
+    "6435": {
+      "inputs": {
+        "length": 124,
+        "image": [
+          "5402",
+          0
+        ],
+        "start": [
+          "6434",
+          0
+        ]
+      },
+      "class_type": "ImageFromBatch+",
+      "_meta": {
+        "title": "🔧 Image From Batch",
+        "category": "06  本轮 RGB / Depth 5秒切片（音频不送入模型）"
+      }
+    },
+    "6437": {
+      "inputs": {
+        "size": 124,
+        "method": "repeat last",
+        "image": [
+          "6435",
+          0
+        ]
+      },
+      "class_type": "ImageExpandBatch+",
+      "_meta": {
+        "title": "🔧 Image Expand Batch",
+        "category": "06  本轮 RGB / Depth 5秒切片（音频不送入模型）"
+      }
+    },
+    "6436": {
+      "inputs": {
+        "length": 124,
+        "image": [
+          "6542",
+          0
+        ],
+        "start": [
+          "6434",
+          0
+        ]
+      },
+      "class_type": "ImageFromBatch+",
+      "_meta": {
+        "title": "🔧 Image From Batch",
+        "category": "06  本轮 RGB / Depth 5秒切片（音频不送入模型）"
+      }
+    },
+    "6438": {
+      "inputs": {
+        "size": 124,
+        "method": "repeat last",
+        "image": [
+          "6436",
+          0
+        ]
+      },
+      "class_type": "ImageExpandBatch+",
+      "_meta": {
+        "title": "🔧 Image Expand Batch",
+        "category": "06  本轮 RGB / Depth 5秒切片（音频不送入模型）"
+      }
+    },
+    "6001": {
+      "inputs": {
+        "ref_image_size": "match",
+        "clip": [
+          "582",
+          0
+        ],
+        "prompt": [
+          "138",
+          0
+        ],
+        "width": [
+          "6699",
+          0
+        ],
+        "height": [
+          "6700",
+          0
+        ],
+        "length": [
+          "6002",
+          0
+        ],
+        "vae": [
+          "583",
+          0
+        ],
+        "audio_vae": [
+          "584",
+          0
+        ],
+        "ref_images.ref_image_0": [
+          "264",
+          0
+        ],
+        "ref_images.ref_image_1": [
+          "6406",
+          0
+        ],
+        "ref_images.ref_image_2": [
+          "6419",
+          0
+        ],
+        "ref_videos.ref_video_0": [
+          "6437",
+          0
+        ],
+        "ref_videos.ref_video_1": [
+          "6438",
+          0
+        ]
+      },
+      "class_type": "MiniMaxH3ReferenceToVideo",
+      "_meta": {
+        "title": "H3 Ref2VA · 本轮参考（音频不送入模型）",
+        "category": "06  本轮 RGB / Depth 5秒切片（音频不送入模型）"
+      }
+    },
+    "6561": {
+      "inputs": {
+        "av_latent": [
+          "6432",
+          3
+        ]
+      },
+      "class_type": "LTXVSeparateAVLatent",
+      "_meta": {
+        "title": "上一轮一采低清 · 分离",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6562": {
+      "inputs": {
+        "av_latent": [
+          "6001",
+          1
+        ]
+      },
+      "class_type": "LTXVSeparateAVLatent",
+      "_meta": {
+        "title": "本轮一采空 AV · 分离",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6563": {
+      "inputs": {
+        "dim": "t",
+        "index": -7,
+        "amount": 7,
+        "samples": [
+          "6561",
+          0
+        ]
+      },
+      "class_type": "LatentCut",
+      "_meta": {
+        "title": "旧低清视频尾 (7 token)",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6564": {
+      "inputs": {
+        "dim": "t",
+        "index": 7,
+        "amount": 16384,
+        "samples": [
+          "6562",
+          0
+        ]
+      },
+      "class_type": "LatentCut",
+      "_meta": {
+        "title": "新低清视频区 (30 token)",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6566": {
+      "inputs": {
+        "dim": "x",
+        "index": -37,
+        "amount": 37,
+        "samples": [
+          "6561",
+          1
+        ]
+      },
+      "class_type": "LatentCut",
+      "_meta": {
+        "title": "旧低清音频尾 (37 tick)",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6567": {
+      "inputs": {
+        "dim": "x",
+        "index": 37,
+        "amount": 16384,
+        "samples": [
+          "6562",
+          1
+        ]
+      },
+      "class_type": "LatentCut",
+      "_meta": {
+        "title": "新低清音频区 (170 tick)",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6565": {
+      "inputs": {
+        "dim": "t",
+        "samples1": [
+          "6563",
+          0
+        ],
+        "samples2": [
+          "6564",
+          0
+        ]
+      },
+      "class_type": "LatentConcat",
+      "_meta": {
+        "title": "一采视频拼接 (7+30)",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6568": {
+      "inputs": {
+        "dim": "x",
+        "samples1": [
+          "6566",
+          0
+        ],
+        "samples2": [
+          "6567",
+          0
+        ]
+      },
+      "class_type": "LatentConcat",
+      "_meta": {
+        "title": "一采音频拼接 (37+170)",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6577": {
+      "inputs": {
+        "samples": [
+          "6565",
+          0
+        ],
+        "mask": [
+          "6576",
+          0
+        ]
+      },
+      "class_type": "SetLatentNoiseMask",
+      "_meta": {
+        "title": "Set Latent Noise Mask",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6581": {
+      "inputs": {
+        "samples": [
+          "6568",
+          0
+        ],
+        "mask": [
+          "6580",
+          0
+        ]
+      },
+      "class_type": "SetLatentNoiseMask",
+      "_meta": {
+        "title": "Set Latent Noise Mask",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6582": {
+      "inputs": {
+        "video_latent": [
+          "6577",
+          0
+        ],
+        "audio_latent": [
+          "6581",
+          0
+        ]
+      },
+      "class_type": "LTXVConcatAVLatent",
+      "_meta": {
+        "title": "合并一采 Masked AV",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6555": {
+      "inputs": {
+        "noise_seed": 355783235726411
+      },
+      "class_type": "RandomNoise",
+      "_meta": {
+        "title": "后续段一采种子",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6554": {
+      "inputs": {
+        "model": [
+          "6538",
+          0
+        ],
+        "conditioning": [
+          "6001",
+          0
+        ]
+      },
+      "class_type": "BasicGuider",
+      "_meta": {
+        "title": "Basic Guider",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6416": {
+      "inputs": {
+        "sampler_name": "euler"
+      },
+      "class_type": "KSamplerSelect",
+      "_meta": {
+        "title": "KSamplerSelect",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6414": {
+      "inputs": {
+        "scheduler": "simple",
+        "steps": 6,
+        "denoise": 1,
+        "model": [
+          "6538",
+          0
+        ]
+      },
+      "class_type": "BasicScheduler",
+      "_meta": {
+        "title": "BasicScheduler",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6553": {
+      "inputs": {
+        "noise": [
+          "6555",
+          0
+        ],
+        "guider": [
+          "6554",
+          0
+        ],
+        "sampler": [
+          "6416",
+          0
+        ],
+        "sigmas": [
+          "6414",
+          0
+        ],
+        "latent_image": [
+          "6582",
+          0
+        ]
+      },
+      "class_type": "SamplerCustomAdvanced",
+      "_meta": {
+        "title": "SamplerCustomAdvanced",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "7020": {
+      "inputs": {
+        "model": [
+          "7001",
+          0
+        ],
+        "samples": [
+          "6553",
+          0
+        ],
+        "width": [
+          "7002",
+          0
+        ],
+        "height": [
+          "7003",
+          0
+        ]
+      },
+      "class_type": "MiniMaxH3LatentUpscaleWithModel",
+      "_meta": {
+        "title": "本轮 3D Latent 放大",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6569": {
+      "inputs": {
+        "value": 0,
+        "width": 1,
+        "height": 1
+      },
+      "class_type": "SolidMask",
+      "_meta": {
+        "title": "Create Solid Mask",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6570": {
+      "inputs": {
+        "mask": [
+          "6569",
+          0
+        ]
+      },
+      "class_type": "MaskToImage",
+      "_meta": {
+        "title": "Convert Mask to Image",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6571": {
+      "inputs": {
+        "amount": 7,
+        "image": [
+          "6570",
+          0
+        ]
+      },
+      "class_type": "RepeatImageBatch",
+      "_meta": {
+        "title": "Repeat Image Batch",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6572": {
+      "inputs": {
+        "value": 1,
+        "width": 1,
+        "height": 1
+      },
+      "class_type": "SolidMask",
+      "_meta": {
+        "title": "Create Solid Mask",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6573": {
+      "inputs": {
+        "mask": [
+          "6572",
+          0
+        ]
+      },
+      "class_type": "MaskToImage",
+      "_meta": {
+        "title": "Convert Mask to Image",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6574": {
+      "inputs": {
+        "amount": 30,
+        "image": [
+          "6573",
+          0
+        ]
+      },
+      "class_type": "RepeatImageBatch",
+      "_meta": {
+        "title": "Repeat Image Batch",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6575": {
+      "inputs": {
+        "image1": [
+          "6571",
+          0
+        ],
+        "image2": [
+          "6574",
+          0
+        ]
+      },
+      "class_type": "ImageBatch",
+      "_meta": {
+        "title": "Batch Images (DEPRECATED)",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6576": {
+      "inputs": {
+        "channel": "red",
+        "image": [
+          "6575",
+          0
+        ]
+      },
+      "class_type": "ImageToMask",
+      "_meta": {
+        "title": "Convert Image to Mask",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6578": {
+      "inputs": {
+        "value": 1,
+        "width": 207,
+        "height": 2
+      },
+      "class_type": "SolidMask",
+      "_meta": {
+        "title": "Create Solid Mask",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6579": {
+      "inputs": {
+        "value": 1,
+        "width": 37,
+        "height": 2
+      },
+      "class_type": "SolidMask",
+      "_meta": {
+        "title": "Create Solid Mask",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "6580": {
+      "inputs": {
+        "x": 0,
+        "y": 0,
+        "operation": "subtract",
+        "destination": [
+          "6578",
+          0
+        ],
+        "source": [
+          "6579",
+          0
+        ]
+      },
+      "class_type": "MaskComposite",
+      "_meta": {
+        "title": "Combine Masks",
+        "category": "07  流A · 一采低清尾巴接续 + 采样 (480p 6步) + 3D放大"
+      }
+    },
+    "7031": {
+      "inputs": {
+        "av_latent": [
+          "6432",
+          4
+        ]
+      },
+      "class_type": "LTXVSeparateAVLatent",
+      "_meta": {
+        "title": "上一轮二采高清 · 分离",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7032": {
+      "inputs": {
+        "av_latent": [
+          "7020",
+          0
+        ]
+      },
+      "class_type": "LTXVSeparateAVLatent",
+      "_meta": {
+        "title": "本轮放大 704p AV · 分离",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7033": {
+      "inputs": {
+        "dim": "t",
+        "index": -7,
+        "amount": 7,
+        "samples": [
+          "7031",
+          0
+        ]
+      },
+      "class_type": "LatentCut",
+      "_meta": {
+        "title": "旧高清视频尾 (7 token)",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7034": {
+      "inputs": {
+        "dim": "t",
+        "index": 7,
+        "amount": 16384,
+        "samples": [
+          "7032",
+          0
+        ]
+      },
+      "class_type": "LatentCut",
+      "_meta": {
+        "title": "新放大视频区 (30 token)",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7037": {
+      "inputs": {
+        "dim": "x",
+        "index": -37,
+        "amount": 37,
+        "samples": [
+          "7031",
+          1
+        ]
+      },
+      "class_type": "LatentCut",
+      "_meta": {
+        "title": "旧高清音频尾 (37 tick)",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7038": {
+      "inputs": {
+        "dim": "x",
+        "index": 37,
+        "amount": 16384,
+        "samples": [
+          "7032",
+          1
+        ]
+      },
+      "class_type": "LatentCut",
+      "_meta": {
+        "title": "新放大音频区 (170 tick)",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7035": {
+      "inputs": {
+        "dim": "t",
+        "samples1": [
+          "7033",
+          0
+        ],
+        "samples2": [
+          "7034",
+          0
+        ]
+      },
+      "class_type": "LatentConcat",
+      "_meta": {
+        "title": "二采高清视频拼接 (7+30)",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7039": {
+      "inputs": {
+        "dim": "x",
+        "samples1": [
+          "7037",
+          0
+        ],
+        "samples2": [
+          "7038",
+          0
+        ]
+      },
+      "class_type": "LatentConcat",
+      "_meta": {
+        "title": "二采音频拼接 (37+170)",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7036": {
+      "inputs": {
+        "samples": [
+          "7035",
+          0
+        ],
+        "mask": [
+          "6576",
+          0
+        ]
+      },
+      "class_type": "SetLatentNoiseMask",
+      "_meta": {
+        "title": "Set Latent Noise Mask",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7040": {
+      "inputs": {
+        "samples": [
+          "7039",
+          0
+        ],
+        "mask": [
+          "6580",
+          0
+        ]
+      },
+      "class_type": "SetLatentNoiseMask",
+      "_meta": {
+        "title": "Set Latent Noise Mask",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7041": {
+      "inputs": {
+        "video_latent": [
+          "7036",
+          0
+        ],
+        "audio_latent": [
+          "7040",
+          0
+        ]
+      },
+      "class_type": "LTXVConcatAVLatent",
+      "_meta": {
+        "title": "合并二采高清 Masked AV",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7042": {
+      "inputs": {
+        "noise_seed": 355783235726412
+      },
+      "class_type": "RandomNoise",
+      "_meta": {
+        "title": "后续段二采种子",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7043": {
+      "inputs": {
+        "scheduler": "simple",
+        "steps": 8,
+        "denoise": 0.7,
+        "model": [
+          "6538",
+          0
+        ]
+      },
+      "class_type": "BasicScheduler",
+      "_meta": {
+        "title": "BasicScheduler",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "7044": {
+      "inputs": {
+        "noise": [
+          "7042",
+          0
+        ],
+        "guider": [
+          "6554",
+          0
+        ],
+        "sampler": [
+          "6416",
+          0
+        ],
+        "sigmas": [
+          "7043",
+          0
+        ],
+        "latent_image": [
+          "7041",
+          0
+        ]
+      },
+      "class_type": "SamplerCustomAdvanced",
+      "_meta": {
+        "title": "SamplerCustomAdvanced",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "6255": {
+      "inputs": {
+        "samples": [
+          "7044",
+          0
+        ],
+        "vae": [
+          "583",
+          0
+        ]
+      },
+      "class_type": "VAEDecode",
+      "_meta": {
+        "title": "VAE Decode",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "6536": {
+      "inputs": {
+        "batch_index": 22,
+        "length": 102,
+        "image": [
+          "6255",
+          0
+        ]
+      },
+      "class_type": "ImageFromBatch",
+      "_meta": {
+        "title": "Get Image from Batch",
+        "category": "08  流B · 二采高清尾巴接续 + 采样 (704p 4步 0.7) + 去重叠"
+      }
+    },
+    "6442": {
+      "inputs": {
+        "image1": [
+          "6432",
+          2
+        ],
+        "image2": [
+          "6536",
+          0
+        ]
+      },
+      "class_type": "ImageBatch",
+      "_meta": {
+        "title": "Batch Images (DEPRECATED)",
+        "category": "09  累积 · 三路状态回写"
+      }
+    },
+    "6444": {
+      "inputs": {
+        "flow": [
+          "6432",
+          0
+        ],
+        "initial_value1": [
+          "6442",
+          0
+        ],
+        "initial_value2": [
+          "6553",
+          0
+        ],
+        "initial_value3": [
+          "7044",
+          0
+        ]
+      },
+      "class_type": "easy forLoopEnd",
+      "_meta": {
+        "title": "For Loop End",
+        "category": "09  累积 · 三路状态回写"
+      }
+    },
+    "6445": {
+      "inputs": {
+        "boolean": [
+          "6425",
+          0
+        ],
+        "on_true": [
+          "6444",
+          0
+        ],
+        "on_false": [
+          "6105",
+          0
+        ]
+      },
+      "class_type": "easy ifElse",
+      "_meta": {
+        "title": "按源长度选择（单段 vs 多段）",
+        "category": "10  源长度裁切 · 原声直连 · 高清成片"
+      }
+    },
+    "6447": {
+      "inputs": {
+        "start": 0,
+        "image": [
+          "6445",
+          0
+        ],
+        "length": [
+          "6420",
+          2
+        ]
+      },
+      "class_type": "ImageFromBatch+",
+      "_meta": {
+        "title": "🔧 Image From Batch",
+        "category": "10  源长度裁切 · 原声直连 · 高清成片"
+      }
+    },
+    "6300": {
+      "inputs": {
+        "fps": 24,
+        "bit_depth": "auto",
+        "color_space": "sRGB",
+        "chroma_subsampling": "none",
+        "codec": "none",
+        "images": [
+          "6447",
+          0
+        ],
+        "audio": [
+          "6450",
+          0
+        ]
+      },
+      "class_type": "CreateVideo",
+      "_meta": {
+        "title": "合成视频 (704p · 24fps · 原声)",
+        "category": "10  源长度裁切 · 原声直连 · 高清成片"
+      }
+    },
+    "6303": {
+      "inputs": {
+        "filename_prefix": "videos/minimax_h3_motion_transfer/motion_transfer",
+        "format": "mp4",
+        "codec": "auto",
+        "video": [
+          "6300",
+          0
+        ],
+        "format.codec": "h264",
+        "format.codec.encoding": "auto"
+      },
+      "class_type": "SaveVideo",
+      "_meta": {
+        "title": "保存完整高清成片",
+        "category": "10  源长度裁切 · 原声直连 · 高清成片"
+      }
+    },
+    "6448": {
+      "inputs": {
+        "a": [
+          "6420",
+          2
+        ]
+      },
+      "class_type": "CM_IntToFloat",
+      "_meta": {
+        "title": "IntToFloat",
+        "category": "10  源长度裁切 · 原声直连 · 高清成片"
+      }
+    },
+    "6449": {
+      "inputs": {
+        "op": "Div",
+        "b": 24,
+        "a": [
+          "6448",
+          0
+        ]
+      },
+      "class_type": "CM_FloatBinaryOperation",
+      "_meta": {
+        "title": "FloatBinaryOperation",
+        "category": "10  源长度裁切 · 原声直连 · 高清成片"
+      }
+    },
+    "6450": {
+      "inputs": {
+        "start_index": 0,
+        "audio": [
+          "5402",
+          2
+        ],
+        "duration": [
+          "6449",
+          0
+        ]
+      },
+      "class_type": "TrimAudioDuration",
+      "_meta": {
+        "title": "原声音频 · 裁回源时长",
+        "category": "10  源长度裁切 · 原声直连 · 高清成片"
+      }
+    },
+    "8083": {
+      "inputs": {
+        "samples": [
+          "6552",
+          0
+        ],
+        "vae": [
+          "583",
+          0
+        ]
+      },
+      "class_type": "VAEDecode",
+      "_meta": {
+        "title": "VAE Decode",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    },
+    "8084": {
+      "inputs": {
+        "frame_rate": 24,
+        "loop_count": 0,
+        "filename_prefix": "videos/minimax_h3_motion_transfer/first_pass_preview",
+        "format": "video/h264-mp4",
+        "pingpong": false,
+        "save_output": false,
+        "images": [
+          "8083",
+          0
+        ],
+        "audio": [
+          "5402",
+          2
+        ],
+        "pix_fmt": "yuv420p",
+        "crf": 19,
+        "save_metadata": false,
+        "trim_to_audio": false
+      },
+      "class_type": "VHS_VideoCombine",
+      "_meta": {
+        "title": "第一轮一采",
+        "category": "04  首段双采（480p 6步 → 3D放大 → 704p 4步 0.7）"
+      }
+    }
+  },
+  "astrbot": {
+    "video_tools": {
+      "sage_attention": true,
+      "attention_backend": false,
+      "low_vram": true,
+      "chunk_ffn": true,
+      "sampling_preview": false,
+      "first_pass_preview": true,
+      "second_pass_preview": true
+    }
+  }
+}

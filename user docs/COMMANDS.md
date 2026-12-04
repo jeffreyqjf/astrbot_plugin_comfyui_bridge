@@ -1,6 +1,8 @@
 # QQ 指令集
 
-适用插件 v5.6.0。v4.x 的指令和工作流简称可继续使用。
+适用插件 v6.0.0。v4.x 和 v5.x 的指令和工作流简称可继续使用。
+
+`h3-motion` 和 `video-depth` 可用 `/comfy wf check 简称` 检查工作流节点，素材选择与任务提交在工作台「新建任务 → 简易添加」完成。
 
 MiniMax H3 用 `/comfy gen --wf h3 --seed 1000 描述` 生成三个候选。选定后用 `--wf h3-final` 和候选的实际种子定稿。两条工作流都可附一张参考图。[使用教程](MINIMAX_H3_SEED_HUNTER.md)
 

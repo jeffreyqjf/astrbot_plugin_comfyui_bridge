@@ -38,14 +38,14 @@ export function mountVideos({ get, bridge, showPanel, message, notify, canOpen }
     status.hidden = !text;
   }
 
-  async function play(item, title) {
+  async function play(item, title, load) {
     const current = ++playing;
     get("video-title").textContent = title;
     mediaStatus("正在打开视频…");
     dialog.showModal();
     try {
       const { source, name, version } = item;
-      const { src } = await bridge.apiPost("studio/videos/play", { source, name, version });
+      const { src } = await (load ? load() : bridge.apiPost("studio/videos/play", { source, name, version }));
       if (current !== playing || !dialog.open) return;
       const media = item.name.toLowerCase().endsWith(".gif") ? animation : player;
       media.hidden = false;
@@ -74,12 +74,12 @@ export function mountVideos({ get, bridge, showPanel, message, notify, canOpen }
     player.hidden = animation.hidden = true;
   });
 
-  function row(item) {
+  function row(item, currentScope = scope, choose = null) {
     const article = document.createElement("article");
     article.className = "video-row";
     const details = document.createElement("div");
     const title = document.createElement("strong");
-    const project = scope === "project";
+    const project = currentScope === "project";
     title.textContent = project ? `${item.shot} · ${item.stage || "单采"}` : item.name;
     const info = document.createElement("small");
     const source = project ? item.project : (item.source.startsWith("output/")
@@ -93,7 +93,15 @@ export function mountVideos({ get, bridge, showPanel, message, notify, canOpen }
     open.textContent = "播放";
     open.addEventListener("click", () => play(item, title.textContent));
     actions.append(open);
-    if (!project) {
+    if (choose) {
+      const select = document.createElement("button");
+      select.type = "button";
+      select.className = "primary";
+      select.textContent = "使用";
+      select.setAttribute("aria-label", `使用 ${title.textContent}`);
+      select.onclick = () => choose(item);
+      actions.append(select);
+    } else if (!project) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "删除";
@@ -121,7 +129,7 @@ export function mountVideos({ get, bridge, showPanel, message, notify, canOpen }
       page = data.page;
       savePage(memoryKey, page);
       pages = data.pages;
-      list.replaceChildren(...data.videos.map(row));
+      list.replaceChildren(...data.videos.map(item => row(item)));
       empty.textContent = scope === "project" ? "暂无可查看的接续项目视频。" : "暂无普通视频。";
       empty.hidden = data.videos.length > 0;
       pageLabel.textContent = data.videos.length ? `第 ${page} / ${pages} 页` : "";
@@ -176,4 +184,42 @@ export function mountVideos({ get, bridge, showPanel, message, notify, canOpen }
       deleteButton.disabled = deleteCancel.disabled = false;
     }
   });
+
+  const picker = get("task-video-picker");
+  const pickerScope = get("task-video-scope");
+  const pickerList = get("task-video-list");
+  const pickerStatus = get("task-video-status");
+  const pickerPrevious = get("task-video-prev");
+  const pickerNext = get("task-video-next");
+  let pickerPage = 1, pickerRequest = 0, selectVideo;
+  async function loadPicker(target = 1) {
+    const ticket = ++pickerRequest, currentScope = pickerScope.value;
+    pickerPrevious.disabled = pickerNext.disabled = true;
+    pickerList.replaceChildren();
+    pickerStatus.textContent = "正在读取视频库…";
+    try {
+      const result = await bridge.apiGet("studio/videos", { page: target, scope: currentScope });
+      if (ticket !== pickerRequest || !picker.open) return;
+      pickerPage = result.page;
+      pickerStatus.textContent = result.videos.length ? `第 ${result.page} / ${result.pages} 页` : "当前视频库没有素材。";
+      pickerPrevious.disabled = pickerPage <= 1;
+      pickerNext.disabled = pickerPage >= result.pages;
+      pickerList.replaceChildren(...result.videos.map(item => row(item, currentScope, selection => {
+        picker.close();
+        selectVideo(selection);
+      })));
+    } catch (error) {
+      if (ticket === pickerRequest && picker.open) pickerStatus.textContent = error.message;
+    }
+  }
+  pickerScope.onchange = () => loadPicker();
+  pickerPrevious.onclick = () => loadPicker(pickerPage - 1);
+  pickerNext.onclick = () => loadPicker(pickerPage + 1);
+  picker.addEventListener("close", () => { if (!picker.open) pickerRequest++; });
+  return { play, pick(title, select) {
+    get("task-video-title").textContent = title;
+    selectVideo = select;
+    picker.showModal();
+    loadPicker();
+  }};
 }

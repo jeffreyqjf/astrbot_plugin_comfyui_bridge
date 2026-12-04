@@ -52,3 +52,27 @@ class NodeSchemaTests(unittest.IsolatedAsyncioTestCase):
 
             await client.node_schemas(["Example"])
             self.assertEqual(request.await_count, 2)
+
+
+class VideoBatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_waits_for_latest_owned_vhs_batch_even_when_already_in_history(self):
+        client = ComfyClient("http://127.0.0.1:8188")
+
+        def row(prompt, owner, batch):
+            graph = {"128": {"class_type": "VHS_BatchManager", "inputs": {"requeue": batch}}}
+            return [0, prompt, graph, {"extra_pnginfo": {"astrbot": {"id": owner}}}, ["134"]]
+
+        unfinished = {"outputs": {"134": {"unfinished_batch": [True]}}}
+        final = {"outputs": {"134": {"gifs": [{"filename": "complete.mp4"}]}}}
+        seen = []
+        with (
+            patch.object(client, "wait", new=AsyncMock(side_effect=[unfinished, final])) as wait,
+            patch.object(client, "request", new=AsyncMock(side_effect=[
+                {"queue_running": [row("unrelated", "other", 9)], "queue_pending": []},
+                {"start": {"prompt": row("start", "mine", 1)}, "middle": {"prompt": row("middle", "mine", 2)},
+                 "complete": {"prompt": row("complete", "mine", 2)}},
+            ])),
+        ):
+            self.assertEqual(await client.wait_batch("start", "mine", seen.append), final)
+        self.assertEqual([call.args[0] for call in wait.await_args_list], ["start", "complete"])
+        self.assertEqual(seen, ["complete"])

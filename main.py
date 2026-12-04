@@ -1307,6 +1307,7 @@ class ComfyUIBridge(Star):
                             "text_to_image": "文生图",
                             "text_to_video": "文生视频",
                             "image_to_video": "图生视频",
+                            "video_to_video": "视频处理",
                             "image_to_image": "图生图",
                             "image_to_text": "图片反推",
                         }

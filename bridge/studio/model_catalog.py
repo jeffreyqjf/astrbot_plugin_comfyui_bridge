@@ -24,6 +24,7 @@ LOADERS = {
     "UpscaleModelLoader": ("model_name", "upscale_models", "图像超分", False),
     "easy hiresFix": ("model_name", "upscale_models", "高清修复超分", False),
     "LatentUpscaleModelLoader": ("model_name", "latent_upscale_models", "潜空间放大", False),
+    "LoadVideoDepthAnythingModel": ("model", "videodepthanything", "视频深度估计", True),
     "UltralyticsDetectorProvider": ("model_name", "ultralytics", "局部修复区域检测", False),
     "SAMLoader": ("model_name", "sams", "区域分割", False),
     "CLIPVisionLoader": ("clip_name", "clip_vision", "参考图视觉编码", False),

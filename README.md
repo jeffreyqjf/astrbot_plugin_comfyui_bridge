@@ -1,6 +1,6 @@
 # ComfyUI 工作台
 
-AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v5.6.0**。可从 v4.x 直接升级，原有工作流、指令别名、预设和图集继续使用。
+AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v6.0.0**。可从 v4.x 和 v5.x 直接升级，原有工作流、指令别名、预设和图集继续使用。
 
 | 想找什么 | 文档 |
 | --- | --- |
@@ -61,7 +61,11 @@ MiniMax H3 的 `h3-v3` 是独立的 Seed Hunter v3 完整版，可在工作台�
 | `wan-i2v` | WAN 2.2 I2V | 普通图生视频 |
 | `svi` | WAN 2.2 SVI | 1–12 段图生视频，支持两或三阶段采样 |
 | `lightning` | WAN 2.2 Lightning | 1–4 段图生视频，支持 GGUF 或 FP8 |
+| `h3-motion` | MiniMax H3 动作迁移 | 使用 RGB 视频、深度视频和参考图做双采样动作迁移 |
+| `video-depth` | 视频转深度 | 使用 ReShot 或 Video Depth Anything 将视频转为深度图序列并合成 |
 | `reverse` | Anima 反推流 | 用 `prompt` 调用 PixAI，可启用 TIPO 扩写 |
+
+动作迁移和视频转深度从工作台「新建任务 → 简易添加」提交，素材可从图集、视频库或本地文件选择。参数、模型及依赖见 [模型与参数说明](user%20docs/CONFIGURATION.md#动作迁移和视频转深度)。
 
 默认 Anima 自动按有无参考图选择 T2I 或 I2I AIO。`--wf t2i` 可明确只做文生图。`--wf t2v` 和 `--wf i2v` 先匹配当前选择，再用插件对应的视频默认值。工作台显示每个工作流实际保存的参数。模型权重及自定义节点需安装在 ComfyUI，详见 [模型与参数说明](user%20docs/CONFIGURATION.md)。
 

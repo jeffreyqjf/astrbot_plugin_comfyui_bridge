@@ -164,6 +164,13 @@ button.selected-image-remove:focus-visible { outline: 2px solid #fff; outline-of
 .task-adapter-image .control-source-actions { align-items: start; }
 .task-image-selection small { min-width: 0; overflow-wrap: anywhere; }
 .task-image-selection small:empty { display: none; }
+.video-task-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; margin: 10px 0; }
+.video-task-slot { min-width: 0; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.video-task-slot legend { padding: 0 5px; font-weight: 600; }
+.video-task-slot legend small { margin-left: 6px; font-weight: 400; }
+.video-task-file { position: relative; min-width: 0; margin-top: 8px; padding: 8px 42px 8px 8px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.video-task-file button:not(.selected-image-remove) { text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+.video-task-status { overflow-wrap: anywhere; }
 #queue-reference-edit:not(:disabled) { color: var(--accent); border-color: var(--accent); }
 .mask-dialog { width: min(94vw, 1000px); max-height: 94vh; padding: clamp(10px, 2vw, 20px); color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 .mask-dialog::backdrop { background: #181a2aaa; }

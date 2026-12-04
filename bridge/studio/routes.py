@@ -44,6 +44,7 @@ def register_workbench_routes(plugin, context, plugin_name):
     shared("studio/prompt-tags", get=studio.prompt_tags)
     shared("studio/prompt-tags/preview", get=studio.prompt_preview)
     shared("studio/queue", get=studio.queue, post=studio.add_jobs)
+    shared("studio/queue/video-source", post=studio.upload_video_source)
     shared("studio/queue/details", get=studio.queue_details)
     shared("studio/model-catalog", get=studio.model_catalog)
     shared("studio/gallery-pages", get=studio.gallery_pages, post=studio.gallery_pages)

@@ -1,0 +1,189 @@
+{
+  "prompt": {
+    "123": {
+      "inputs": {
+        "quality": "fast",
+        "fit_to": "h3",
+        "invert": false,
+        "clip_percent": 0,
+        "gamma": 1,
+        "images": [
+          "127",
+          0
+        ]
+      },
+      "class_type": "ReShotDepthMap",
+      "_meta": {
+        "title": "ReShot Depth Map",
+        "category": "一键转深度视频1（推荐）"
+      }
+    },
+    "126": {
+      "inputs": {
+        "frame_rate": 24,
+        "loop_count": 0,
+        "filename_prefix": "videos/video_depth/reshot_depth",
+        "format": "video/h264-mp4",
+        "pingpong": false,
+        "save_output": true,
+        "images": [
+          "123",
+          0
+        ],
+        "pix_fmt": "yuv420p",
+        "crf": 19,
+        "save_metadata": false,
+        "trim_to_audio": false
+      },
+      "class_type": "VHS_VideoCombine",
+      "_meta": {
+        "title": "Video Combine 🎥🅥🅗🅢",
+        "category": "一键转深度视频1（推荐）"
+      }
+    },
+    "127": {
+      "inputs": {
+        "video": "",
+        "force_rate": 24,
+        "custom_width": 0,
+        "custom_height": 0,
+        "frame_load_cap": 0,
+        "skip_first_frames": 0,
+        "select_every_nth": 1,
+        "format": "AnimateDiff"
+      },
+      "class_type": "VHS_LoadVideo",
+      "_meta": {
+        "title": "ReShot · 源视频",
+        "category": "一键转深度视频1（推荐）"
+      }
+    },
+    "128": {
+      "inputs": {
+        "frames_per_batch": 48
+      },
+      "class_type": "VHS_BatchManager",
+      "_meta": {
+        "title": "Meta Batch Manager 🎥🅥🅗🅢",
+        "category": "一键转深度视频2"
+      }
+    },
+    "129": {
+      "inputs": {
+        "model": "video_depth_anything_vitl.pth"
+      },
+      "class_type": "LoadVideoDepthAnythingModel",
+      "_meta": {
+        "title": "Load Video Depth Anything Model",
+        "category": "一键转深度视频2"
+      }
+    },
+    "130": {
+      "inputs": {
+        "video": "",
+        "force_rate": 24,
+        "custom_width": 0,
+        "custom_height": 0,
+        "frame_load_cap": 0,
+        "skip_first_frames": 0,
+        "select_every_nth": 1,
+        "format": "AnimateDiff",
+        "meta_batch": [
+          "128",
+          0
+        ]
+      },
+      "class_type": "VHS_LoadVideo",
+      "_meta": {
+        "title": "Video Depth Anything · 源视频",
+        "category": "一键转深度视频2"
+      }
+    },
+    "131": {
+      "inputs": {
+        "video_info": [
+          "130",
+          3
+        ]
+      },
+      "class_type": "VHS_VideoInfoLoaded",
+      "_meta": {
+        "title": "Video Info (Loaded) 🎥🅥🅗🅢",
+        "category": "一键转深度视频2"
+      }
+    },
+    "132": {
+      "inputs": {
+        "input_size": 280,
+        "max_res": 1280,
+        "precision": "fp16",
+        "vda_model": [
+          "129",
+          0
+        ],
+        "images": [
+          "130",
+          0
+        ]
+      },
+      "class_type": "VideoDepthAnythingProcess",
+      "_meta": {
+        "title": "Video Depth Anything Process",
+        "category": "一键转深度视频2"
+      }
+    },
+    "133": {
+      "inputs": {
+        "colormap": "gray",
+        "depths": [
+          "132",
+          0
+        ]
+      },
+      "class_type": "VideoDepthAnythingOutput",
+      "_meta": {
+        "title": "Video Depth Anything Output Depth Map",
+        "category": "一键转深度视频2"
+      }
+    },
+    "134": {
+      "inputs": {
+        "loop_count": 0,
+        "filename_prefix": "videos/video_depth/vda_depth",
+        "format": "video/h264-mp4",
+        "pingpong": false,
+        "save_output": true,
+        "images": [
+          "133",
+          0
+        ],
+        "frame_rate": [
+          "131",
+          0
+        ],
+        "audio": [
+          "130",
+          2
+        ],
+        "meta_batch": [
+          "128",
+          0
+        ],
+        "pix_fmt": "yuv420p",
+        "crf": 19,
+        "save_metadata": false,
+        "trim_to_audio": false
+      },
+      "class_type": "VHS_VideoCombine",
+      "_meta": {
+        "title": "Video Combine 🎥🅥🅗🅢",
+        "category": "一键转深度视频2"
+      }
+    }
+  },
+  "astrbot": {
+    "video_tools": {
+      "depth_method": "reshot"
+    }
+  }
+}

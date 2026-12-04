@@ -1,9 +1,11 @@
 """Asynchronous ComfyUI local API client. Never interrupts the global GPU queue."""
 
 import asyncio
+import hashlib
 import json
 import uuid
 from copy import deepcopy
+from operator import itemgetter
 from pathlib import Path
 from time import monotonic
 from urllib.parse import quote, urlsplit
@@ -169,18 +171,28 @@ class ComfyClient:
         if not data or len(data) > self.max_image_bytes:
             raise ComfyError("参考图为空或超过单张图片大小上限。")
         suffix = image_suffix(data)
-        form = aiohttp.FormData()
-        form.add_field(
-            "image",
-            data,
-            filename="astrbot_" + uuid.uuid4().hex + suffix,
-            content_type={
+        return await self._upload_input(
+            data, "astrbot_" + uuid.uuid4().hex + suffix,
+            {
                 ".png": "image/png",
                 ".jpg": "image/jpeg",
                 ".webp": "image/webp",
                 ".gif": "image/gif",
             }[suffix],
         )
+
+    async def upload_video(self, data, filename):
+        suffix = Path(filename).suffix.lower()
+        if not data or len(data) > self.max_video_bytes:
+            raise ComfyError("视频为空或超过插件配置的大小上限。")
+        if suffix not in VIDEO_MIME or video_suffix(data[:64], suffix) != suffix:
+            raise ComfyError("请选择有效的 MP4、MOV、WebM、MKV 或 GIF 文件。")
+        digest = await asyncio.to_thread(lambda: hashlib.sha256(data).hexdigest())
+        return await self._upload_input(data, f"astrbot_video_{digest}{suffix}", VIDEO_MIME[suffix])
+
+    async def _upload_input(self, data, filename, content_type):
+        form = aiohttp.FormData()
+        form.add_field("image", data, filename=filename, content_type=content_type)
         form.add_field("type", "input")
         form.add_field("subfolder", "astrbot_bridge")
         form.add_field("overwrite", "false")
@@ -306,6 +318,51 @@ class ComfyClient:
             "等待生成超时。已尝试移除本插件尚未运行的任务；"
             "已经开始的 GPU 任务可能仍会在 ComfyUI 中完成。"
         )
+
+    async def batch_prompt(self, job_id, *, after=-1, exclude=None, include_history=False):
+        """Locate a VHS requeue by its copied AstrBot metadata and batch number."""
+        def candidates(rows):
+            for row in rows:
+                if not isinstance(row, (list, tuple)) or len(row) < 4 or row[1] == exclude:
+                    continue
+                try:
+                    if row[3]["extra_pnginfo"]["astrbot"]["id"] != job_id:
+                        continue
+                    index = max(
+                        (node["inputs"].get("requeue", 0) for node in row[2].values()
+                         if node["class_type"] == "VHS_BatchManager"),
+                        default=-1,
+                    )
+                except (KeyError, TypeError, AttributeError):
+                    continue
+                if index > after:
+                    yield index, row[1]
+
+        queue = await self.request("GET", "/queue")
+        found = max(candidates([*queue.get("queue_pending", []), *queue.get("queue_running", [])]),
+                    key=itemgetter(0), default=None)
+        if found is None and include_history:
+            history = await self.request("GET", "/history", params={"max_items": 32})
+            found = max(candidates(record.get("prompt") for record in reversed(history.values())),
+                        key=itemgetter(0), default=None)
+        return found
+
+    async def wait_batch(self, prompt_id, job_id, on_prompt):
+        index = 0
+        while True:
+            record = await self.wait(prompt_id)
+            if not any(node.get("unfinished_batch") for node in record.get("outputs", {}).values()):
+                return record
+            # VideoHelperSuite assigns a new prompt ID to each automatic requeue.
+            for _ in range(10):
+                successor = await self.batch_prompt(job_id, after=index, exclude=prompt_id, include_history=True)
+                if successor is not None:
+                    index, prompt_id = successor
+                    on_prompt(prompt_id)
+                    break
+                await asyncio.sleep(0.5)
+            else:
+                raise ComfyError("深度视频后续批次已从 ComfyUI 队列移除或服务已重启。")
 
     async def download_outputs(self, record, output_nodes, directory: Path, max_images=4, video=False, *, existing_video=None):
         refs = output_refs(record, output_nodes, video=video)

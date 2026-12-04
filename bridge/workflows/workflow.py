@@ -36,6 +36,9 @@ H3_SEED_FULL = "MiniMax_H3_Seed_Hunter_V3_AstrBot"
 H3_WORKFLOWS = {H3_SEED_HUNTER, H3_SEED_FINAL, H3_SEED_FULL}
 H3_DUAL = "MiniMax_H3_Dual_Continuation_AstrBot"
 PH3_IMAGE = "PH3_Image_Edit_AstrBot"
+H3_MOTION = "MiniMax_H3_Motion_Transfer_AstrBot"
+VIDEO_DEPTH = "Video_Depth_AstrBot"
+VIDEO_TOOLS = {H3_MOTION, VIDEO_DEPTH}
 TOOLBOX_WORKFLOWS = {H3_DUAL, PH3_IMAGE}
 TOOLBOX_OUTPUT_PREFIXES = {
     H3_DUAL: {"45": "videos/h3_dual/pass_1/h3_dual_pass_1", "46": "videos/h3_dual/pass_2/h3_dual_pass_2"},
@@ -168,6 +171,7 @@ def seed_field_max(node, field):
 
 
 class Workflow:
+    prompt_optional = False
     ENCODERS = {
         "CLIPTextEncode",
         "CLIPTextEncodeSDXL",
@@ -387,10 +391,10 @@ class Workflow:
         return seed_field_max(self.graph[field.node], field.name)
 
     def prepare(self, prompt, negative=None, seed=None, image_filename=None, *, image_folder=None, image_prefix=None):
-        if not isinstance(prompt, str) or (self.positive and not prompt.strip()):
+        if not isinstance(prompt, str) or (self.positive and not self.prompt_optional and not prompt.strip()):
             raise WorkflowError("正向提示词不能为空。")
         if self.positive_prefix:
-            prompt = f"{self.positive_prefix}, {prompt.strip()}"
+            prompt = ", ".join(part for part in (self.positive_prefix, prompt.strip()) if part)
         use_stage_seeds = self.name == WAI_WORKFLOW and seed is None and self.default_seed != -1
         if seed is None:
             seed = self.default_seed
@@ -429,7 +433,7 @@ class Workflow:
         for index, key in enumerate(self.outputs, 1):
             node = graph[key]
             node_type = node["class_type"]
-            if self.name not in TOOLBOX_WORKFLOWS and node_type in VIDEO_OUTPUT_NODES:
+            if self.name not in TOOLBOX_WORKFLOWS | VIDEO_TOOLS and node_type in VIDEO_OUTPUT_NODES:
                 suffixes = VIDEO_OUTPUT_SUFFIXES.get(self.name, {})
                 suffix = suffixes.get(key, f"_output_{index:02}" if len(self.outputs) > 1 else "")
                 slug = VIDEO_LAYOUT["workflows"].get(self.name, workflow_slug(self.name))
@@ -440,7 +444,7 @@ class Workflow:
                 if filename.strip() in {"", ".", ".."}:
                     filename = self.name
                 node["inputs"]["filename_prefix"] = f"{image_folder}/{image_prefix or filename}"
-            if node_type == "VHS_VideoCombine" and self.name != H3_SEED_FULL:
+            if node_type == "VHS_VideoCombine" and self.name not in VIDEO_TOOLS | {H3_SEED_FULL}:
                 node["inputs"].update(save_output=True, save_metadata=True)
         return graph, actual_seed if self.seeds else None
 

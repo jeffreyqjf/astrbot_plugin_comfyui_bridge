@@ -136,6 +136,14 @@ from ..workflows.v40 import (
     v40_workflow,
 )
 from ..workflows.video_duration import validate_seconds, video_timing, with_video_duration
+from ..workflows.video_tools import (
+    DEPTH_METHODS,
+    VIDEO_UPLOAD,
+    sync_video_output_widgets,
+    task_media_spec,
+    video_tool_fields,
+    video_tool_workflow,
+)
 from ..workflows.workflow import (
     ADVANCED_V40_WORKFLOW,
     ANIMA_DETAILER_WORKFLOW,
@@ -148,6 +156,7 @@ from ..workflows.workflow import (
     SVI_WORKFLOW,
     TOOLBOX_PROMPT_LIMIT,
     TOOLBOX_WORKFLOWS,
+    VIDEO_TOOLS,
     WAI_WORKFLOW,
     WorkflowError,
     profile_parts,
@@ -943,7 +952,7 @@ class StudioSettings:
         )
         prompt_workflow = image_workflow if workflow.name in DETAILER_WORKFLOWS else workflow
         positive = bool(prompt_workflow.positive) and workflow.kind != "image_to_text"
-        timing = video_timing(workflow) if simple else None
+        timing = video_timing(workflow) if simple and workflow.name not in VIDEO_TOOLS else None
         return {
             "simple": simple, "positive": positive,
             "negative": bool(prompt_workflow.negative) and workflow.kind != "image_to_text",
@@ -954,6 +963,7 @@ class StudioSettings:
             "h3_final": h3_final_defaults(workflow),
             "video_duration": timing.describe() if timing else None,
             "h3_toolbox": toolbox_panels(workflow) if workflow.name in TOOLBOX_WORKFLOWS else None,
+            **({"video_tool": task_media_spec(workflow)} if workflow.name in VIDEO_TOOLS else {}),
             "features": workbench_features(workflow),
         }
 
@@ -1464,6 +1474,7 @@ class StudioSettings:
             "timeout_scope": "caption" if job.kind == "image_to_text" else "qq" if job.delivery_task else None,
             "error": job.error,
             "outputs": [str(path) for path in job.paths],
+            **({"video_previews": job.video_previews} if getattr(job, "video_previews", None) else {}),
             "can_cancel": job.state == "queued" or (job.state == "running" and bool(job.prompt_id)),
         }
 
@@ -1552,6 +1563,73 @@ class StudioSettings:
                 raise WorkflowError("参考图超过插件配置的大小上限。")
             image_suffix(image)
         return image
+
+    async def upload_video_source(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            upload = (await request.files()).get("file")
+            if upload is None or not upload.filename:
+                raise WorkflowError("请选择本地视频。")
+            raw = await upload.read(self.service.client.max_video_bytes + 1)
+            return json_response({"video": await self.service.client.upload_video(raw, upload.filename)})
+        except (OSError, ValueError, ComfyError) as exc:
+            return error_response(str(exc), status_code=400)
+
+    def _read_gallery_video(self, selection):
+        path = self.service.video_library.file(*selection)
+        with path.open("rb") as stream:
+            data = stream.read(self.service.client.max_video_bytes + 1)
+        self.service.video_library.file(*selection)
+        return data, path.name
+
+    async def _video_tool_task(self, workflow, media, method, count):
+        fields = workflow.media_fields
+        if not isinstance(media, dict) or media.keys() - fields.keys():
+            raise WorkflowError("视频任务素材格式无效。")
+        if method is not None and (not workflow.depth_method or not isinstance(method, str) or method not in DEPTH_METHODS):
+            raise WorkflowError("请选择有效的深度处理方式。")
+        for key, (_, kind, label, required) in fields.items():
+            if key not in media:
+                if required:
+                    raise WorkflowError(f"请选择{label}。")
+                continue
+            item = media[key]
+            if kind == "image":
+                if not isinstance(item, dict) or set(item) not in ({"image"}, {"id", "state"}):
+                    raise WorkflowError(f"{label}格式无效。")
+                if "id" in item and (not isinstance(item["id"], str) or not isinstance(item["state"], str)):
+                    raise WorkflowError(f"{label}图集来源无效。")
+            elif not (
+                isinstance(item, str) and VIDEO_UPLOAD.fullmatch(item)
+                or isinstance(item, dict) and set(item) == {"source", "name", "version"}
+                and all(isinstance(value, str) and 0 < len(value) <= 2048 for value in item.values())
+            ):
+                raise WorkflowError(f"{label}格式无效。")
+        self.service.check_queue_capacity(workflow.name, count)
+        _, _, graph, settings, _, mapping = await asyncio.to_thread(self._read, workflow.name)
+        selected = {}
+        for key, item in media.items():
+            _, kind, label, _ = fields[key]
+            if kind == "image":
+                if "id" in item:
+                    _, image = await asyncio.to_thread(
+                        self.service.image_reviews.read, item["id"], True, self.service.client.max_image_bytes,
+                        state=item["state"],
+                    )
+                else:
+                    image = await asyncio.to_thread(self.read_queue_reference, dict(item))
+                if image is None:
+                    raise WorkflowError(f"请选择{label}。")
+                selected[key] = await self.service.client.upload_image(image)
+            elif isinstance(item, dict):
+                video, filename = await asyncio.to_thread(
+                    self._read_gallery_video, (item["source"], item["name"], item["version"]),
+                )
+                selected[key] = await self.service.client.upload_video(video, filename)
+            else:
+                selected[key] = item
+        return video_tool_workflow(workflow.name, graph, settings, mapping, media=selected, depth_method=method)
 
     def _control_archive(self):
         return ControlNetArchive(self.input_library.root(), self.service.data_dir, self.service.client.max_image_bytes)
@@ -1987,6 +2065,13 @@ class StudioSettings:
                 raise WorkflowError("LoRA 任务参数无效。")
             if type(count) is not int or not 1 <= count <= self.service.queue_limit:
                 raise WorkflowError(f"生成批次须为 1 到 {self.service.queue_limit} 的整数。")
+            if workflow.name in VIDEO_TOOLS:
+                workflow = await self._video_tool_task(workflow, data.get("video_sources", {}), data.get("depth_method"), count)
+                if not prompt.strip() and not preset and workflow.positive:
+                    field = workflow.positive[0]
+                    prompt = workflow.graph[field.node]["inputs"][field.name]
+            elif "video_sources" in data or "depth_method" in data:
+                raise WorkflowError("当前工作流没有对应的视频素材输入。")
             if loras or sweep:
                 variants = await self._queue_lora_variants(workflow, loras, sweep, count, controls, has_reference=image is not None, regional=regional)
                 settings = {
@@ -3022,6 +3107,8 @@ class StudioSettings:
             return svi_fields(raw_graph, schemas, settings)
         if workflow.name == LIGHTNING_WORKFLOW:
             return lightning_fields(raw_graph, schemas, settings)
+        if workflow.name in VIDEO_TOOLS:
+            return video_tool_fields(workflow, raw_graph, settings, schemas)
         aio = workflow.name == AIO_WORKFLOW
         reverse = workflow.kind == "image_to_text"
         graph = workflow.graph if aio or reverse or workflow.name == WAI_WORKFLOW else {
@@ -3183,7 +3270,7 @@ class StudioSettings:
             await self.service.initialize()
             _, revision, graph, settings, workflow, _ = await asyncio.to_thread(self._read, request.query.get("name"))
             schemas = await self._node_schemas(
-                workflow, graph if workflow.name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS else None, cached=True,
+                workflow, graph if workflow.name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS | VIDEO_TOOLS else None, cached=True,
             )
             return json_response(self._describe(revision, settings, workflow, schemas, graph))
         except (OSError, ValueError, KeyError, ComfyError) as exc:
@@ -3238,7 +3325,7 @@ class StudioSettings:
                 if payload.get("revision") != revision:
                     return error_response("工作流已更新，请刷新后重试。", status_code=409)
                 schemas = await self._node_schemas(
-                    workflow, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS else None, cached=True,
+                    workflow, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS | VIDEO_TOOLS else None, cached=True,
                 )
                 fields = self._fields(workflow, schemas, settings, graph)
                 changes = payload["changes"]
@@ -3265,8 +3352,12 @@ class StudioSettings:
                             config[field_name] = parse_stages(value) if field_name == "stages" else value
                     elif field["node"] == "caption":
                         settings[field["name"]] = value
+                    elif field["node"] == "video_tools":
+                        settings.setdefault("video_tools", {})[field["name"]] = value
                     else:
                         graph[field["node"]]["inputs"][field["name"]] = value
+                if name in VIDEO_TOOLS:
+                    sync_video_output_widgets(graph, schemas, changes)
                 self._sync_wan(name, graph, workflow.graph, changes)
                 if name == SVI_WORKFLOW:
                     sync_svi_fields(graph, changes)
@@ -3318,6 +3409,10 @@ class StudioSettings:
                     validate_graph(candidate.graph, schemas, {
                         (field.node, field.name) for field in candidate.image_inputs
                         if name not in V40_WORKFLOWS or candidate.image_required
+                    })
+                elif name in VIDEO_TOOLS:
+                    validate_graph(candidate.graph, schemas, {
+                        (node, field) for node, field, *_ in candidate.media_fields.values()
                     })
                 elif name != H3_SEED_FULL:
                     validate_graph(
