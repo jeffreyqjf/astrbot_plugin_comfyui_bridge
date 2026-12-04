@@ -2550,6 +2550,31 @@ class StudioSettings:
         except (OSError, ValueError, KeyError) as exc:
             return error_response(str(exc), status_code=400)
 
+    async def inherit_image(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            review = self.service.image_reviews
+            if request.method == "GET":
+                stage = request.query.get("stage", "")
+                if not re.fullmatch(r"[1-9][0-9]?", stage):
+                    raise WorkflowError("生成轮次无效。")
+                result = await asyncio.to_thread(
+                    review.inherited_parameters, request.query.get("id"), request.query.get("state"), int(stage),
+                )
+            else:
+                body = await request.body()
+                if len(body) > 4096:
+                    raise WorkflowError("继承图片请求过大。")
+                data = json.loads(body)
+                if (not isinstance(data, dict) or data.keys() != {"id", "state"}
+                        or not isinstance(data["id"], str) or data["state"] not in REVIEW_STATES):
+                    raise WorkflowError("请选择一张图集图片继承。")
+                result = {"stages": await asyncio.to_thread(review.inherit_generation, data["id"], data["state"])}
+            return json_response(result, headers={"Cache-Control": "no-store"})
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+            return error_response(str(exc), status_code=400)
+
     async def replay_image(self):
         if not request.username:
             return error_response("请登录 AstrBot 面板。", status_code=401)
@@ -2560,12 +2585,15 @@ class StudioSettings:
             if len(body) > 4096:
                 raise WorkflowError("图片复现请求过大。")
             data = json.loads(body)
-            if not isinstance(data, dict) or data.keys() - {"id", "state", "seed"} or not isinstance(data.get("id"), str):
+            if not isinstance(data, dict) or data.keys() - {"id", "state", "seed", "stage"} or not isinstance(data.get("id"), str):
                 raise WorkflowError("请选择一张图集图片复现。")
             seed = data.get("seed", "original")
             if not isinstance(seed, str):
                 raise WorkflowError("请使用原种子、随机种子或填写十进制种子。")
-            job = await self.service.start_image_replay(f"studio:{request.username}", data["id"], data.get("state"), seed)
+            stage = data.get("stage")
+            if "stage" in data and type(stage) is not int:
+                raise WorkflowError("生成轮次无效。")
+            job = await self.service.start_image_replay(f"studio:{request.username}", data["id"], data.get("state"), seed, stage=stage)
             return json_response({"job": self._queue_row(job)})
         except (ComfyError, OSError, ValueError, KeyError, RecursionError) as exc:
             return error_response(str(exc), status_code=400)

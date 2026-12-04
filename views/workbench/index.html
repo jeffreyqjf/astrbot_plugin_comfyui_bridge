@@ -706,6 +706,7 @@
                     <dl id="image-generation-info" class="image-generation-info"></dl>
                   </details>
                   <div id="image-detail-extra" class="image-detail-sections"></div>
+                  <p id="image-inherit-status" role="status" hidden></p>
                   <div id="image-detail-inherited"></div>
                 </div>
               </div>
@@ -718,6 +719,7 @@
               <button type="button" id="image-original-pass" hidden>Pass</button>
               <button type="button" id="image-original-move" hidden>移动…</button>
               <button type="button" id="image-original-delete" class="image-delete-action" hidden>删除</button>
+              <button type="button" id="image-original-inherit" hidden>继承</button>
               <button type="button" id="image-original-replay" hidden>复现</button>
               <button type="button" id="image-original-copy-task" hidden>复制到新建任务</button>
             </div>
@@ -735,6 +737,9 @@
         <dialog id="image-replay-dialog" aria-labelledby="image-replay-title">
           <form id="image-replay-form">
             <h2 id="image-replay-title">复现图片</h2>
+            <label id="image-replay-stage-field" class="field" hidden>生成轮次
+              <select id="image-replay-stage"></select>
+            </label>
             <label class="field">种子
               <select id="image-replay-seed-mode" autofocus>
                 <option value="original">使用原种子</option>

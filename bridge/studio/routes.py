@@ -83,6 +83,7 @@ def register_workbench_routes(plugin, context, plugin_name):
     shared("studio/images/file", get=studio.image_file)
     shared("studio/images/details", get=studio.image_details)
     shared("studio/images/replay", post=studio.replay_image)
+    shared("studio/images/inherit", get=studio.inherit_image, post=studio.inherit_image)
     shared("studio/images/copy-task", get=studio.image_task_copy, post=studio.image_task_copy)
     shared("studio/images/copy-task/input", get=studio.image_task_copy_input)
     shared("studio/images/refinement", get=studio.refinement_image)

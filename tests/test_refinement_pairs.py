@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,6 +41,81 @@ class RefinementPairsTests(unittest.TestCase):
         self.review.remember(identity, "owner", "Anima_Detailer_AstrBot", "SFW", [self.result], [None],
                              metadata={"loras": [[]]}, refinement=origin)
         return f"{identity}:1"
+
+    def save_execution(self, identity, seed, prompt):
+        record, _ = self.review._lookup(identity)
+        trace = {
+            "id": record["id"], "workflow": record["workflow"], "kind": "text_to_image",
+            "prompt_id": "fixture", "seed": seed, "seed_fields": [["2", "seed"]],
+            "prompt_fields": {"positive": [["1", "text"]]},
+            "prompt": {
+                "1": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt}},
+                "2": {"class_type": "KSampler", "inputs": {"seed": seed, "positive": ["1", 0]}},
+                "3": {"class_type": "SaveImage", "inputs": {"images": ["2", 0]}},
+            },
+        }
+        self.review.metadata_dir.mkdir(exist_ok=True)
+        (self.review.metadata_dir / f"{record['id']}.json").write_text(json.dumps(trace), encoding="utf-8")
+        record["generation"]["seed"] = seed
+        self.review._write_record(record["id"], record)
+        return trace
+
+    def test_inheritance_saves_full_chain_and_filters_after_originals_are_deleted(self):
+        source = f"{self.source_id}:1"
+        source_record, _ = self.review._lookup(source)
+        source_record["generation"].update(workflow_config="首轮配置", preset={"name": "初稿"})
+        self.review._write_record(self.source_id, source_record)
+        first = self.save_execution(source, 2**63 + 11, "base prompt")
+        intermediate = self.remember_result()
+        second = self.save_execution(intermediate, 21, "detail prompt")
+        inherited = self.review.inherit_generation(intermediate, "unevaluate")
+        self.assertEqual([row["id"] for row in inherited], [source, intermediate])
+        self.assertEqual(self.review.inherit_generation(intermediate, "unevaluate"), inherited)
+        self.review.delete(source, "favourite")
+        (self.review.metadata_dir / f"{self.source_id}.json").unlink()
+
+        origin = self.review.verify_reference_origin(self.result.read_bytes(), {"id": intermediate, "state": "unevaluate"})
+        last_id = "c" * 32
+        self.review.remember(last_id, "owner", "final-pass", "SFW", [self.result], [None],
+                             metadata={"loras": [[]], "reference_info": origin["source_info"]})
+        result = f"{last_id}:1"
+        third = self.save_execution(result, 31, "last prompt")
+        stages = self.review.inherit_generation(result, "unevaluate")
+        self.assertEqual([row["id"] for row in stages], [source, intermediate, result])
+        self.assertTrue(all(row["replayable"] for row in stages))
+        self.review.delete(intermediate, "unevaluate")
+        for job in (self.output_id, last_id):
+            (self.review.metadata_dir / f"{job}.json").unlink()
+
+        restarted = ImageReviews(self.root / "data", self.root / "output", None)
+        restarted.rate(result, "pass")
+        restarted.reclassify(result, "pass", "NSFW")
+        self.assertEqual(restarted.details(result, "pass")["inheritance"], stages)
+        for position, trace in enumerate((first, second, third), 1):
+            saved, output, rating, _ = restarted.replay_source(result, "pass", stage=position)
+            self.assertEqual((saved["prompt"], output, rating), (trace["prompt"], "3", "NSFW"))
+            data = restarted.inherited_parameters(result, "pass", position)
+            self.assertEqual(json.loads(data["parameters"])["nodes"], trace["prompt"])
+            self.assertEqual(data["prompts"]["positive"], [trace["prompt"]["1"]["inputs"]["text"]])
+        self.assertIn("首轮配置", restarted.filter_options("pass", "NSFW")["config"])
+        filtered = restarted.gallery("NSFW", 1, state="pass", filters={
+            "workflow": {"generator"}, "config": {"首轮配置"}, "preset": {"name:初稿"}, "lora": {"anima/test.safetensors"},
+        })
+        self.assertEqual([item["id"] for item in filtered["images"]], [result])
+
+    def test_inheritance_marks_missing_traces_and_rejects_cycles(self):
+        output = self.remember_result()
+        self.assertTrue(self.review.details(output, "unevaluate")["can_inherit"])
+        record, _ = self.review._lookup(f"{self.source_id}:1")
+        record["generation"]["reference_info"] = {"id": output}
+        self.review._write_record(self.source_id, record)
+        with self.assertRaisesRegex(WorkflowError, "循环"):
+            self.review.inherit_generation(output, "unevaluate")
+        record["generation"].pop("reference_info")
+        self.review._write_record(self.source_id, record)
+        self.assertFalse(self.review.inherit_generation(output, "unevaluate")[0]["replayable"])
+        with self.assertRaisesRegex(WorkflowError, "没有可复现"):
+            self.review.replay_source(output, "unevaluate", stage=1)
 
     def test_hd_groups_original_and_result_preserves_bytes_metadata_and_zip(self):
         output = self.remember_result()

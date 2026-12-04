@@ -8,6 +8,10 @@ Advanced Gemma V40 的 `studio/queue` 和 `studio/queue/command` 可提交 `ip_a
 
 `GET studio/images/details` 在有记录时返回 `generation.task_features`。每项含 `id` 和 `title`，ControlNet 类分支另含 `control`，保存可确认的模型、预设、类型、处理方式、强度、起止比例和预处理参数。这些字段仅用于详情。
 
+v5.4.0 的 `POST studio/images/inherit` 接受 `{id,state}`，校验当前结果后自参考来源向上追溯，保存截至本次生成的快照，返回由早到晚的 `{stages}`。点击重复提交返回已保存轮次。`GET studio/images/details` 用 `can_inherit` 标记可继承图片，已继承图片返回 `inheritance` 轮次摘要及 `replayable`。`GET studio/images/inherit?id=…&state=…&stage=1` 返回该轮 `prompts`、`task_features` 和节点参数文本 `parameters`。种子等整数在参数文本中保留原始精度。
+
+`POST studio/images/replay` 可附带从 1 开始的整数 `stage`，使用经校验的当前结果读取已保存执行图。首轮或后续图集源文件删除后也可选择已继承的执行记录。当前结果的分级用于复现任务。省略 `stage` 时沿用当前图的复现。
+
 从 v4.6.0 起，`GET studio/task-memory` 随 `memory` 返回当前登录用户的草稿分区标识 `scope`。独立工作台用它在浏览器本地保存包含 File 和 Blob 的草稿。POST 继续接受原有文本和数值字段。
 
 AstrBot 内嵌面板使用登录保护的 `GET studio/task-draft?key=…` 和 `POST studio/task-draft`。键为 `simple:工作流名` 或 `command:工作流名`，仅接受已加载工作流。POST 接受 `{key,draft}`，File 和 Blob 在草稿 JSON 中保存为 Base64 数据及文件元信息。GET 返回最近保存的草稿，首次使用返回 `{draft:null}`。此接口只向 AstrBot 面板注册。

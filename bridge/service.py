@@ -725,16 +725,16 @@ class ComfyService:
             jobs.append(job)
         return jobs
 
-    async def load_image_replay(self, image_id, state):
+    async def load_image_replay(self, image_id, state, *, stage=None):
         if not isinstance(image_id, str):
             raise WorkflowError("请选择一张图集图片。")
-        trace, output, rating, links = await asyncio.to_thread(self.image_reviews.replay_source, image_id, state)
+        trace, output, rating, links = await asyncio.to_thread(self.image_reviews.replay_source, image_id, state, stage=stage)
         if trace.get("kind") not in {"text_to_image", "image_to_image", "auto_image"}:
             raise WorkflowError("原任务不是可复现的图片生成任务。")
         return trace, output, rating, links, self._replay_graph(trace["prompt"], output)
 
-    async def start_image_replay(self, owner, image_id, state, seed_choice="original", *, edit=None):
-        trace, output, rating, links, graph = await self.load_image_replay(image_id, state)
+    async def start_image_replay(self, owner, image_id, state, seed_choice="original", *, edit=None, stage=None):
+        trace, output, rating, links, graph = await self.load_image_replay(image_id, state, stage=stage)
         workflow, kind = trace["workflow"], trace["kind"]
         self.check_queue_capacity(workflow, 1)
         input_images, changed_fields = await edit(trace, graph) if edit else ({}, set())

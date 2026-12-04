@@ -240,6 +240,8 @@ UNSAFE_MANUAL_PATH = re.compile(r'[<>:"\\|?*\x00-\x1f]')
 IMAGE_FILTERS = ("preset", "workflow", "config", "lora")
 GALLERY_ORDER_LIMIT = 8 * 1024**2
 GALLERY_SORT_MODES = ("newest", "oldest", "custom")
+INHERITANCE_STAGE_LIMIT = 32
+INHERITANCE_FILE_LIMIT = 64 * 1024**2
 
 
 class ImageReviews:
@@ -252,6 +254,7 @@ class ImageReviews:
         self.order_dir = data_dir / "gallery_orders"
         self.order_cache = {}
         self.metadata_dir = data_dir / "generation_metadata"
+        self.inheritance_dir = data_dir / "image_inheritance"
         self.legacy_metadata = OrderedDict()
         self.lock = Lock()
 
@@ -437,13 +440,13 @@ class ImageReviews:
         atomic_write(path, profile_bytes(record))
 
     @staticmethod
-    def _read_trace(path):
+    def _read_trace(path, limit=16 * 1024**2):
         try:
             if path.is_symlink():
                 return None
             with path.open("rb") as handle:
-                raw = handle.read(16 * 1024 * 1024 + 1)
-            data = json.loads(raw) if len(raw) <= 16 * 1024 * 1024 else None
+                raw = handle.read(limit + 1)
+            data = json.loads(raw) if len(raw) <= limit else None
         except (OSError, ValueError, RecursionError):
             return None
         return data if isinstance(data, dict) else None
@@ -639,6 +642,142 @@ class ImageReviews:
                 if rating in REVIEW_RATINGS:
                     info["rating"] = rating
             return info
+
+    @staticmethod
+    def _inheritance_origin(record):
+        generation = record.get("generation", {})
+        origin = generation.get("reference_info")
+        if isinstance(origin, dict) and origin.get("id"):
+            return origin
+        relation = generation.get("refinement") or {}
+        source = relation.get("source")
+        if source:
+            return {**(relation.get("source_info") or {}), "id": source["id"]}
+        return None
+
+    @staticmethod
+    def _inheritance_summary(record, index):
+        return record.get("generation", {}).get("inheritance", {}).get(str(index))
+
+    def _inheritance_path(self, record, index):
+        root = self.inheritance_dir.absolute()
+        if root.resolve() != root:
+            raise WorkflowError("继承记录目录不能使用链接。")
+        return ImageFavorites._contained_file(root, f"{record['id']}/{index}.json")
+
+    def _read_inheritance(self, record, index):
+        summary = self._inheritance_summary(record, index)
+        if not summary:
+            raise WorkflowError("这张图片尚未继承生成记录。")
+        snapshot = self._read_trace(self._inheritance_path(record, index), INHERITANCE_FILE_LIMIT)
+        stages = snapshot.get("stages") if snapshot else None
+        identity = f"{record['id']}:{index}"
+        if (not isinstance(stages, list) or not 2 <= len(stages) <= INHERITANCE_STAGE_LIMIT
+                or any(not isinstance(stage, dict) or not isinstance(stage.get("summary"), dict) for stage in stages)
+                or [stage["summary"] for stage in stages] != summary
+                or stages[-1]["summary"].get("id") != identity):
+            raise WorkflowError("未找到完整的继承记录。")
+        return stages
+
+    @staticmethod
+    def _inheritance_stage(item, execution=None, prompts=None):
+        generation = item.get("generation", {})
+        summary = {key: generation[key] for key in ("workflow", "workflow_config", "preset", "loras", "seed") if key in generation}
+        summary.update(id=item["id"], name=item.get("name"), replayable=execution is not None)
+        trace = execution["trace"] if execution else {}
+        return {
+            "summary": summary,
+            "execution": execution,
+            "prompts": prompts if isinstance(prompts, dict) else generation_prompts(trace.get("prompt", {}), trace.get("prompt_fields")),
+        }
+
+    def inherit_generation(self, image_id, state):
+        with self.lock:
+            record, index = self._lookup(image_id)
+            self._verified_image_path(record, index, state)
+            if summary := self._inheritance_summary(record, index):
+                return summary
+            if not self._inheritance_origin(record):
+                raise WorkflowError("这张图片没有可继承的参考图关联。")
+            target, target_index = record, index
+            later = []
+            seen = set()
+            size = 0
+            origin = None
+            while True:
+                identity = f"{record['id']}:{index}" if record else origin["id"]
+                if identity in seen or len(later) >= INHERITANCE_STAGE_LIMIT:
+                    raise WorkflowError("生成链有循环或超过可保存的轮数。")
+                if record and self._inheritance_summary(record, index):
+                    earlier = self._read_inheritance(record, index)
+                    ids = {stage["summary"]["id"] for stage in earlier}
+                    if seen & ids or len(earlier) + len(later) > INHERITANCE_STAGE_LIMIT:
+                        raise WorkflowError("生成链有循环或超过可保存的轮数。")
+                    later.extend(reversed(earlier))
+                    break
+                seen.add(identity)
+                if record:
+                    item = self._item(record, index, self._legacy_metadata(record))
+                    try:
+                        trace, output, links = self._record_execution(record, index)
+                    except WorkflowError:
+                        execution = None
+                    else:
+                        trace.pop("comfyui_history", None)
+                        execution = {"trace": trace, "output": output, "links": links} if trace.get("kind") in (
+                            "text_to_image", "image_to_image", "auto_image",
+                        ) else None
+                    stage = self._inheritance_stage(item, execution, record.get("generation", {}).get("prompts"))
+                else:
+                    stage = self._inheritance_stage(origin)
+                size += len(profile_bytes(stage))
+                if size > INHERITANCE_FILE_LIMIT:
+                    raise WorkflowError("继承记录过大。")
+                later.append(stage)
+                origin = self._inheritance_origin(record) if record else None
+                if not origin:
+                    break
+                try:
+                    record, index = self._lookup(origin["id"])
+                except WorkflowError:
+                    record = None
+
+            stages = list(reversed(later))
+            raw = profile_bytes({"stages": stages})
+            if len(raw) > INHERITANCE_FILE_LIMIT:
+                raise WorkflowError("继承记录过大。")
+            path = self._inheritance_path(target, target_index)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(path, raw)
+            summary = [stage["summary"] for stage in stages]
+            target.setdefault("generation", {"loras": [[] for _ in target["files"]]})
+            target["generation"].setdefault("inheritance", {})[str(target_index)] = summary
+            try:
+                self._write_record(target["id"], target)
+            except (OSError, ValueError):
+                path.unlink(missing_ok=True)
+                raise
+            return summary
+
+    def _inherited_stage(self, record, index, stage):
+        if type(stage) is not int or not 1 <= stage <= INHERITANCE_STAGE_LIMIT:
+            raise WorkflowError("生成轮次无效。")
+        stages = self._read_inheritance(record, index)
+        if stage > len(stages):
+            raise WorkflowError("未找到这一轮生成记录。")
+        return stages[stage - 1]
+
+    def inherited_parameters(self, image_id, state, stage):
+        with self.lock:
+            record, index = self._lookup(image_id)
+            self._verified_image_path(record, index, state)
+            entry = self._inherited_stage(record, index, stage)
+            execution = entry.get("execution")
+            trace = execution["trace"] if execution else {}
+            features = trace.get("image_task_features")
+            features = features.get(execution["output"], []) if isinstance(features, dict) else []
+            parameters = profile_bytes({"output": execution["output"], "nodes": trace["prompt"]}).decode() if execution else ""
+            return {"prompts": entry.get("prompts"), "task_features": features, "parameters": parameters}
 
     @staticmethod
     def _source_key(source, job_id):
@@ -856,7 +995,11 @@ class ImageReviews:
             if relation:
                 info["refinement"] = {"input_id": relation["input_id"], "linked": bool(relation.get("source"))}
             origin = generation.get("reference_info") or (relation or {}).get("source_info")
-            if isinstance(origin, dict) and origin.get("id") and origin.get("generation"):
+            saved_chain = ImageReviews._inheritance_summary(record, index)
+            if saved_chain:
+                info["inheritance_count"] = len(saved_chain)
+                info["inherited"] = list(reversed(saved_chain[:-1]))
+            elif isinstance(origin, dict) and origin.get("id") and origin.get("generation"):
                 source = origin["generation"]
                 inherited = {key: source[key] for key in ("workflow", "workflow_config", "preset", "loras", "seed") if key in source}
                 inherited["id"] = origin["id"]
@@ -918,32 +1061,48 @@ class ImageReviews:
             self.legacy_metadata.popitem(last=False)
         return trace
 
-    def replay_source(self, image_id, state):
+    def _verified_image_path(self, record, index, state):
         if state is not None and state not in REVIEW_STATES:
             raise WorkflowError("请选择有效的图集。")
+        name = record["files"][index - 1]
+        directory = self._image_directory(record, name)
+        for folder in (state,) if state else REVIEW_STATES:
+            candidate = self._path(f"{folder}/{directory}/{name}")
+            if _matches_digest(candidate, record["digests"][name]):
+                return candidate
+        raise WorkflowError("原图已变更或移走，请刷新图集。")
+
+    def replay_source(self, image_id, state, *, stage=None):
         if image_id.startswith("manual:"):
             raise WorkflowError("手动导入的图片没有 AstrBot 执行记录。")
         with self.lock:
             record, index = self._lookup(image_id)
-            name = record["files"][index - 1]
-            directory = self._image_directory(record, name)
-            paths = (self._path(f"{folder}/{directory}/{name}") for folder in ((state,) if state else REVIEW_STATES))
-            if not any(_matches_digest(path, record["digests"][name]) for path in paths):
-                raise WorkflowError("原图已变更或移走，请刷新图集。")
-            trace = self._read_trace(self.metadata_dir / f"{record['id']}.json")
-            if (not trace or trace.get("id") != record["id"] or trace.get("workflow") != record["workflow"]
-                    or not trace.get("prompt_id") or not isinstance(trace.get("prompt"), dict)):
-                raise WorkflowError("这张图片没有可用于复现的原任务执行记录。")
-            generation = record.get("generation", {})
-            slots = generation.get("output_nodes")
-            output = slots[index - 1] if isinstance(slots, list) and index <= len(slots) else None
-            if output is None:
-                output = self._replay_legacy_output(trace, record, index, name)
-            if not isinstance(output, str):
-                raise WorkflowError("历史记录无法确认这张图片对应的输出节点。")
-            controls = generation.get("controlnets")
-            links = _controlnet_links(controls[index - 1]) if isinstance(controls, list) and index <= len(controls) else []
-            return trace, output, directory.split("/", 1)[0], links
+            path = self._verified_image_path(record, index, state)
+            rating = self._image_directory(record, path.name).split("/", 1)[0]
+            if stage is not None:
+                entry = self._inherited_stage(record, index, stage).get("execution")
+                if not entry:
+                    raise WorkflowError("这一轮没有可复现的执行记录。")
+                return entry["trace"], entry["output"], rating, entry["links"]
+            trace, output, links = self._record_execution(record, index)
+            return trace, output, rating, links
+
+    def _record_execution(self, record, index):
+        trace = self._read_trace(self.metadata_dir / f"{record['id']}.json")
+        if (not trace or trace.get("id") != record["id"] or trace.get("workflow") != record["workflow"]
+                or not trace.get("prompt_id") or not isinstance(trace.get("prompt"), dict)):
+            raise WorkflowError("这张图片没有可用于复现的原任务执行记录。")
+        generation = record.get("generation", {})
+        slots = generation.get("output_nodes")
+        output = slots[index - 1] if isinstance(slots, list) and index <= len(slots) else None
+        if output is None:
+            output = self._replay_legacy_output(trace, record, index, record["files"][index - 1])
+        node = trace["prompt"].get(output) if isinstance(output, str) else None
+        if not isinstance(node, dict) or node.get("class_type") not in {"SaveImage", "PreviewImage"}:
+            raise WorkflowError("历史记录无法确认这张图片对应的输出节点。")
+        controls = generation.get("controlnets")
+        links = _controlnet_links(controls[index - 1]) if isinstance(controls, list) and index <= len(controls) else []
+        return trace, output, links
 
     @staticmethod
     def _replay_legacy_output(trace, record, index, name):
@@ -978,12 +1137,12 @@ class ImageReviews:
                     raise WorkflowError("图片已不在所选图集，请刷新列表。")
             else:
                 record, index = self._lookup(image_id)
-                name = record["files"][index - 1]
-                paths = (self._path(f"{folder}/{self._image_directory(record, name)}/{name}") for folder in ((state,) if state else REVIEW_STATES))
-                path = next((candidate for candidate in paths if _matches_digest(candidate, record["digests"][name])), None)
-                if path is None:
-                    raise WorkflowError("原图已变更或移走，请刷新列表。")
+                path = self._verified_image_path(record, index, state)
                 item = self._item(record, index, self._legacy_metadata(record))
+                if inheritance := self._inheritance_summary(record, index):
+                    item["inheritance"] = inheritance
+                elif self._inheritance_origin(record):
+                    item["can_inherit"] = True
             with Image.open(path) as image:
                 item.update(width=image.width, height=image.height, format=image.format, size=path.stat().st_size)
                 try:

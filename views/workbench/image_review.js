@@ -68,11 +68,15 @@ export function mountImageReviews({
   const originalStatus = get("image-original-status");
   const moveOriginal = get("image-original-move");
   const deleteOriginal = get("image-original-delete");
+  const inheritOriginal = get("image-original-inherit");
+  const inheritStatus = get("image-inherit-status");
+  const inherited = get("image-detail-inherited");
   const replayOriginal = get("image-original-replay");
   const copyOriginal = get("image-original-copy-task");
   const replayDialog = get("image-replay-dialog");
   const replayForm = get("image-replay-form");
   const replayMode = get("image-replay-seed-mode");
+  const replayStage = get("image-replay-stage");
   const replaySeed = get("image-replay-seed");
   const replayCancel = get("image-replay-cancel");
   const replayConfirm = get("image-replay-confirm");
@@ -1543,6 +1547,9 @@ export function mountImageReviews({
     passOriginal.hidden = readOnly || state === "pass";
     copyOriginal.hidden = replayOriginal.hidden = readOnly || item.id.startsWith("manual:");
     const busy = reviewing || Boolean(list?.navigating);
+    inheritOriginal.hidden = readOnly || !(openedImage.canInherit || openedImage.inheritance?.length);
+    inheritOriginal.textContent = openedImage.inheritance?.length ? "已继承" : "继承";
+    inheritOriginal.disabled = busy || loading || Boolean(openedImage.inheritance?.length);
     copyOriginal.disabled = replayOriginal.disabled = moveOriginal.disabled = deleteOriginal.disabled =
       favouriteOriginal.disabled = passOriginal.disabled = busy || loading;
     originalNav.hidden = !list;
@@ -1566,23 +1573,70 @@ export function mountImageReviews({
     copyTask({ id: item.id, state });
   });
 
+  inheritOriginal.addEventListener("click", async () => {
+    const preview = openedImage;
+    if (!dialog.open || !preview || inheritOriginal.hidden || inheritOriginal.disabled) return;
+    const {item, state, list} = preview;
+    preview.reviewing = true;
+    renderOriginalControls();
+    inheritStatus.hidden = false;
+    inheritStatus.classList.remove("error");
+    inheritStatus.textContent = "正在保存各轮生成记录…";
+    try {
+      const {stages} = await bridge.apiPost("studio/images/inherit", {id: item.id, state});
+      if (dialog.open && openedImage === preview) {
+        preview.inheritance = stages;
+        inheritStatus.hidden = true;
+        renderInheritedStages(preview);
+      }
+      notify(`已继承 ${stages.length} 轮生成记录。`);
+      if (list && !list.panel.hidden && list.state === state) {
+        await refreshList(list, list.page, {keepPreview: true});
+        loadFacets();
+      }
+    } catch (error) {
+      if (dialog.open && openedImage === preview) {
+        inheritStatus.textContent = error.message;
+        inheritStatus.classList.add("error");
+        notify(error.message, true);
+      }
+    } finally {
+      preview.reviewing = false;
+      if (openedImage === preview) renderOriginalControls();
+    }
+  });
+
+  function inheritedStageTitle(stage, index) {
+    return `第 ${index + 1} 轮 · ${stage.workflow ? workflowTitle(stage.workflow) : stage.name || "参考图"}`;
+  }
+
   function renderReplaySeedInput() {
     const custom = replayMode.value === "custom";
     get("image-replay-custom").hidden = !custom;
     replaySeed.disabled = !custom || replayConfirm.disabled;
+    const originalSeed = get("image-replay-original-seed");
+    const seed = replayStage.value ? openedImage?.inheritance?.[Number(replayStage.value) - 1]?.seed : openedImage?.seed;
+    originalSeed.hidden = seed == null;
+    originalSeed.textContent = seed == null ? "" : `原种子 · ${seed}`;
   }
 
   replayOriginal.addEventListener("click", () => {
     if (!dialog.open || !openedImage || replayOriginal.hidden || replayOriginal.disabled) return;
     replayForm.reset();
+    const stages = openedImage.inheritance ?? [];
+    replayStage.replaceChildren(new Option("当前图片", ""), ...stages.map((stage, index) => {
+      const label = inheritedStageTitle(stage, index);
+      const option = new Option(stage.replayable ? label : `${label}（缺少执行记录）`, String(index + 1));
+      option.disabled = !stage.replayable;
+      return option;
+    }));
+    get("image-replay-stage-field").hidden = !stages.some(stage => stage.replayable);
     renderReplaySeedInput();
-    const oldSeed = get("image-replay-original-seed");
-    oldSeed.hidden = openedImage.seed == null;
-    oldSeed.textContent = oldSeed.hidden ? "" : `原种子 · ${openedImage.seed}`;
     replayStatus.hidden = true;
     replayDialog.showModal();
   });
   replayMode.addEventListener("change", renderReplaySeedInput);
+  replayStage.addEventListener("change", renderReplaySeedInput);
   replayCancel.addEventListener("click", () => replayDialog.close());
   replayDialog.addEventListener("cancel", event => {
     if (replayConfirm.disabled) event.preventDefault();
@@ -1592,15 +1646,18 @@ export function mountImageReviews({
     const preview = openedImage;
     if (!replayDialog.open || !dialog.open || !preview || preview.reviewing) return;
     const seed = replayMode.value === "custom" ? replaySeed.value : replayMode.value;
+    const stage = replayStage.value ? Number(replayStage.value) : null;
     preview.reviewing = true;
-    replayMode.disabled = replayCancel.disabled = replayConfirm.disabled = true;
+    replayStage.disabled = replayMode.disabled = replayCancel.disabled = replayConfirm.disabled = true;
     renderReplaySeedInput();
     replayStatus.textContent = "正在检查原任务并加入队列…";
     replayStatus.hidden = false;
     replayStatus.classList.remove("error");
     renderOriginalControls();
     try {
-      const { job } = await bridge.apiPost("studio/images/replay", { id: preview.item.id, state: preview.state, seed });
+      const {job} = await bridge.apiPost("studio/images/replay", {
+        id: preview.item.id, state: preview.state, seed, ...(stage === null ? {} : {stage}),
+      });
       replayDialog.close();
       if (dialog.open && openedImage === preview) {
         dialog.close();
@@ -1614,7 +1671,7 @@ export function mountImageReviews({
       }
     } finally {
       preview.reviewing = false;
-      replayMode.disabled = replayCancel.disabled = replayConfirm.disabled = false;
+      replayStage.disabled = replayMode.disabled = replayCancel.disabled = replayConfirm.disabled = false;
       renderReplaySeedInput();
       if (openedImage === preview) renderOriginalControls();
     }
@@ -1750,6 +1807,55 @@ export function mountImageReviews({
     }
   }
 
+  function renderInheritedStages(preview) {
+    inherited.replaceChildren();
+    for (const [index, stage] of preview.inheritance.entries()) {
+      const section = document.createElement("details");
+      section.className = "image-detail-section";
+      const title = document.createElement("summary");
+      title.textContent = inheritedStageTitle(stage, index);
+      const fields = document.createElement("dl");
+      fields.className = "image-generation-info";
+      appendFields(fields, generationFields({generation: stage}));
+      const body = document.createElement("div");
+      section.append(title, fields, body);
+      let loaded = false;
+      section.addEventListener("toggle", async () => {
+        if (!section.open || loaded) return;
+        loaded = true;
+        body.textContent = "正在读取本轮参数…";
+        try {
+          const data = await bridge.apiGet("studio/images/inherit", {
+            id: preview.item.id, state: preview.state, stage: index + 1,
+          });
+          if (openedImage !== preview || !dialog.open) return;
+          body.replaceChildren();
+          appendPrompts(body, data.prompts);
+          const features = optionalFeatures(data.task_features);
+          if (features) body.append(features);
+          if (!data.parameters) {
+            const note = document.createElement("p");
+            note.textContent = "这一轮只保留了已记录的信息。";
+            body.append(note);
+            return;
+          }
+          const parameters = document.createElement("details");
+          parameters.className = "image-detail-section";
+          const heading = document.createElement("summary");
+          heading.textContent = "全部节点参数";
+          const text = document.createElement("pre");
+          text.textContent = data.parameters;
+          parameters.append(heading, text);
+          body.append(parameters);
+        } catch (error) {
+          body.textContent = error.message;
+          loaded = false;
+        }
+      });
+      inherited.append(section);
+    }
+  }
+
   function optionalFeatures(rows) {
     const features = Array.isArray(rows) ? rows.filter(row => typeof row?.title === "string") : [];
     if (!features.length) return null;
@@ -1825,15 +1931,18 @@ export function mountImageReviews({
     const generation = get("image-generation-info");
     const overview = get("image-detail-summary");
     const extra = get("image-detail-extra");
-    const inherited = get("image-detail-inherited");
     renderGeneration(generation, item);
     overview.replaceChildren();
     extra.replaceChildren();
     inherited.replaceChildren();
+    inheritStatus.hidden = true;
     const query = { id: item.id, ...(state ? {state} : {}) };
     const detailsRequest = bridge.apiGet("studio/images/details", query).then(detail => {
       if (version !== originalVersion || !dialog.open) return;
       openedImage.seed ??= detail.generation?.seed;
+      openedImage.canInherit = detail.can_inherit;
+      openedImage.inheritance = detail.inheritance;
+      renderOriginalControls();
       if (detail.rating && detail.rating !== mediaItem.rating) {
         mediaItem = {...item, rating: detail.rating};
         if (!original.hidden) protectPreview(originalMedia, mediaItem);
@@ -1870,6 +1979,10 @@ export function mountImageReviews({
         title.textContent = "文件信息";
         section.append(title, facts);
         extra.append(section);
+      }
+      if (openedImage.inheritance?.length) {
+        renderInheritedStages(openedImage);
+        return;
       }
       for (const [index, source] of (detail.generation?.inherited ?? []).entries()) {
         const section = document.createElement("details");

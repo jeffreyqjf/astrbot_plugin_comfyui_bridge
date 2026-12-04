@@ -453,13 +453,49 @@ async def check_refinement_pairs(instance, root):
     response = await call("POST", route, payload=payload)
     assert response.status_code == 200, response.body
     assert len(review.gallery("", 1, state="hd")["images"]) == 2
+    inheritance = "studio/images/inherit"
+    trace = {
+        "id": source_id, "workflow": "generator", "kind": "text_to_image", "prompt_id": "fixture", "seed": 123,
+        "seed_fields": [["1", "seed"]],
+        "prompt": {
+            "1": {"class_type": "KSampler", "inputs": {"seed": 123}},
+            "2": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
+        },
+    }
+    review.metadata_dir.mkdir(exist_ok=True)
+    trace_path = review.metadata_dir / f"{source_id}.json"
+    trace_path.write_text(json.dumps(trace), encoding="utf-8")
+    assert (await call("POST", inheritance, payload=payload, username=None)).status_code == 401
+    response = await call("POST", inheritance, payload=payload)
+    assert response.status_code == 200, response.body
+    assert [row["id"] for row in json.loads(response.body)["stages"]] == [f"{source_id}:1", f"{output_id}:1"]
+    params = f"id={output_id}:1&state=hd&stage=1".encode()
+    assert (await call("GET", inheritance, query=params, username=None)).status_code == 401
+    stage = await call("GET", inheritance, query=params)
+    assert stage.status_code == 200, stage.body
+    assert json.loads(json.loads(stage.body)["parameters"])["nodes"] == trace["prompt"]
+
+    source_record = review._record(source_id)
+    original_path = review._verified_image_path(source_record, 1, "hd")
+    hidden_path = root / "deleted-source.png"
+    original_path.rename(hidden_path)
+    trace_path.unlink()
+    with patch.object(instance.service, "_run", new_callable=AsyncMock):
+        response = await call("POST", "studio/images/replay", payload={**payload, "stage": 1})
+        assert response.status_code == 200, response.body
+        identity = json.loads(response.body)["job"]["id"]
+        job = instance.service.jobs.pop(identity)
+        await job.task
+        assert job.workflow == "generator" and job.seed == 123
+        assert job.configuration["graph"]["1"]["inputs"]["seed"] == 123
+    hidden_path.rename(original_path)
     response = await call("POST", "studio/images/delete", payload=payload)
     assert response.status_code == 200, response.body
     assert review.read(f"{source_id}:1", True, 1000000, state="hd")[1] == original.read_bytes()
     # Keep later isolated gallery assertions independent.
     review.rate(f"{source_id}:1", "pass", source="hd")
     review.delete(f"{source_id}:1", "pass")
-    print("PASS: Detailer paired HD gallery, selectable low-res input, authenticated detach and independent delete")
+    print("PASS: Detailer paired HD gallery, independent delete and inherited first-pass replay after removal")
 
 
 async def check_model_catalog(instance):
