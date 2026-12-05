@@ -519,6 +519,7 @@
                   <option value="images/favourite">收藏图集</option>
                   <option value="images/pass">Pass 图集</option>
                   <option value="images/hd">高清图集</option>
+                  <option value="images/repair">待修复图集</option>
                   <option value="images/video_resources/characters">视频资源 · 人物</option>
                   <option value="images/video_resources/character_sheets">人物四视图</option>
                   <option value="images/video_resources/environments">视频资源 · 环境</option>
@@ -549,6 +550,7 @@
                   <button type="button" id="open-image-gallery" aria-controls="image-gallery">收藏图集</button>
                   <button type="button" id="open-pass-gallery" aria-controls="image-gallery">Pass 图集</button>
                   <button type="button" id="open-hd-gallery" aria-controls="image-gallery">高清图集</button>
+                  <button type="button" id="open-repair-gallery" aria-controls="image-gallery">待修复图集</button>
                   <button type="button" id="open-control-gallery" aria-controls="control-gallery">控制图集</button>
                 </div>
               </div>
@@ -889,7 +891,16 @@
                   <select id="queue-preset" hidden disabled></select>
                   <button type="button" id="queue-preset-picker" aria-haspopup="dialog" aria-expanded="false" disabled>不使用预设</button>
                 </label>
-                <label class="field" hidden>次预设<select id="queue-preset-variant" disabled></select></label>
+                <div class="field" id="queue-preset-variant-field" hidden>
+                  <div class="preset-variant-heading">
+                    <label for="queue-preset-variant">次预设</label>
+                    <div class="preset-variant-mode" id="queue-preset-variant-mode" role="group" aria-label="次预设应用方式">
+                      <label title="选择次预设时追加到两栏末尾"><input type="radio" name="preset-variant-mode" value="append"><span>追加</span></label>
+                      <label title="选择次预设时替换两栏内容"><input type="radio" name="preset-variant-mode" value="replace" checked><span>替换</span></label>
+                    </div>
+                  </div>
+                  <select id="queue-preset-variant" disabled></select>
+                </div>
                 <div id="queue-preset-recommendation" class="wide preset-recommendations" hidden>
                   <strong>建议配置</strong>
                   <ul id="queue-preset-recommendations" class="preset-recommendation-list" aria-label="建议工作流配置"></ul>
@@ -1178,6 +1189,7 @@
                     <option value="images/favourite">收藏图集</option>
                     <option value="images/pass">Pass 图集</option>
                     <option value="images/hd">高清图集</option>
+                    <option value="images/repair">待修复图集</option>
                     <option value="images/video_resources/characters">视频资源 · 人物</option>
                   <option value="images/video_resources/character_sheets">人物四视图</option>
                     <option value="images/video_resources/environments">视频资源 · 环境</option>

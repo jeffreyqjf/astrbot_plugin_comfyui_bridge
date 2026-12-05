@@ -155,41 +155,86 @@ export function mountPresetVariants({get, canEdit, save, reportError}) {
   return {setRows, setBusy(busy) { add.disabled = list.inert = busy; }};
 }
 
-export function mountTaskPresetVariants({select, positive, negative, onChange}) {
+export function mountTaskPresetVariants({container, select, modeControl, positive, negative, onChange, reportError}) {
   const prompts = {positive, negative};
-  let rows = [], chosen;
+  const modes = [...modeControl.querySelectorAll("input")];
+  const separators = {comma: ", ", space: " ", joined: ""};
+  let rows = [], chosen, applied = {};
+
+  function withoutVariant(key, value) {
+    const text = chosen?.[key], kind = applied[key];
+    if (!text) return value;
+    if (kind === "replace") return value === text ? "" : value;
+    if (!Object.hasOwn(separators, kind) || !text.trim()) return value;
+    const suffix = separators[kind] + text.trim();
+    if (!value.endsWith(suffix)) return value;
+    const base = value.slice(0, -suffix.length);
+    return kind === "joined" && base && !/\s$/.test(base) ? value : base;
+  }
+
   function clear() {
-    if (chosen) {
-      for (const [key, input] of Object.entries(prompts)) {
-        if (input.value === chosen[key]) input.value = "";
-      }
-    }
+    for (const [key, input] of Object.entries(prompts)) input.value = withoutVariant(key, input.value);
     select.value = "";
     chosen = undefined;
+    applied = {};
   }
-  function restore(name) {
+
+  function restore({name, mode, application} = {}) {
+    if (mode !== undefined) {
+      for (const radio of modes) radio.checked = radio.value === (mode === "append" ? mode : "replace");
+    }
     chosen = rows.find(row => row.name === name);
     select.value = chosen?.name ?? "";
+    const [positive, negative] = typeof application === "string" ? application.split("|") : ["replace", "replace"];
+    applied = chosen ? {positive, negative} : {};
   }
+
   function show(allowed) {
-    select.closest("label").hidden = select.disabled = !allowed || !rows.length;
+    container.hidden = select.disabled = !allowed || !rows.length;
+    for (const radio of modes) radio.disabled = select.disabled;
   }
+  const mode = () => modes.find(radio => radio.checked)?.value ?? "replace";
+  modeControl.onchange = onChange;
   select.onchange = () => {
     const variant = rows.find(row => row.name === select.value);
     if (variant) {
-      chosen = variant;
+      const next = {};
+      const append = mode() === "append";
       for (const [key, input] of Object.entries(prompts)) {
-        if (!input.disabled) input.value = variant[key];
+        if (input.disabled) continue;
+        if (!append) {
+          next[key] = {value: variant[key], kind: "replace"};
+          continue;
+        }
+        const base = withoutVariant(key, input.value);
+        const text = variant[key].trim();
+        const kind = !base.trim() || /\n\s*$/.test(base) ? "joined"
+          : /[,，]\s*$/.test(base) ? (/\s$/.test(base) ? "joined" : "space") : "comma";
+        next[key] = text ? {value: base + separators[kind] + text, kind} : {value: base, kind: ""};
+      }
+      if (Object.entries(next).some(([key, {value}]) => prompts[key].maxLength >= 0 && value.length > prompts[key].maxLength)) {
+        select.value = chosen?.name ?? "";
+        reportError("应用次预设后提示词太长，请缩短提示词或改用替换。");
+        return;
+      }
+      chosen = variant;
+      applied = {};
+      for (const [key, {value, kind}] of Object.entries(next)) {
+        prompts[key].value = value;
+        applied[key] = kind;
       }
     } else clear();
     onChange();
   };
-  return {clear, restore, show, setRows(items, allowed, name) {
-    rows = items;
-    select.replaceChildren(new Option("不使用次预设", ""), ...rows.map(row => new Option(row.name, row.name)));
-    restore(name);
-    show(allowed);
-  }};
+  return {clear, restore, show,
+    get selection() { return {name: select.value, mode: mode(), application: [applied.positive ?? "", applied.negative ?? ""].join("|")}; },
+    setRows(items, allowed, selection) {
+      rows = items;
+      select.replaceChildren(new Option("不使用次预设", ""), ...rows.map(row => new Option(row.name, row.name)));
+      restore(selection);
+      show(allowed);
+    },
+  };
 }
 
 export function mountTaskPresets({bridge, select, button, onSelect}) {

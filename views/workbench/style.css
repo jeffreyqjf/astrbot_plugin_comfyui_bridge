@@ -961,6 +961,13 @@ button.image-download {
 .task-info-dialog .panel-heading { align-items: center; margin-bottom: 12px; }
 #queue-preset-picker { text-align: left; background: var(--soft); min-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #queue-preset-picker::after { content: "⌄"; float: right; margin-left: 8px; }
+.preset-variant-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.preset-variant-mode { display: inline-grid; grid-template-columns: repeat(2, 1fr); gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft); }
+.preset-variant-mode label { position: relative; cursor: pointer; }
+.preset-variant-mode input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.preset-variant-mode span { display: block; min-width: 3rem; padding: 4px 8px; border: 1px solid transparent; border-radius: 999px; text-align: center; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.preset-variant-mode input:checked + span { color: var(--accent); border-color: var(--line); background: var(--surface); }
+.preset-variant-mode input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
 .preset-picker-dialog { width: min(92vw, 540px); }
 .preset-group-tools { align-items: end; margin-top: 10px; }
 .preset-group-tools .field { flex: 1 1 150px; margin: 0; }

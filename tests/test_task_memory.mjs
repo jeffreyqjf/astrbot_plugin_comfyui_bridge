@@ -4,6 +4,8 @@ import test from "node:test";
 
 const source = await readFile(new URL("../views/workbench/task_memory.js", import.meta.url), "utf8");
 const {createTaskMemory} = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const inspector = await readFile(new URL("../views/workbench/task_inspect.js", import.meta.url), "utf8");
+const {mountTaskPresetVariants} = await import(`data:text/javascript;base64,${Buffer.from(inspector).toString("base64")}`);
 
 test("failed workflow memory does not block other scopes or repeat the same warning", async () => {
   const saved = new Map();
@@ -53,4 +55,41 @@ test("a new value arriving during a failed write is saved and stays current", as
   await memory.flush();
   assert.deepEqual(writes, [{config: "previous"}, {config: "current"}]);
   assert.deepEqual(warnings, []);
+});
+
+test("secondary presets append or replace both fields without duplicating the prior preset after restoring", () => {
+  globalThis.Option = class { constructor(label, value) { Object.assign(this, {label, value}); } };
+  const container = {};
+  const select = {replaceChildren() {}};
+  const modes = [{value: "append", checked: false}, {value: "replace", checked: true}];
+  const modeControl = {querySelectorAll: () => modes};
+  const positive = {value: "portrait,", maxLength: 50};
+  const negative = {value: "clutter\n", maxLength: 50};
+  const rows = [
+    {name: "A", positive: "sailor uniform", negative: "coat"},
+    {name: "B", positive: "cardigan", negative: ""},
+    {name: "Long", positive: "x".repeat(49), negative: ""},
+  ];
+  const errors = [];
+  const presets = mountTaskPresetVariants({
+    container, select, modeControl, positive, negative, onChange() {}, reportError: error => errors.push(error),
+  });
+  const choose = name => { select.value = name; select.onchange(); };
+  presets.setRows(rows, true);
+  presets.restore({mode: "append"});
+  choose("A");
+  assert.deepEqual([positive.value, negative.value], ["portrait, sailor uniform", "clutter\ncoat"]);
+  const saved = presets.selection;
+  presets.setRows([], false);
+  presets.setRows(rows, true, saved);
+  choose("B");
+  assert.deepEqual([positive.value, negative.value], ["portrait, cardigan", "clutter\n"]);
+  choose("Long");
+  assert.equal(errors.length, 1);
+  assert.equal(select.value, "B");
+  choose("");
+  assert.deepEqual([positive.value, negative.value], ["portrait,", "clutter\n"]);
+  presets.restore({mode: "replace"});
+  choose("B");
+  assert.deepEqual([positive.value, negative.value], ["cardigan", ""]);
 });

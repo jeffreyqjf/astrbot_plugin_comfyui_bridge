@@ -229,7 +229,7 @@ CHARACTER_SHEET_MAX_SIDE = 16_384
 VIDEO_RESOURCE_STATES = (
     "video_resources/characters", "video_resources/environments", "video_resources/other", CHARACTER_SHEETS,
 )
-GALLERY_STATES = ("favourite", "pass", "hd", *VIDEO_RESOURCE_STATES)
+GALLERY_STATES = ("favourite", "pass", "hd", "repair", *VIDEO_RESOURCE_STATES)
 REVIEW_STATES = ("unevaluate", *GALLERY_STATES)
 REVIEW_RATINGS = ("SFW", "NSFW")
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}

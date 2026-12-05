@@ -2351,6 +2351,7 @@ export function mountImageReviews({
     ["open-image-gallery", "favourite", "收藏图集"],
     ["open-pass-gallery", "pass", "Pass 图集"],
     ["open-hd-gallery", "hd", "高清图集"],
+    ["open-repair-gallery", "repair", "待修复图集"],
   ]) {
     const tab = get(id);
     tab.addEventListener("click", () => {
@@ -2509,7 +2510,7 @@ export function mountImageReviews({
       ...["SFW", "NSFW"].filter(rating => items.some(item => item.rating !== rating))
         .map(rating => [`rating:${rating}`, `当前图集 · 转为 ${rating}`]),
       ...(multiple ? [["favourite", "收藏"], ["pass", "Pass"]] : []),
-      ["hd", "高清"], ...resourceTabs.map(tab => [tab.dataset.videoResource, "视频资源 · " + tab.textContent]),
+      ["hd", "高清"], ["repair", "待修复"], ...resourceTabs.map(tab => [tab.dataset.videoResource, "视频资源 · " + tab.textContent]),
     ];
     get("video-resource-move-title").textContent = multiple ? `移动 ${items.length} 张图片` : "移动图片";
     resourceDestination.replaceChildren(new Option("请选择", ""), ...targets

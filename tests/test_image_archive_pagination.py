@@ -195,6 +195,18 @@ class ImageReviewPaginationTests(unittest.TestCase):
         actual = self.review.read(item["id"], True, 1024 * 1024, state=other)[1]
         self.assertEqual(actual, (self.review.root / other / "SFW" / "manual.png").read_bytes())
 
+    def test_repair_gallery_preserves_rating_and_generation_when_moving(self):
+        identity = f"{self.new_id}:1"
+        self.review.reclassify(identity, "unevaluate", "NSFW")
+        before = self.review.details(identity, "unevaluate")
+        self.review.rate(identity, "repair")
+        self.assertFalse(any(item["id"] == identity for job in self.review.pending(10)["jobs"] for item in job["images"]))
+        self.assertEqual([row["id"] for row in self.review.gallery("NSFW", 1, state="repair")["images"]], [identity])
+        self.assertEqual(self.review.details(identity, "repair")["generation"], before["generation"])
+        self.review.rate(identity, "favourite", source="repair")
+        self.assertEqual(self.review.gallery("", 1, state="repair")["total"], 0)
+        self.assertEqual(self.review.details(identity, "favourite")["rating"], "NSFW")
+
     def test_reclassify_one_image_preserves_index_and_other_batch_images(self):
         one, two = f"{self.new_id}:1", f"{self.new_id}:2"
         before = self.review.details(one, "unevaluate")

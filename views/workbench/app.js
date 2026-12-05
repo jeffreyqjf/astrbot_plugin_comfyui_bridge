@@ -2341,8 +2341,9 @@ const queueStates = { queued: "等待中", running: "处理中", completed: "已
 const taskPresets = mountTaskPresets({bridge, select: get("queue-preset"), button: get("queue-preset-picker"),
   onSelect: showQueuePresetRecommendations});
 const queuePresetVariants = mountTaskPresetVariants({
+  container: get("queue-preset-variant-field"), modeControl: get("queue-preset-variant-mode"),
   select: get("queue-preset-variant"), positive: get("queue-positive"), negative: get("queue-negative"),
-  onChange: queueDraftSave,
+  onChange: queueDraftSave, reportError: error => createTaskMessage(error, true),
 });
 const jobDetails = mountJobDetails({bridge, workflowTitle, states: queueStates});
 let queueSnapshot = "";
@@ -2561,7 +2562,7 @@ async function loadQueuePresets(keep = false) {
   const version = ++queuePresetRequest;
   const current = () => version === queuePresetRequest && !select.disabled && scope.value === account;
   const selectedPreset = keep ? select.value : "";
-  const selectedVariant = keep ? get("queue-preset-variant").value : "";
+  const selectedVariant = keep ? queuePresetVariants.selection : undefined;
   select.replaceChildren(new Option("不使用预设", ""));
   taskPresets.setRows([]);
   queuePresetVariants.setRows([], false);
@@ -2800,8 +2801,8 @@ async function applyQueuePresetRecommendation(row, {workflow, name}) {
       queueConfig.value = name;
       await changeTaskConfig();
     } else {
-      const variant = get("queue-preset-variant").value;
-      const prompts = variant ? {positive: get("queue-positive").value, negative: get("queue-negative").value} : {};
+      const variant = queuePresetVariants.selection;
+      const prompts = variant.name ? {positive: get("queue-positive").value, negative: get("queue-negative").value} : {};
       queueWorkflow.value = workflow;
       await changeTaskWorkflow({...configs, name}, {account, name: row.name, variant, ...prompts});
       if (queueWorkflow.value !== workflow || queueMode.value !== "simple" || get("create-task").hidden || queueConfigError) return;
@@ -3476,7 +3477,14 @@ function saveTaskDraft(mode = queueMode.value) {
     return;
   }
   const value = {config: rememberedQueueConfig(taskMemoryWorkflow), featureOverrides: taskFeatures.featureOverrides()};
-  if (taskInputs.presets) value["field:queue-preset-variant"] = get("queue-preset-variant").value;
+  if (taskInputs.presets) {
+    const {name, mode, application} = queuePresetVariants.selection;
+    Object.assign(value, {
+      "field:queue-preset-variant": name,
+      "field:queue-preset-variant-mode": mode,
+      "field:queue-preset-variant-application": application,
+    });
+  }
   for (const id of rememberedFields) {
     if (!taskInputs.presets && queuePresetFields.includes(id)) continue;
     value[`field:${id}`] = get(id).value;
@@ -3568,9 +3576,10 @@ async function restoreTaskDraft(presetSelection) {
   const workflow = queueWorkflow.value, version = ++taskMemoryVersion;
   let value = taskMemory.read(`workflow:${workflow}`);
   if (presetSelection && !queueConfigError) {
+    const {name, mode, application} = presetSelection.variant;
     value = {...value, "field:queue-preset-account": presetSelection.account, "field:queue-preset": presetSelection.name,
-      "field:queue-preset-variant": presetSelection.variant ?? ""};
-    if (presetSelection.variant) {
+      "field:queue-preset-variant": name, "field:queue-preset-variant-mode": mode, "field:queue-preset-variant-application": application};
+    if (name) {
       value["field:queue-positive"] = presetSelection.positive;
       value["field:queue-negative"] = presetSelection.negative;
     }
@@ -3601,7 +3610,11 @@ async function restoreTaskDraft(presetSelection) {
       restore(get(id), value[`field:${id}`] ?? taskFieldDefaults[id]);
     }
     taskPresets.updateButton();
-    queuePresetVariants.restore(presets ? value["field:queue-preset-variant"] : "");
+    queuePresetVariants.restore({
+      name: presets ? value["field:queue-preset-variant"] : "",
+      mode: value["field:queue-preset-variant-mode"] ?? "replace",
+      application: value["field:queue-preset-variant-application"],
+    });
     if (queueMode.value === "simple" && taskInputs.h3_prompt && Object.hasOwn(value, "field:queue-positive")) {
       await h3Prompt.ready();
       h3Prompt.restoreText(value["field:queue-positive"]);

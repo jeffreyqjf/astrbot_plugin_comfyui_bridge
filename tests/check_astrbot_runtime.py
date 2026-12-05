@@ -887,7 +887,7 @@ async def check_gallery_export(instance, root):
     Image.new("RGB", (2, 2)).save(result, "PNG")
     pixels = result.getvalue()
     reviews = instance.service.image_reviews
-    for state in ("favourite", "pass", "unevaluate", "hd"):
+    for state in ("favourite", "pass", "unevaluate", "hd", "repair"):
         file = reviews.root / state / "NSFW" / "自定义" / "原图.png"
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(pixels)
@@ -916,7 +916,7 @@ async def check_gallery_export(instance, root):
         with bind_request_context(PluginRequest(incoming, username=username)):
             return await instance.remote_studio.routes["GET", route]()
 
-    for kind, states in (("images", ("favourite", "pass", "unevaluate", "hd")), ("controls", control_files)):
+    for kind, states in (("images", ("favourite", "pass", "unevaluate", "hd", "repair")), ("controls", control_files)):
         for state in states:
             response = await export(kind, state)
             assert response.status_code == 200, getattr(response, "body", "")
@@ -933,7 +933,7 @@ async def check_gallery_export(instance, root):
     assert (await export("images", "..")).status_code == 400
     assert (await export("invalid", "favourite")).status_code == 400
     workflow = instance.service.resolve("test", "v40").name
-    for state in ("favourite", "pass", "unevaluate", "hd"):
+    for state in ("favourite", "pass", "unevaluate", "hd", "repair"):
         manual = reviews.root / state / "NSFW" / "自定义" / "原图.png"
         identity = reviews._manual_item(state, manual.relative_to(reviews.root / state), manual.stat())["id"]
         for mode in ("direct", "preprocess"):
@@ -967,13 +967,13 @@ async def check_gallery_export(instance, root):
         with bind_request_context(PluginRequest(incoming, username=username)):
             return await instance.remote_studio.routes["POST", route]()
 
-    payload = {"kind": "images", "source": "favourite", "action": "move", "destination": "pass"}
+    payload = {"kind": "images", "source": "favourite", "action": "move", "destination": "repair"}
     assert (await batch({**payload, "ids": [f"{job}:1", f"{job}:1"]})).status_code == 400
     assert (await batch({**payload, "ids": [f"{job}:1"]}, username=None)).status_code == 401
     moved = json.loads((await batch({**payload, "ids": [f"{job}:1", "missing:1"]})).body)
     assert moved["completed"] == [f"{job}:1"] and [row["id"] for row in moved["failed"]] == ["missing:1"]
-    assert reviews.read(f"{job}:1", True, 1000000, state="pass")[1] == pixels
-    deleted = json.loads((await batch({"kind": "images", "source": "pass", "action": "delete", "ids": [f"{job}:1"]})).body)
+    assert reviews.read(f"{job}:1", True, 1000000, state="repair")[1] == pixels
+    deleted = json.loads((await batch({"kind": "images", "source": "repair", "action": "delete", "ids": [f"{job}:1"]})).body)
     assert deleted == {"completed": [f"{job}:1"], "failed": []}
     pose = control_archive.record(job, "openpose", 0, pixels, control_type="openpose")["asset_id"]
     payload = {"kind": "controls", "source": "unevaluated", "ids": [pose]}
