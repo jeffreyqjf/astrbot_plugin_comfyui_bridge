@@ -13,6 +13,7 @@ import uuid
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryFile
+from threading import Event
 from time import monotonic
 from urllib.parse import urlsplit
 from zipfile import ZipFile
@@ -588,6 +589,9 @@ class StudioSettings:
         self.model_downloads = ModelDownloads(self)
         self.service = service
         self.anima = anima
+        self.metadata_backfill = None
+        self.metadata_backfill_task = None
+        self.metadata_backfill_stop = Event()
         from .model_links import ModelLinks
         self.model_links = ModelLinks(service, anima)
         self.input_library = InputLibrary(service, anima.workspace)
@@ -2656,6 +2660,37 @@ class StudioSettings:
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
 
+    async def backfill_image_metadata(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        if request.method == "POST":
+            try:
+                await self.service.initialize()
+            except (OSError, ValueError) as exc:
+                return error_response(str(exc), status_code=400)
+            if self.metadata_backfill_task is None or self.metadata_backfill_task.done():
+                self.metadata_backfill_stop.clear()
+                progress = dict.fromkeys(("total", "written", "existing", "unavailable", "failed"), 0)
+                self.metadata_backfill = progress
+                self.metadata_backfill_task = asyncio.create_task(self._run_metadata_backfill(progress))
+        task = self.metadata_backfill_task
+        return json_response({"running": task is not None and not task.done(), **(self.metadata_backfill or {})},
+                             headers={"Cache-Control": "no-store"})
+
+    async def _run_metadata_backfill(self, progress):
+        try:
+            await asyncio.to_thread(
+                self.service.image_reviews.backfill_gallery_metadata, self.service.local_workspace,
+                self.service.client.max_image_bytes, progress, self.metadata_backfill_stop,
+            )
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            progress["error"] = "扫描图集中断，已写入的图片可保留。"
+
+    async def close_metadata_backfill(self):
+        self.metadata_backfill_stop.set()
+        if self.metadata_backfill_task is not None:
+            await self.metadata_backfill_task
+
     def _gallery_zip(self, kind, state):
         source = self.service.image_reviews if kind == "images" else self._control_archive()
         output = TemporaryFile()
@@ -2762,7 +2797,10 @@ class StudioSettings:
                 if (not isinstance(data, dict) or data.keys() != {"id", "state"}
                         or not isinstance(data["id"], str) or data["state"] not in REVIEW_STATES):
                     raise WorkflowError("请选择一张图集图片继承。")
-                result = {"stages": await asyncio.to_thread(review.inherit_generation, data["id"], data["state"])}
+                result = await asyncio.to_thread(
+                    review.inherit_generation, data["id"], data["state"], workspace=self.service.local_workspace,
+                    limit=self.service.client.max_image_bytes,
+                )
             return json_response(result, headers={"Cache-Control": "no-store"})
         except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
             return error_response(str(exc), status_code=400)

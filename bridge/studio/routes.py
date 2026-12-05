@@ -92,6 +92,7 @@ def register_workbench_routes(plugin, context, plugin_name):
     shared("studio/images/refinement/detach", post=studio.detach_refinement)
     shared("studio/images/export", get=studio.export_gallery)
     shared("studio/images/thumbnails", post=studio.generate_thumbnails)
+    shared("studio/images/metadata-backfill", get=studio.backfill_image_metadata, post=studio.backfill_image_metadata)
     shared("studio/images/character-sheet", post=studio.save_character_sheet)
     shared("studio/videos", get=studio.videos)
     shared("studio/videos/play", post=studio.video_play)

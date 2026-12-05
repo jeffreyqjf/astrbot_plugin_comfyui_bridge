@@ -31,6 +31,12 @@ PRIMARY_MODELS = {"checkpoints", "diffusion_models"}
 QUOTED_VALUE = re.compile(r'[,"\r\n]')
 CONTROL_FIELDS = ("type", "mode", "profile", "strength", "start_percent", "end_percent", "preprocessor",
                   "model", "resolution", "detect_body", "detect_hand", "detect_face")
+NODE_ID = re.compile(r"[\w:.-]{1,96}")
+PRIVATE_INPUT = re.compile(r"token|key|secret|password|credential|auth|path|url|filename|upload", re.I)
+NODE_TEXT_FIELDS = {
+    "sampler_name", "scheduler", "add_noise", "return_with_leftover_noise", "upscale_method", "interpolation",
+    "crop", "method", "mode", "device", "weight_dtype", "detect_body", "detect_hand", "detect_face",
+}
 PARAMETER_OUTPUTS = ("seed", "steps", "cfg", "sampler", "scheduler", "denoise")
 PRIMITIVE_VALUES = {
     "PrimitiveInt": "value", "PrimitiveFloat": "value", "easy int": "value", "easy float": "value",
@@ -87,13 +93,14 @@ def _model_hash(workspace, category, name, roots):
     return None
 
 
-def _ancestors(graph, root):
+def _ancestors(graph, root, *, cap=None):
     seen, ordered, pending = set(), [], [(root, False)]
     while pending:
         key, expanded = pending.pop()
         if expanded:
             ordered.append(key)
-        elif key in graph and key not in seen:
+        elif (key not in seen and (cap is None or len(seen) < cap)
+              and isinstance(graph.get(key), dict) and isinstance(graph[key].get("inputs"), dict)):
             seen.add(key)
             pending.append((key, True))
             pending.extend((str(link[0]), False) for link in reversed(tuple(graph[key]["inputs"].values())) if is_link(link))
@@ -198,6 +205,27 @@ def generation_prompts(graph, fields):
     return prompts
 
 
+def legacy_generation_prompts(graph, output):
+    def text_nodes(nodes):
+        return [
+            (key, field) for key in nodes
+            if str(graph[key].get("class_type", "")).startswith("CLIPTextEncode")
+            for field in ("text", "text_g", "text_l") if field in graph[key]["inputs"]
+        ]
+
+    ancestors = _ancestors(graph, output)
+    fields = {}
+    for role in ("positive", "negative"):
+        branches = [str(link[0]) for node in ancestors if is_link(link := graph[node]["inputs"].get(role))]
+        fields[role] = text_nodes(dict.fromkeys(key for branch in branches for key in _ancestors(graph, branch)))
+    prompts = generation_prompts(graph, fields)
+    if not prompts:
+        history = generation_prompts(graph, {"positive": text_nodes(ancestors)})
+        if "positive" in history:
+            prompts["historical"] = history["positive"]
+    return prompts
+
+
 def image_metadata(graph, output, *, workflow, seed, prompt_fields, loras, preset=None, config=None, features=(),
                    reference_info=None, created=None, workspace=None, roots=None):
     """Take the public details from the actual execution graph for one output."""
@@ -291,6 +319,9 @@ def _png_chunk(kind, payload):
 
 def _png_metadata(data, text, payload):
     result = bytearray(PNG_HEADER)
+    fields = {PORTABLE_KEY.encode(): b"\0\1\0\0\0" + zlib.compress(payload)}
+    if text is not None:
+        fields[b"parameters"] = b"\0\0\0\0\0" + text.encode("utf-8")
     index = len(PNG_HEADER)
     inserted = False
     while index + 12 <= len(data):
@@ -299,15 +330,15 @@ def _png_metadata(data, text, payload):
         if end > len(data):
             break
         if kind == b"IDAT" and not inserted:
-            for key, value in (("parameters", text.encode("utf-8")), (PORTABLE_KEY, payload)):
-                result.extend(_png_chunk(b"iTXt", key.encode() + b"\0\0\0\0\0" + value))
+            for key, value in fields.items():
+                result.extend(_png_chunk(b"iTXt", key + value))
             inserted = True
         if kind == b"IEND" and length == 0 and inserted:
             result.extend(data[index:])
             return bytes(result)
         if not (kind in {b"tEXt", b"zTXt", b"iTXt"}
                 and data[index + 8:min(index + 8 + length, index + 8 + 25)].split(b"\0", 1)[0]
-                in {b"parameters", PORTABLE_KEY.encode()}):
+                in fields):
             result.extend(memoryview(data)[index:end])
         index = end
     raise ValueError("Incomplete PNG image")
@@ -376,7 +407,7 @@ def _webp_metadata(data, exif, size, alpha):
     return b"RIFF" + struct.pack("<I", len(body)) + body
 
 
-def embed_image_metadata(data, metadata):
+def embed_image_metadata(data, metadata, *, preserve_infotext=False):
     """Replace generation metadata while preserving the compressed image data."""
     with Image.open(io.BytesIO(data)) as image:
         kind, size = image.format, image.size
@@ -385,13 +416,15 @@ def embed_image_metadata(data, metadata):
         payload = json.dumps(metadata, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
         if len(payload) > MAX_METADATA:
             raise ValueError("Portable generation metadata exceeds the limit")
-        text = _infotext(metadata, size)
         if kind == "PNG":
+            text = None if preserve_infotext and image.info.get("parameters") else _infotext(metadata, size)
             return _png_metadata(data, text, payload)
         exif = image.getexif()
         exif[PORTABLE_EXIF] = zlib.compress(payload)
-        # The UserComment code prefix and BOM identify UTF-16 explicitly.
-        exif.get_ifd(EXIF_IFD)[USER_COMMENT] = b"UNICODE\0\xfe\xff" + text.encode("utf-16-be")
+        extra = exif.get_ifd(EXIF_IFD)
+        if not preserve_infotext or not extra.get(USER_COMMENT):
+            # The UserComment code prefix and BOM identify UTF-16 explicitly.
+            extra[USER_COMMENT] = b"UNICODE\0\xfe\xff" + _infotext(metadata, size).encode("utf-16-be")
         if EXIF_IFD not in exif:
             exif[EXIF_IFD] = exif.get_ifd(EXIF_IFD)
         encoded = exif.tobytes()
@@ -418,7 +451,26 @@ def read_image_metadata(image):
         return None
     if not isinstance(data, dict) or data.get("version") != 1:
         return None
-    saved = data.get("generation")
+    generation = _public_generation(data.get("generation"))
+    if generation is None:
+        return None
+    stages = _public_stages(data.get("inherited_stages"))
+    if stages:
+        generation["inherited"] = [_source_summary(row["summary"]) for row in reversed(stages[:-1]) if row["summary"]]
+    created = data.get("created")
+    job_id, index = data.get("job_id"), data.get("index")
+    task = (f"{job_id}:{index}" if isinstance(job_id, str) and re.fullmatch(r"[0-9a-f]{32}", job_id)
+            and type(index) is int and 1 <= index <= 1_000_000 else None)
+    return {
+        "generation": generation,
+        "prompts": _public_prompts(data.get("prompts")),
+        "created": created if type(created) in (int, float) and 0 < created < 4_102_444_800 else None,
+        "original_task": task,
+        "inherited_stages": stages,
+    }
+
+
+def _public_generation(saved):
     if not isinstance(saved, dict) or not isinstance(saved.get("workflow"), str) or not 0 < len(saved["workflow"]) <= 96:
         return None
     generation = {"workflow": saved["workflow"]}
@@ -448,19 +500,85 @@ def read_image_metadata(image):
                 ]
     if isinstance(inherited := saved.get("inherited"), list):
         generation["inherited"] = [_source_summary(source) for source in inherited[:8] if isinstance(source, dict)]
-    prompts = data.get("prompts")
-    created = data.get("created")
-    job_id, index = data.get("job_id"), data.get("index")
-    task = (f"{job_id}:{index}" if isinstance(job_id, str) and re.fullmatch(r"[0-9a-f]{32}", job_id)
-            and type(index) is int and 1 <= index <= 1_000_000 else None)
+    return generation
+
+
+def _public_prompts(prompts):
     return {
-        "generation": generation,
-        "prompts": {role: [text[:32000] for text in prompts[role][:32] if isinstance(text, str)]
-                    for role in ("positive", "negative", "historical")
-                    if isinstance(prompts, dict) and isinstance(prompts.get(role), list)},
-        "created": created if type(created) in (int, float) and 0 < created < 4_102_444_800 else None,
-        "original_task": task,
+        role: [text[:32000] for text in prompts[role][:32] if isinstance(text, str)]
+        for role in ("positive", "negative", "historical")
+        if isinstance(prompts, dict) and isinstance(prompts.get(role), list)
     }
+
+
+def _public_stages(stages):
+    if not isinstance(stages, list):
+        return []
+    return [
+        {
+            "summary": _public_generation(row.get("summary")) or {},
+            "prompts": _public_prompts(row.get("prompts")),
+            "parameters": _node_parameters(row.get("parameters")),
+        }
+        for row in stages[:32] if isinstance(row, dict)
+    ]
+
+
+def _node_value(key, value):
+    if type(value) in (int, bool) or type(value) is float and isfinite(value):
+        return str(value) if type(value) is int and abs(value) > 2**53 - 1 else value
+    if is_link(value) and NODE_ID.fullmatch(str(value[0])):
+        return value
+    if isinstance(value, dict) and re.fullmatch(r"lora_\d+", key):
+        fields = ("on", "lora", "strength", "strengthTwo")
+        return {field: cleaned for field in fields if (cleaned := _node_value(field, value.get(field))) is not None}
+    if key in MODEL_FIELDS or re.fullmatch(r"lora(?:_name)?(?:_\d+)?|model_name|upscale_model", key):
+        return _filename(value)
+    if key in NODE_TEXT_FIELDS and isinstance(value, str) and re.fullmatch(r"[\w .()+-]{1,96}", value):
+        return value
+    if isinstance(value, str) and re.fullmatch(r"-?\d{1,20}", value):
+        return value
+    return None
+
+
+def _node_parameters(parameters):
+    if not isinstance(parameters, dict):
+        return {}
+    output, graph = parameters.get("output"), parameters.get("nodes")
+    if not isinstance(output, str) or not NODE_ID.fullmatch(output) or not isinstance(graph, dict) or output not in graph:
+        return {}
+    nodes = {}
+    for node_id in _ancestors(graph, output, cap=512):
+        node = graph[node_id]
+        if not NODE_ID.fullmatch(node_id) or not isinstance(node_type := node.get("class_type"), str) or len(node_type) > 128:
+            continue
+        inputs = {
+            key: cleaned for key, value in node["inputs"].items()
+            if isinstance(key, str) and 0 < len(key) <= 96 and not PRIVATE_INPUT.search(key)
+            and (cleaned := _node_value(key, value)) is not None
+        }
+        nodes[node_id] = {"class_type": node_type, "inputs": inputs}
+    return {"output": output, "nodes": nodes} if output in nodes else {}
+
+
+def portable_inheritance(stages, workspace):
+    rows, roots = [], {}
+    for stage in stages:
+        summary = stage["summary"]
+        execution = stage.get("execution")
+        trace = execution["trace"] if execution else {}
+        graph, output = trace.get("prompt", {}), execution["output"] if execution else None
+        features = trace.get("image_task_features")
+        if summary.get("workflow") and execution:
+            summary = image_metadata(
+                graph, output, workflow=summary["workflow"], seed=summary.get("seed"), prompt_fields={},
+                loras=summary.get("loras") or (), preset=summary.get("preset"), config=summary.get("workflow_config"),
+                features=features.get(output, ()) if isinstance(features, dict) else (), workspace=workspace, roots=roots,
+            )["generation"]
+        prompts = stage.get("prompts") or legacy_generation_prompts(graph, output)
+        rows.append({"summary": summary, "prompts": prompts,
+                     "parameters": {"output": output, "nodes": graph}})
+    return _public_stages(rows)
 
 
 def _public_fields(row, keys):

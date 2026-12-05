@@ -21,7 +21,14 @@ from PIL import Image, ImageOps
 
 from .client import image_suffix, output_refs, video_suffix
 from .controlnet_archive import ASSET_ID, CONTROL_TOKEN
-from .image_metadata import embed_image_metadata, generation_prompts, read_image_metadata
+from .image_metadata import (
+    embed_image_metadata,
+    generation_prompts,
+    image_metadata,
+    legacy_generation_prompts,
+    portable_inheritance,
+    read_image_metadata,
+)
 from .video_layout import moved_video_path
 from .workflows.controlnet import CONTROL_BRANCHES
 from .workflows.regional import image_task_features
@@ -243,6 +250,8 @@ GALLERY_ORDER_LIMIT = 8 * 1024**2
 GALLERY_SORT_MODES = ("newest", "oldest", "custom")
 INHERITANCE_STAGE_LIMIT = 32
 INHERITANCE_FILE_LIMIT = 64 * 1024**2
+IMAGE_METADATA_ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,
+                         RecursionError, SyntaxError, Image.DecompressionBombError)
 
 
 class ImageReviews:
@@ -256,6 +265,7 @@ class ImageReviews:
         self.order_cache = {}
         self.metadata_dir = data_dir / "generation_metadata"
         self.inheritance_dir = data_dir / "image_inheritance"
+        self.rewrite_dir = data_dir / "image_metadata_rewrites"
         self.legacy_metadata = OrderedDict()
         self.embedded_metadata = OrderedDict()
         self.lock = Lock()
@@ -637,11 +647,12 @@ class ImageReviews:
                 if not image or len(image) > limit:
                     raise WorkflowError("参考图为空或超过插件配置的大小上限。")
                 digest = hashlib.sha256(image).hexdigest()
-                if digest != expected or (indexed_digest is not None and digest != indexed_digest):
+                if ((digest != expected and expected not in self._previous_digests(digest))
+                        or (indexed_digest is not None and digest != indexed_digest)):
                     raise WorkflowError("参考图内容已变更，请重新选择。")
             else:
                 digest = hashlib.sha256(image or b"").hexdigest()
-                if (expected and expected != digest) or not _matches_digest(path, digest):
+                if (expected and expected != digest) or not self._matches_reference(path, digest):
                     raise WorkflowError("参考图与所选原图不匹配，请重新选择。")
             return {"image": image, "source": {"id": identity, "state": state, "digest": digest,
                     "relative": path.relative_to(self.root / state).as_posix()},
@@ -735,12 +746,12 @@ class ImageReviews:
             "prompts": prompts if isinstance(prompts, dict) else generation_prompts(trace.get("prompt", {}), trace.get("prompt_fields")),
         }
 
-    def inherit_generation(self, image_id, state):
+    def inherit_generation(self, image_id, state, *, workspace=None, limit=100 * 1024**2):
         with self.lock:
             record, index = self._lookup(image_id)
-            self._verified_image_path(record, index, state)
+            original = self._verified_image_path(record, index, state)
             if summary := self._inheritance_summary(record, index):
-                return summary
+                return self._inheritance_result(summary, record, index, original, state, workspace, limit)
             if not self._inheritance_origin(record):
                 raise WorkflowError("这张图片没有可继承的参考图关联。")
             target, target_index = record, index
@@ -801,7 +812,14 @@ class ImageReviews:
             except (OSError, ValueError):
                 path.unlink(missing_ok=True)
                 raise
-            return summary
+            return self._inheritance_result(summary, target, target_index, original, state, workspace, limit)
+
+    def _inheritance_result(self, summary, record, index, path, state, workspace, limit):
+        try:
+            status = self._backfill_image(path, state, record, index, workspace, limit, {})
+        except IMAGE_METADATA_ERRORS:
+            status = "failed"
+        return {"stages": summary, "metadata": status}
 
     def _inherited_stage(self, record, index, stage):
         if type(stage) is not int or not 1 <= stage <= INHERITANCE_STAGE_LIMIT:
@@ -834,10 +852,14 @@ class ImageReviews:
 
     def lineage(self, image_id):
         with self.lock:
+            root_aliases = set()
             if isinstance(image_id, str) and image_id.startswith("manual:"):
                 state, path, item = self._manual_lookup(image_id)
                 origin = {"id": image_id, "digest": _file_digest(path), "relative": path.relative_to(self.root / state).as_posix()}
                 root = self._source_key(origin, "")
+                root_aliases = {
+                    self._source_key({**origin, "digest": digest}, "") for digest in self._previous_digests(origin["digest"])
+                }
             else:
                 record, index = self._lookup(image_id)
                 item = self._item(record, index, self._legacy_metadata(record))
@@ -863,6 +885,8 @@ class ImageReviews:
                     if relation:
                         source = relation.get("source")
                         parent = self._source_key(source, record["id"])
+                        if parent in root_aliases:
+                            parent = root
                         nodes.setdefault(parent, {"id": parent, "image": deepcopy(relation.get("source_info") or self._source_info(source))})
                         edges.append({"source": parent, "target": key, "active": index not in relation.get("detached", [])})
             connected = {root}
@@ -910,18 +934,19 @@ class ImageReviews:
             try:
                 original, index = self._lookup(source["id"])
                 name = original["files"][index - 1]
-                if original["digests"][name] == source["digest"]:
+                digest = original["digests"][name]
+                if digest == source["digest"] or source["digest"] in self._previous_digests(digest):
                     return f"{self._image_directory(original, name)}/{name}"
             except (OSError, ValueError, KeyError):
                 pass
         relative = source["relative"]
         recovered = self._recovered_relative(relative)
         if recovered != relative and any(
-            _matches_digest(self._path(f"{state}/{recovered}"), source["digest"]) for state in REVIEW_STATES
+            self._matches_reference(self._path(f"{state}/{recovered}"), source["digest"]) for state in REVIEW_STATES
         ):
             return recovered
         if source["id"].startswith("manual:") and not any(
-            _matches_digest(self._path(f"{state}/{relative}"), source["digest"]) for state in REVIEW_STATES
+            self._matches_reference(self._path(f"{state}/{relative}"), source["digest"]) for state in REVIEW_STATES
         ):
             folder = relative.split("/", 1)[0].upper()
             alternatives = [
@@ -929,7 +954,7 @@ class ImageReviews:
                 for rating in REVIEW_RATINGS if rating != folder
             ]
             for alternative in alternatives:
-                if any(_matches_digest(self._path(f"{state}/{alternative}"), source["digest"]) for state in REVIEW_STATES):
+                if any(self._matches_reference(self._path(f"{state}/{alternative}"), source["digest"]) for state in REVIEW_STATES):
                     return alternative
         return relative
 
@@ -951,10 +976,10 @@ class ImageReviews:
                 raise WorkflowError("细化原图快照已变更，未解除关联。")
             relative = self._refinement_relative(record, relation)
             candidates = [self._path(f"{section}/{relative}") for section in REVIEW_STATES]
-            if any(path.exists() and not _matches_digest(path, digest) for path in candidates):
+            if any(path.exists() and not self._matches_reference(path, digest) for path in candidates):
                 raise WorkflowError("原图位置已有不同内容，未覆盖或解除关联。")
             target = self._path(f"hd/{relative}")
-            created = not any(_matches_digest(path, digest) for path in candidates)
+            created = not any(self._matches_reference(path, digest) for path in candidates)
             if created:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 _place_file(snapshot, target, digest)
@@ -981,7 +1006,7 @@ class ImageReviews:
                     digest = _file_digest(self._refinement_path(record["id"], relation["suffix"]))
                 except OSError:
                     continue
-            if any(self._refinement(record, index) for index, _ in self._files(record, "hd")) and _matches_digest(
+            if any(self._refinement(record, index) for index, _ in self._files(record, "hd")) and self._matches_reference(
                 self._path(f"hd/{relative}"), digest,
             ):
                 hidden.add(relative)
@@ -1190,14 +1215,12 @@ class ImageReviews:
             with Image.open(path) as image:
                 item.update(width=image.width, height=image.height, format=image.format, size=path.stat().st_size)
                 portable = read_image_metadata(image)
-                try:
-                    embedded = json.loads(image.info.get("astrbot", "{}"))
-                    graph = json.loads(image.info.get("prompt", "{}"))
-                except (TypeError, ValueError, RecursionError):
-                    embedded, graph = {}, {}
+                graph, embedded = _native_image_metadata(image)
             item["sha256"] = record["digests"][path.name] if record else _file_digest(path)
             if portable:
                 item["generation"] = {**portable["generation"], **item.get("generation", {})}
+                if portable["inherited_stages"]:
+                    item["inherited_stages"] = portable["inherited_stages"]
                 if portable["created"] is not None:
                     item.setdefault("created", portable["created"])
                 if record is None and portable["original_task"]:
@@ -1608,7 +1631,7 @@ class ImageReviews:
                             source_relative = self._refinement_relative(record, relation)
                             source_path = self._path(f"hd/{source_relative}")
                             source = relation.get("source")
-                            if source_path.is_file() and (not source or _matches_digest(source_path, source["digest"])):
+                            if source_path.is_file() and (not source or self._matches_reference(source_path, source["digest"])):
                                 if source and not source["id"].startswith("manual:"):
                                     low_id = source["id"]
                                 else:
@@ -1722,14 +1745,14 @@ class ImageReviews:
         origin_relative = self._refinement_relative(record, relation)
         candidates = [self._path(f"{state}/{origin_relative}") for state in REVIEW_STATES]
         existing = [path for path in candidates if path.is_file()]
-        matches = [path for path in existing if _matches_digest(path, origin["digest"])]
+        matches = [path for path in existing if self._matches_reference(path, origin["digest"])]
         if existing and not matches:
             raise WorkflowError("细化原图已变更，未移动任何图片。")
         if len(matches) > 1:
             raise WorkflowError("细化原图存在多份，无法安全确定移动来源。")
         original_hd = self._path(f"hd/{origin_relative}")
         if matches and matches[0] != original_hd:
-            plans.append((matches[0], original_hd, origin["digest"]))
+            plans.append((matches[0], original_hd, _file_digest(matches[0])))
         created, removed = [], []
         for source, target, digest in plans:
             if target.exists() and not _matches_digest(target, digest):
@@ -1970,6 +1993,193 @@ class ImageReviews:
                 counts["created" if created else "existing"] += 1
         return counts
 
+    def _rewrite_record_path(self, digest):
+        root = self.rewrite_dir.absolute()
+        return ImageFavorites._contained_file(root, f"{digest[:2]}/{digest}.json")
+
+    def _previous_digests(self, digest):
+        entry = self._read_trace(self._rewrite_record_path(digest), 256 * 1024)
+        versions = entry.get("previous") if entry else None
+        if not isinstance(versions, list):
+            return set()
+        return {value for value in versions if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)}
+
+    def _matches_reference(self, path, digest):
+        if path.resolve() != path or not path.is_file():
+            return False
+        actual = _file_digest(path)
+        return actual == digest or digest in self._previous_digests(actual)
+
+    def _old_image_snapshot(self, record, index, path, graph, embedded, workspace, roots, *, include_summary):
+        if record:
+            item = self._item(record, index, self._legacy_metadata(record))
+            known, saved = item["generation"], record.get("generation", {})
+            try:
+                trace, output, _ = self._record_execution(record, index)
+            except WorkflowError:
+                trace = self._read_trace(self.metadata_dir / f"{record['id']}.json")
+                if not trace or trace.get("id") != record["id"] or trace.get("workflow") != record["workflow"]:
+                    trace = None
+                output = None
+            if trace and isinstance(trace.get("prompt"), dict):
+                graph, embedded = trace["prompt"], trace
+                slots = saved.get("output_nodes")
+                if isinstance(slots, list) and index <= len(slots) and isinstance(slots[index - 1], str):
+                    if slots[index - 1] in graph:
+                        output = slots[index - 1]
+            if output is None:
+                output = self._replay_legacy_output({**embedded, "prompt": graph}, record, index, path.name)
+            saved_features = saved.get("task_features")
+            features = saved_features[index - 1] if isinstance(saved_features, list) and index <= len(saved_features) else None
+        else:
+            known, saved, features = embedded, {}, None
+            output = self._replay_legacy_output({**embedded, "prompt": graph}, {}, 1, path.name)
+            if not output or not known.get("workflow"):
+                return None
+            workspace = None
+        workflow = known.get("workflow")
+        if not isinstance(workflow, str) or not 0 < len(workflow) <= 96:
+            return None
+        seed = known.get("seed")
+        if seed is None:
+            seed = embedded.get("seed")
+        seed = str(seed) if type(seed) in (str, int) and re.fullmatch(r"[0-9]{1,20}", str(seed)) else None
+        config = known.get("workflow_config") or embedded.get("workflow_config")
+        preset = known.get("preset") or embedded.get("preset")
+        loras = known.get("loras")
+        if loras is None:
+            if output and isinstance(embedded.get("image_loras"), dict):
+                loras = embedded["image_loras"].get(output)
+            if loras is None and output:
+                loras = image_loras(graph, [output])[output]
+        if features is None and output:
+            features = _shared_task_features(embedded, workflow, graph, [output])
+        prompts = saved.get("prompts")
+        if not include_summary and not (output or seed is not None or config or preset or loras or prompts):
+            return None
+        snapshot = image_metadata(
+            graph, output, workflow=workflow, seed=seed, loras=loras or (), prompt_fields=embedded.get("prompt_fields"),
+            preset=preset if isinstance(preset, dict) else None, config=config, features=features or (),
+            reference_info=self._inheritance_origin(record) if record else None,
+            created=record["created"] if record else embedded.get("started_at_unix"), workspace=workspace, roots=roots,
+        )
+        if not snapshot["prompts"]:
+            snapshot["prompts"] = prompts if isinstance(prompts, dict) and prompts else legacy_generation_prompts(graph, output)
+        return snapshot
+
+    def _backfill_image(self, path, state, record, index, workspace, limit, roots):
+        if path.resolve() != path or not path.is_file():
+            return "failed"
+        before = path.stat()
+        if path.suffix.lower() == ".gif" or before.st_size > limit:
+            return "unavailable"
+        with path.open("rb") as handle:
+            data = handle.read(limit + 1)
+        digest = hashlib.sha256(data).hexdigest()
+        if len(data) > limit or record and (
+            (expected := record["digests"][path.name]) != digest and expected not in self._previous_digests(digest)
+        ):
+            return "failed"
+        stages = self._read_inheritance(record, index) if record and self._inheritance_summary(record, index) else None
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format not in {"PNG", "JPEG", "WEBP"}:
+                return "unavailable"
+            portable = read_image_metadata(image)
+            if portable:
+                if not stages or portable["inherited_stages"]:
+                    if record and expected != digest:
+                        record["digests"][path.name] = digest
+                        self._write_record(record["id"], record)
+                    return "existing"
+                snapshot = {"version": 1, "generation": portable["generation"], "prompts": portable["prompts"],
+                            "created": portable["created"]}
+                for key in ("models", "loras", "samplers"):
+                    snapshot["generation"].setdefault(key, [])
+            else:
+                graph, embedded = _native_image_metadata(image)
+                snapshot = self._old_image_snapshot(
+                    record, index, path, graph, embedded, workspace, roots, include_summary=bool(stages),
+                )
+                if snapshot is None:
+                    return "unavailable"
+        if record:
+            snapshot.update(job_id=record["id"], index=index)
+        if stages:
+            snapshot["inherited_stages"] = portable_inheritance(stages, workspace)
+        updated = embed_image_metadata(data, snapshot, preserve_infotext=True)
+        if len(updated) > limit:
+            return "unavailable"
+        if updated == data:
+            return "existing"
+        after = path.stat()
+        if (after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (
+            before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns,
+        ):
+            return "failed"
+        self._write_image_metadata(path, state, record, before, data, updated, digest)
+        return "written"
+
+    def _write_image_metadata(self, path, state, record, before, original, updated, digest):
+        new_digest = hashlib.sha256(updated).hexdigest()
+        rewrite = self._rewrite_record_path(new_digest)
+        # Only local metadata rewrites can establish equivalence for saved reference links.
+        previous = self._previous_digests(new_digest) | self._previous_digests(digest) | {digest}
+        previous.discard(new_digest)
+        rewrite.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(rewrite, profile_bytes({"previous": sorted(previous)}))
+        order = None
+        if not record:
+            order_path = self._order_path(state)
+            sort, ids, _ = self._gallery_order(state, order_path)
+            relative = path.relative_to(self.root / state)
+            old_id = self._manual_item(state, relative, before)["id"]
+            if old_id in ids:
+                order = order_path, sort, ids, old_id, relative
+        atomic_write(path, updated)
+        try:
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+            if record:
+                record["digests"][path.name] = new_digest
+                self._write_record(record["id"], record)
+            elif order:
+                order_path, sort, ids, old_id, relative = order
+                new_id = self._manual_item(state, relative, path.stat())["id"]
+                self._write_order(order_path, sort, [new_id if identity == old_id else identity for identity in ids])
+        except (OSError, ValueError):
+            atomic_write(path, original)
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+            if record:
+                record["digests"][path.name] = digest
+            raise
+
+    def backfill_gallery_metadata(self, workspace, limit, progress, stop):
+        files = []
+        for state in REVIEW_STATES:
+            if stop.is_set():
+                return
+            with self.lock:
+                files.extend((state, path, record["id"], index) for record in self._records(state)
+                             for index, path in self._files(record, state))
+                files.extend((state, path, None, item["id"]) for _, item, path in self._manual_files(state))
+        progress["total"] = len(files)
+        roots = {}
+        for state, path, job, index in files:
+            if stop.is_set():
+                return
+            try:
+                with self.lock:
+                    record = self._record(job) if job else None
+                    if job:
+                        name = record["files"][index - 1] if record else None
+                        if not name or path != self._path(f"{state}/{self._image_directory(record, name)}/{name}"):
+                            raise WorkflowError("图片已移走。")
+                    else:
+                        _, path, _ = self._manual_lookup(index)
+                    outcome = self._backfill_image(path, state, record, index, workspace, limit, roots)
+            except IMAGE_METADATA_ERRORS:
+                outcome = "failed"
+            progress[outcome] += 1
+
     def write_gallery_zip(self, state, archive):
         if state not in REVIEW_STATES:
             raise WorkflowError("请选择有效的图片图集。")
@@ -2031,6 +2241,17 @@ class ImageReviews:
             if digest is not None and hashlib.sha256(data).hexdigest() != digest:
                 raise WorkflowError("原图内容已变更。")
             return IMAGE_TYPES[path.suffix.lower()], data
+
+
+def _native_image_metadata(image):
+    def read(key):
+        try:
+            value = json.loads(image.info.get(key, "{}"))
+        except (TypeError, ValueError, RecursionError):
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    return read("prompt"), read("astrbot")
 
 
 def _shared_task_features(metadata, workflow, graph, outputs):

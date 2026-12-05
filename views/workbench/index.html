@@ -652,9 +652,14 @@
                 <div id="image-gallery-filter-slot"></div>
                 <label class="field">排序<select id="image-gallery-sort"><option value="newest">最新优先</option><option value="oldest">最早优先</option><option value="custom">自定义排序</option></select></label>
                 <button type="button" id="image-gallery-thumbnails">生成缺失缩略图</button>
+                <details id="image-gallery-maintenance">
+                  <summary>维护</summary>
+                  <button type="button" id="image-gallery-backfill">补写旧图元数据</button>
+                </details>
               </div>
               <div data-image-batch-slot></div>
               <p id="image-gallery-thumbnail-status" role="status"></p>
+              <p id="image-gallery-backfill-status" role="status" hidden></p>
               <small class="image-order-hint" hidden>拖动图片调整顺序，也可拖到上一页或下一页。</small>
               <div id="image-gallery-grid" class="review-grid"></div>
               <p id="image-gallery-empty" class="image-gallery-empty" hidden>暂无收藏图片。</p>

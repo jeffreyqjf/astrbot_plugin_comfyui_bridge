@@ -639,6 +639,20 @@ button.order-name { border-color: transparent; background: transparent; text-ali
 .image-gallery-heading small { color: var(--muted); }
 .image-gallery-toolbar { align-items: end; margin-bottom: 10px; }
 .image-gallery-toolbar .image-filters { margin: 0; }
+#image-gallery-maintenance { position: relative; }
+#image-gallery-maintenance summary { cursor: pointer; padding: 8px 10px; color: var(--muted); white-space: nowrap; }
+#image-gallery-maintenance button {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  background: var(--surface);
+  box-shadow: 0 4px 12px #0002;
+  white-space: nowrap;
+}
+@media (max-width: 540px) {
+  #image-gallery-maintenance button { position: static; }
+}
 .image-gallery-empty { padding: 22px 12px; border: 1px dashed var(--line); border-radius: 10px; text-align: center; color: var(--muted); }
 .review-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); gap: 12px; }
 .review-group { margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }

@@ -1583,13 +1583,17 @@ export function mountImageReviews({
     inheritStatus.classList.remove("error");
     inheritStatus.textContent = "正在保存各轮生成记录…";
     try {
-      const {stages} = await bridge.apiPost("studio/images/inherit", {id: item.id, state});
+      const {stages, metadata} = await bridge.apiPost("studio/images/inherit", {id: item.id, state});
+      const written = metadata === "written" || metadata === "existing";
+      const incomplete = "继承已保存到图集，原图元数据写入未完成。";
       if (dialog.open && openedImage === preview) {
         preview.inheritance = stages;
-        inheritStatus.hidden = true;
+        inheritStatus.hidden = written;
+        inheritStatus.textContent = written ? "" : incomplete;
+        inheritStatus.classList.toggle("error", !written);
         renderInheritedStages(preview);
       }
-      notify(`已继承 ${stages.length} 轮生成记录。`);
+      notify(written ? `已继承 ${stages.length} 轮生成记录并保存到原图。` : incomplete, !written);
       if (list && !list.panel.hidden && list.state === state) {
         await refreshList(list, list.page, {keepPreview: true});
         loadFacets();
@@ -1809,7 +1813,10 @@ export function mountImageReviews({
 
   function renderInheritedStages(preview) {
     inherited.replaceChildren();
-    for (const [index, stage] of preview.inheritance.entries()) {
+    const portable = !preview.inheritance?.length;
+    const stages = portable ? preview.portableStages : preview.inheritance;
+    for (const [index, entry] of stages.entries()) {
+      const stage = portable ? entry.summary : entry;
       const section = document.createElement("details");
       section.className = "image-detail-section";
       const title = document.createElement("summary");
@@ -1819,6 +1826,11 @@ export function mountImageReviews({
       appendFields(fields, generationFields({generation: stage}));
       const body = document.createElement("div");
       section.append(title, fields, body);
+      if (portable) {
+        renderInheritedParameters(body, entry, stage);
+        inherited.append(section);
+        continue;
+      }
       let loaded = false;
       section.addEventListener("toggle", async () => {
         if (!section.open || loaded) return;
@@ -1830,23 +1842,7 @@ export function mountImageReviews({
           });
           if (openedImage !== preview || !dialog.open) return;
           body.replaceChildren();
-          appendPrompts(body, data.prompts);
-          const features = optionalFeatures(data.task_features);
-          if (features) body.append(features);
-          if (!data.parameters) {
-            const note = document.createElement("p");
-            note.textContent = "这一轮只保留了已记录的信息。";
-            body.append(note);
-            return;
-          }
-          const parameters = document.createElement("details");
-          parameters.className = "image-detail-section";
-          const heading = document.createElement("summary");
-          heading.textContent = "全部节点参数";
-          const text = document.createElement("pre");
-          text.textContent = data.parameters;
-          parameters.append(heading, text);
-          body.append(parameters);
+          renderInheritedParameters(body, data);
         } catch (error) {
           body.textContent = error.message;
           loaded = false;
@@ -1854,6 +1850,29 @@ export function mountImageReviews({
       });
       inherited.append(section);
     }
+  }
+
+  function renderInheritedParameters(body, data, generation = null) {
+    appendPrompts(body, data.prompts);
+    const features = optionalFeatures(generation?.task_features ?? data.task_features);
+    const sampling = samplingDetails(generation);
+    if (features) body.append(features);
+    if (sampling) body.append(sampling);
+    const stored = generation ? data.parameters?.nodes : data.parameters;
+    if (!stored) {
+      const note = document.createElement("p");
+      note.textContent = "这一轮只保留了已记录的信息。";
+      body.append(note);
+      return;
+    }
+    const parameters = document.createElement("details");
+    parameters.className = "image-detail-section";
+    const heading = document.createElement("summary");
+    heading.textContent = generation ? "已保存的节点参数" : "全部节点参数";
+    const text = document.createElement("pre");
+    text.textContent = generation ? JSON.stringify(data.parameters, null, 2) : data.parameters;
+    parameters.append(heading, text);
+    body.append(parameters);
   }
 
   function optionalFeatures(rows) {
@@ -1972,6 +1991,7 @@ export function mountImageReviews({
       openedImage.seed ??= detail.generation?.seed;
       openedImage.canInherit = detail.can_inherit;
       openedImage.inheritance = detail.inheritance;
+      openedImage.portableStages = detail.inherited_stages;
       renderOriginalControls();
       if (detail.rating && detail.rating !== mediaItem.rating) {
         mediaItem = {...item, rating: detail.rating};
@@ -2012,7 +2032,7 @@ export function mountImageReviews({
         section.append(title, facts);
         extra.append(section);
       }
-      if (openedImage.inheritance?.length) {
+      if (openedImage.inheritance?.length || openedImage.portableStages?.length) {
         renderInheritedStages(openedImage);
         return;
       }
@@ -2424,6 +2444,53 @@ export function mountImageReviews({
     } finally {
       button.disabled = false;
     }
+  });
+  const backfillButton = get("image-gallery-backfill");
+  const backfillStatus = get("image-gallery-backfill-status");
+  let checkingBackfill = false;
+  async function checkMetadataBackfill(start = false) {
+    if (checkingBackfill) return;
+    checkingBackfill = true;
+    backfillButton.disabled = true;
+    try {
+      let progress = start
+        ? await bridge.apiPost("studio/images/metadata-backfill", {})
+        : await bridge.apiGet("studio/images/metadata-backfill");
+      if (!progress.running && progress.total == null) return;
+      const refreshAfter = start || progress.running;
+      while (true) {
+        const {running, total, written, existing, unavailable, failed, error} = progress;
+        const done = written + existing + unavailable + failed;
+        backfillStatus.hidden = false;
+        backfillStatus.textContent = running && !total ? "正在扫描全部图片图集…"
+          : `${running ? `已检查 ${done}/${total} 张` : "补写结束"} · 写入 ${written} · 已有 ${existing} · 跳过 ${unavailable} · 失败 ${failed}${error ? " · " + error : ""}`;
+        if (!running) break;
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        progress = await bridge.apiGet("studio/images/metadata-backfill");
+      }
+      if (refreshAfter) {
+        notify(backfillStatus.textContent, Boolean(progress.error));
+        const list = gallery.hidden ? pendingList : galleryList;
+        if (!list.panel.hidden) {
+          list.snapshot = "";
+          discardOldCards([], list.state);
+          await refreshList(list, list.page);
+        }
+        loadFacets();
+      }
+    } catch (error) {
+      backfillStatus.hidden = false;
+      backfillStatus.textContent = error.message;
+      if (start) notify(error.message, true);
+    } finally {
+      checkingBackfill = backfillButton.disabled = false;
+    }
+  }
+  get("image-gallery-maintenance").addEventListener("toggle", event => {
+    if (event.currentTarget.open) void checkMetadataBackfill();
+  });
+  backfillButton.addEventListener("click", () => {
+    if (confirm("为全部图片图集的旧原图补写元数据？")) void checkMetadataBackfill(true);
   });
   for (const list of [galleryList, pendingList]) {
     list.sortInput.addEventListener("change", async () => {

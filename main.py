@@ -1719,6 +1719,7 @@ class ComfyUIBridge(Star):
 
     async def terminate(self):
         await self.remote_studio.stop()
+        await self.studio.close_metadata_backfill()
         await self.studio.model_downloads.close()
         tasks = list(self._delivery_tasks)
         for task in tasks:

@@ -477,7 +477,7 @@ async def check_refinement_pairs(instance, root):
         "id": source_id, "workflow": "generator", "kind": "text_to_image", "prompt_id": "fixture", "seed": 123,
         "seed_fields": [["1", "seed"]],
         "prompt": {
-            "1": {"class_type": "KSampler", "inputs": {"seed": 123}},
+            "1": {"class_type": "KSampler", "inputs": {"seed": 123, "steps": 24, "sampler_name": "euler"}},
             "2": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
         },
     }
@@ -487,7 +487,9 @@ async def check_refinement_pairs(instance, root):
     assert (await call("POST", inheritance, payload=payload, username=None)).status_code == 401
     response = await call("POST", inheritance, payload=payload)
     assert response.status_code == 200, response.body
-    assert [row["id"] for row in json.loads(response.body)["stages"]] == [f"{source_id}:1", f"{output_id}:1"]
+    inherited = json.loads(response.body)
+    assert inherited["metadata"] == "written", inherited
+    assert [row["id"] for row in inherited["stages"]] == [f"{source_id}:1", f"{output_id}:1"]
     params = f"id={output_id}:1&state=hd&stage=1".encode()
     assert (await call("GET", inheritance, query=params, username=None)).status_code == 401
     stage = await call("GET", inheritance, query=params)
@@ -508,9 +510,21 @@ async def check_refinement_pairs(instance, root):
         assert job.workflow == "generator" and job.seed == 123
         assert job.configuration["graph"]["1"]["inputs"]["seed"] == 123
     hidden_path.rename(original_path)
+    trace_path.write_text(json.dumps(trace), encoding="utf-8")
+    batch = "studio/images/metadata-backfill"
+    assert (await call("GET", batch, username=None)).status_code == 401
+    assert (await call("POST", batch, payload={}, username=None)).status_code == 401
+    initial = await call("POST", batch, payload={})
+    assert initial.status_code == 200 and json.loads(initial.body)["running"], initial.body
+    await asyncio.wait_for(asyncio.shield(instance.studio.metadata_backfill_task), timeout=20)
+    finished = await call("GET", batch)
+    progress = json.loads(finished.body)
+    assert not progress["running"] and progress["written"] >= 1 and progress["existing"] >= 1, progress
+    assert not progress["failed"] and "error" not in progress, progress
+    assert review.details(f"{source_id}:1", "hd")["generation"]["samplers"][0]["seed"] == "123"
     response = await call("POST", "studio/images/delete", payload=payload)
     assert response.status_code == 200, response.body
-    assert review.read(f"{source_id}:1", True, 1000000, state="hd")[1] == original.read_bytes()
+    assert review.read(f"{source_id}:1", True, 1000000, state="hd")[1] != original.read_bytes()
     # Keep later isolated gallery assertions independent.
     review.rate(f"{source_id}:1", "pass", source="hd")
     review.delete(f"{source_id}:1", "pass")

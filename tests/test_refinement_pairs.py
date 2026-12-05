@@ -5,13 +5,15 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from bridge.image_archive import ImageReviews, _place_file
+from bridge.image_metadata import read_image_metadata
 from bridge.studio.studio_settings import StudioSettings
 from bridge.workflows.workflow import WorkflowError
 
@@ -51,7 +53,8 @@ class RefinementPairsTests(unittest.TestCase):
             "prompt_fields": {"positive": [["1", "text"]]},
             "prompt": {
                 "1": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt}},
-                "2": {"class_type": "KSampler", "inputs": {"seed": seed, "positive": ["1", 0]}},
+                "2": {"class_type": "KSampler", "inputs": {"seed": seed, "positive": ["1", 0], "steps": 28,
+                                                          "sampler_name": "euler", "api_key": "server-only"}},
                 "3": {"class_type": "SaveImage", "inputs": {"images": ["2", 0]}},
             },
         }
@@ -69,9 +72,11 @@ class RefinementPairsTests(unittest.TestCase):
         first = self.save_execution(source, 2**63 + 11, "base prompt")
         intermediate = self.remember_result()
         second = self.save_execution(intermediate, 21, "detail prompt")
-        inherited = self.review.inherit_generation(intermediate, "unevaluate")
+        saved = self.review.inherit_generation(intermediate, "unevaluate")
+        inherited = saved["stages"]
+        self.assertEqual(saved["metadata"], "written")
         self.assertEqual([row["id"] for row in inherited], [source, intermediate])
-        self.assertEqual(self.review.inherit_generation(intermediate, "unevaluate"), inherited)
+        self.assertEqual(self.review.inherit_generation(intermediate, "unevaluate"), {"stages": inherited, "metadata": "existing"})
         self.review.delete(source, "favourite")
         (self.review.metadata_dir / f"{self.source_id}.json").unlink()
 
@@ -81,7 +86,7 @@ class RefinementPairsTests(unittest.TestCase):
                              metadata={"loras": [[]], "reference_info": origin["source_info"]})
         result = f"{last_id}:1"
         third = self.save_execution(result, 31, "last prompt")
-        stages = self.review.inherit_generation(result, "unevaluate")
+        stages = self.review.inherit_generation(result, "unevaluate")["stages"]
         self.assertEqual([row["id"] for row in stages], [source, intermediate, result])
         self.assertTrue(all(row["replayable"] for row in stages))
         self.review.delete(intermediate, "unevaluate")
@@ -104,6 +109,22 @@ class RefinementPairsTests(unittest.TestCase):
         })
         self.assertEqual([item["id"] for item in filtered["images"]], [result])
 
+        fresh = ImageReviews(self.root / "fresh", self.root / "restored", None)
+        fresh.initialize()
+        imported = fresh.root / "favourite" / "SFW" / "imported.png"
+        imported.write_bytes(restarted.read(result, True, 1000000, state="pass")[1])
+        entry = fresh.gallery("", 1, filters={"workflow": {"generator"}})["images"][0]
+        details = fresh.details(entry["id"], "favourite")
+        self.assertEqual(details["original_task"], result)
+        first_stage = details["inherited_stages"][0]
+        self.assertEqual(first_stage["summary"]["seed"], str(2**63 + 11))
+        self.assertEqual(first_stage["summary"]["samplers"][0]["steps"], 28)
+        self.assertEqual(first_stage["prompts"]["positive"], ["base prompt"])
+        self.assertEqual(first_stage["parameters"]["nodes"]["2"]["inputs"]["seed"], str(2**63 + 11))
+        self.assertNotIn("server-only", json.dumps(details["inherited_stages"]))
+        with self.assertRaises(WorkflowError):
+            fresh.replay_source(entry["id"], "favourite", stage=1)
+
     def test_inheritance_marks_missing_traces_and_rejects_cycles(self):
         output = self.remember_result()
         self.assertTrue(self.review.details(output, "unevaluate")["can_inherit"])
@@ -114,9 +135,74 @@ class RefinementPairsTests(unittest.TestCase):
             self.review.inherit_generation(output, "unevaluate")
         record["generation"].pop("reference_info")
         self.review._write_record(self.source_id, record)
-        self.assertFalse(self.review.inherit_generation(output, "unevaluate")[0]["replayable"])
+        self.assertFalse(self.review.inherit_generation(output, "unevaluate")["stages"][0]["replayable"])
         with self.assertRaisesRegex(WorkflowError, "没有可复现"):
             self.review.replay_source(output, "unevaluate", stage=1)
+
+    def test_backfill_upgrades_legacy_chain_and_preserves_related_original(self):
+        source = f"{self.source_id}:1"
+        self.save_execution(source, 12, "old prompt")
+        output = self.remember_result()
+        self.save_execution(output, 34, "result")
+        with patch.object(self.review, "_backfill_image", return_value="unavailable"):
+            legacy = self.review.inherit_generation(output, "unevaluate")
+        self.assertEqual(legacy["metadata"], "unavailable")
+        skipped = self.review.root / "repair" / "SFW" / "no-record.png"
+        skipped.write_bytes(self.source.read_bytes())
+
+        def backfill():
+            counts = dict.fromkeys(("written", "existing", "unavailable", "failed"), 0)
+            self.review.backfill_gallery_metadata(None, 1_000_000, counts, Event())
+            return counts
+
+        self.assertEqual(backfill(), {"total": 3, "written": 2, "existing": 0, "unavailable": 1, "failed": 0})
+        self.assertEqual(backfill(), {"total": 3, "written": 0, "existing": 2, "unavailable": 1, "failed": 0})
+        self.assertEqual(skipped.read_bytes(), self.source.read_bytes())
+        new_original = self.review.read(source, True, 1_000_000, state="favourite")[1]
+        new_result = self.review.read(output, True, 1_000_000, state="unevaluate")[1]
+        # The native compressed image chunks are byte-for-byte unchanged.
+        for before, after in ((self.source.read_bytes(), new_original), (self.result.read_bytes(), new_result)):
+            self.assertEqual(before[before.index(b"IDAT"):], after[after.index(b"IDAT"):])
+        with Image.open(io.BytesIO(new_result)) as image:
+            self.assertIn("Steps: 28", image.info["parameters"])
+            self.assertEqual(len(read_image_metadata(image)["inherited_stages"]), 2)
+        self.review.rate(output, "hd")
+        self.assertEqual(self.review.gallery("", 1, state="hd", group_sources=True)["images"][0]["variants"][1]["id"], source)
+        self.review.detach_refinement(output, "hd")
+        self.assertEqual(self.review.read(source, True, 1_000_000, state="hd")[1], new_original)
+
+    def test_backfill_uses_native_png_metadata_and_keeps_manual_order(self):
+        trace = self.save_execution(f"{self.source_id}:1", 7, "native prompt")
+        self.review.delete(f"{self.source_id}:1", "favourite")
+        path = self.review.root / "repair" / "SFW" / "native.png"
+        info = PngImagePlugin.PngInfo()
+        info.add_text("prompt", json.dumps(trace.pop("prompt")))
+        trace.pop("prompt_fields")
+        info.add_text("astrbot", json.dumps(trace))
+        info.add_text("parameters", "existing Civitai data")
+        Image.new("RGB", (20, 30), "red").save(path, pnginfo=info)
+        identity = self.review.gallery("", 1, state="repair")["images"][0]["id"]
+        self.review._write_order(self.review._order_path("repair"), "custom", [identity])
+        mtime = path.stat().st_mtime_ns
+        counts = dict.fromkeys(("written", "existing", "unavailable", "failed"), 0)
+        self.review.backfill_gallery_metadata(None, 1_000_000, counts, Event())
+        self.assertEqual(counts["written"], 1)
+        self.assertEqual(path.stat().st_mtime_ns, mtime)
+        with Image.open(path) as image:
+            self.assertEqual(image.info["parameters"], "existing Civitai data")
+            self.assertIn("prompt", image.info)
+            self.assertEqual(read_image_metadata(image)["prompts"]["positive"], ["native prompt"])
+        new_id = self.review.gallery("", 1, state="repair")["images"][0]["id"]
+        self.assertEqual(self.review._gallery_order("repair", self.review._order_path("repair"))[1], [new_id])
+
+    def test_backfill_rolls_back_if_index_update_fails(self):
+        source = f"{self.source_id}:1"
+        self.save_execution(source, 12, "old prompt")
+        counts = dict.fromkeys(("written", "existing", "unavailable", "failed"), 0)
+        with patch.object(self.review, "_write_record", side_effect=OSError("index unavailable")):
+            self.review.backfill_gallery_metadata(None, 1_000_000, counts, Event())
+        self.assertEqual(counts, {"total": 1, "written": 0, "existing": 0, "unavailable": 0, "failed": 1})
+        self.assertEqual(self.review.read(source, True, 1_000_000, state="favourite")[1], self.source.read_bytes())
 
     def test_hd_groups_original_and_result_preserves_bytes_metadata_and_zip(self):
         output = self.remember_result()
