@@ -11,7 +11,13 @@ from .lightning import lightning_workflow
 from .minimax_h3 import h3_v3_workflow
 from .parameter_layout import preserve_parameter_layout
 from .svi import svi_workflow
-from .v40 import V40_WORKFLOWS, remove_metadata_savers, upgrade_detailer, v40_workflow
+from .v40 import (
+    V40_WORKFLOWS,
+    remove_detailer_eye_lora,
+    remove_metadata_savers,
+    upgrade_detailer,
+    v40_workflow,
+)
 from .video_tools import video_tool_workflow
 from .workflow import (
     ADVANCED_V40_WORKFLOW,
@@ -119,6 +125,8 @@ def workflow_from_profile(name, data, mapping=None):
         graph, settings = profile_parts(data)
         return toolbox_workflow(name, graph, settings, mapping)
     if name in V40_WORKFLOWS:
+        if name == DETAILER_WORKFLOW:
+            remove_detailer_eye_lora(data)
         graph, settings = profile_parts(data)
         if isinstance(settings, dict) and "v40" in settings:
             return v40_workflow(name, graph, settings, mapping)
@@ -190,7 +198,9 @@ def initialize_workflows(directory, bundled):
                 atomic_write(target, profile_bytes(profile))
         elif source.stem == DETAILER_WORKFLOW:
             try:
-                profile = json.loads(read_profile(target))
+                original = read_profile(target)
+                profile = json.loads(original)
+                removed_eye_lora = remove_detailer_eye_lora(profile)
                 bundled_profile = json.loads(read_profile(source))
                 bundled_graph, bundled_settings = profile_parts(bundled_profile)
                 upgraded = upgrade_detailer(profile, bundled_profile) if "v40" in bundled_settings else None
@@ -201,14 +211,17 @@ def initialize_workflows(directory, bundled):
             except (ValueError, OSError, TypeError, KeyError, AttributeError, RecursionError):
                 # Keep independently edited profiles for the usual loader to validate.
                 continue
-            if upgraded is not None:
+            if upgraded is not None or removed_eye_lora:
+                if read_profile(target) != original:
+                    continue
                 if backup.is_symlink():
                     raise WorkflowError("旧工作流备份目录无效。")
                 backup.mkdir(exist_ok=True)
-                legacy = workflow_path(backup, f"{source.stem}.before-branches")
+                suffix = "before-branches" if upgraded is not None else "before-shared-lora"
+                legacy = workflow_path(backup, f"{source.stem}.{suffix}")
                 if not legacy.exists():
-                    atomic_write(legacy, read_profile(target))
-                atomic_write(target, profile_bytes(upgraded))
+                    atomic_write(legacy, original)
+                atomic_write(target, profile_bytes(upgraded if upgraded is not None else profile))
             elif updated:
                 atomic_write(target, profile_bytes(profile))
 

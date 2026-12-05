@@ -194,12 +194,18 @@ def v40_workflow(name, graph, settings, mapping=None, options=None, *, controlne
     return workflow
 
 
-def advanced_v40_loras(workflow, rows, catalog, files):
-    loader = workflow.graph.get("61")
-    if not loader or loader["class_type"] != "Lora Loader (LoraManager)" or "61" not in workflow.active:
+def v40_loras(workflow, rows, catalog, files):
+    detailer = workflow.name == DETAILER_WORKFLOW
+    loader_key, trigger_key = ("3", "67") if detailer else ("61", "100")
+    loader = workflow.graph.get(loader_key)
+    if not loader or loader["class_type"] != "Lora Loader (LoraManager)" or loader_key not in workflow.active:
+        if detailer:
+            if not rows:
+                return workflow
+            raise WorkflowError("当前 Detailer V40 分支没有使用 LoRA 模型，请先启用重绘或采样分支。")
         raise WorkflowError("Advanced Gemma V40 缺少正在使用的 LoRA 加载节点 #61。")
     graph = deepcopy(workflow.graph)
-    inputs = graph["61"]["inputs"]
+    inputs = graph[loader_key]["inputs"]
     tags = [workflow.positive_prefix]
     for index, row in enumerate(rows):
         entry = catalog[row["id"]]
@@ -210,7 +216,7 @@ def advanced_v40_loras(workflow, rows, catalog, files):
         clip_strength = row.get("clip_strength", strength)
         key = "astrbot_v40_lora" if index == 0 else f"astrbot_v40_lora_{index + 1}"
         if key in graph:
-            raise WorkflowError(f"Advanced Gemma V40 已使用 LoRA 保留节点 {key}。")
+            raise WorkflowError(f"工作流已使用 LoRA 保留节点 {key}。")
         graph[key] = {"class_type": "LoraLoader", "inputs": {
             "model": inputs["model"], "clip": inputs["clip"], "lora_name": filename,
             "strength_model": strength, "strength_clip": clip_strength,
@@ -220,7 +226,7 @@ def advanced_v40_loras(workflow, rows, catalog, files):
             tags.append(entry["tag"])
     inputs.update(text="", loras={"__value__": []})
     inputs.pop("lora_stack", None)
-    toggle = graph.get("100")
+    toggle = graph.get(trigger_key)
     if toggle and toggle["class_type"] == "TriggerWord Toggle (LoraManager)":
         toggle["inputs"]["toggle_trigger_words"] = {"__value__": []}
         toggle["inputs"].pop("orinalMessage", None)
@@ -231,14 +237,37 @@ def advanced_v40_loras(workflow, rows, catalog, files):
     return candidate
 
 
-def advanced_v40_lora_sweep(workflow, characters, files):
+def v40_lora_sweep(workflow, characters, files):
     return [
-        advanced_v40_loras(
+        v40_loras(
             workflow, [{"id": entry["id"], "strength": entry["default_strength"]}],
             {entry["id"]: entry}, files,
         )
         for entry in characters
     ]
+
+
+def remove_detailer_eye_lora(profile):
+    graph, settings = profile_parts(profile)
+    if not isinstance(graph, dict) or not isinstance(settings, dict):
+        return False
+    branches = settings.get("v40", {}).get("branches", {})
+    if branches.get("eyes_lora", {}).get("nodes") != ["510", "511"]:
+        return False
+    for key, kind in (("510", "FromDetailerPipe"), ("511", "LoraLoader")):
+        node = graph.get(key, {})
+        if node.get("class_type") != kind or node.get("_meta", {}).get("branch") != "eyes_lora":
+            return False
+    links = {(key, name): value for key, node in graph.items() for name, value in node["inputs"].items()
+             if is_link(value) and str(value[0]) in {"510", "511"}}
+    if links != {
+        ("511", "model"): ["510", 0], ("511", "clip"): ["510", 1],
+        ("30", "model"): ["511", 0], ("30", "clip"): ["511", 1],
+    }:
+        return False
+    del graph["30"]["inputs"]["model"], graph["30"]["inputs"]["clip"]
+    del graph["510"], graph["511"], branches["eyes_lora"]
+    return True
 
 
 def upgrade_detailer(profile, bundled):

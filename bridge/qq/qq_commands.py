@@ -134,6 +134,7 @@ In/Outpaint 共用原版分支，四边扩展量、模型及采样参数在工�
 附图或回复图片。--image 2 选择第 2 张。PNG 透明区域作为局部重绘遮罩。
 在工作台的任务队列可选本地或收藏图片，再点击「编辑遮罩」。
 --feet on / --feet off 单次开启或关闭修脚。省略时沿用工作台。
+--lora C1:0.8,S1:0.6 使用 Illustrious 编号。--lora off 清空本次 LoRA。
 例：/comfy gen --wf detailer --feet on detailed feet --raw""",
     "wai": """WAI-Illustrious T2I · 文生图
 输入画面描述。--face / --eyes 接 on 或 off；--controlnet-type depth 指定 Union ControlNet 类型，需开启工作台的「放大后重采样」和「重采样 ControlNet」。

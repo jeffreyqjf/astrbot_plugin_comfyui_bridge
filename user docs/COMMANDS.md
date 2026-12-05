@@ -1,6 +1,6 @@
 # QQ 指令集
 
-适用插件 v6.0.0。v4.x 和 v5.x 的指令和工作流简称可继续使用。
+适用插件 v6.1.1。v4.x 和 v5.x 的指令和工作流简称可继续使用。
 
 `h3-motion` 和 `video-depth` 可用 `/comfy wf check 简称` 检查工作流节点，素材选择与任务提交在工作台「新建任务 → 简易添加」完成。
 
@@ -50,6 +50,7 @@ MiniMax H3 用 `/comfy gen --wf h3 --seed 1000 描述` 生成三个候选。选�
 | `/comfy gen --wf v40 --feet on 1girl, full body --raw` | Advanced Gemma V40 文生图，临时开启修脚 |
 | `/comfy gen --wf anima-detailer --face on detailed face --raw` | Anima Detailer 参考图细化，支持 Anima LoRA 与消息参考图 |
 | `/comfy gen --wf detailer --feet on detailed feet --raw` | Detailer V40 局部重绘并临时开启修脚，需要参考图 |
+| `/comfy gen --wf detailer --lora C1:0.8,S1:0.6 detailed face --raw` | Detailer V40 使用 Illustrious LoRA 细化参考图 |
 | `/comfy gen --wf wai 一只猫 --face on` | WAI-Illustrious 文生图 |
 | `/comfy gen --wf sdxl 一只猫` | SDXL Turbo 文生图 |
 | `/comfy gen --wf t2v 小熊猫慢慢走过树枝` | 文生视频 |

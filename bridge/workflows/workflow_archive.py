@@ -10,11 +10,12 @@ from .anima_aio import aio_workflow
 from .anima_role_ref import extend_role_ref_canvas, has_role_ref_canvas
 from .illustrious import wai_workflow
 from .parameter_layout import preserve_parameter_layout
-from .v40 import remove_metadata_savers
+from .v40 import remove_detailer_eye_lora, remove_metadata_savers
 from .workflow import (
     ADVANCED_V40_WORKFLOW,
     AIO_WORKFLOW,
     ANIMA_WORKFLOW,
+    DETAILER_WORKFLOW,
     WAI_WORKFLOW,
     WorkflowError,
     is_link,
@@ -272,6 +273,8 @@ def install_workflows(directory, template_dir, data, mappings, *, filename="", r
         try:
             incoming = json.loads(raw)
             cleaned = name == ADVANCED_V40_WORKFLOW and remove_metadata_savers(incoming)
+            if name == DETAILER_WORKFLOW:
+                cleaned = remove_detailer_eye_lora(incoming)
             workflow = validate_workflow_profile(name, incoming, mappings.get(name))
             previous = None
             if folded in existing:

@@ -25,6 +25,7 @@ SWEEP_LORA_DEFAULTS = {
     ANIMA_DETAILER_WORKFLOW: "anima",
     WAI_WORKFLOW: "illustrious",
     ADVANCED_V40_WORKFLOW: "illustrious",
+    DETAILER_WORKFLOW: "illustrious",
 }
 
 

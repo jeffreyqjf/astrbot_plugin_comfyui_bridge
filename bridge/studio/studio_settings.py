@@ -129,10 +129,11 @@ from ..workflows.v40 import (
     REPAIR_OPTIONS,
     V40_FBCNN_SCHEMA,
     V40_WORKFLOWS,
-    advanced_v40_loras,
     branch_title,
+    remove_detailer_eye_lora,
     remove_metadata_savers,
     v40_branches,
+    v40_loras,
     v40_workflow,
 )
 from ..workflows.video_duration import validate_seconds, video_timing, with_video_duration
@@ -251,6 +252,56 @@ def validate_presets(presets):
             normalized["recommended_configs"] = recommendations
         rows.append(normalized)
     return rows
+
+
+def validate_preset_variants(values):
+    if not isinstance(values, list):
+        raise WorkflowError("次预设格式无效。")
+    rows, names = [], set()
+    for value in values:
+        if not isinstance(value, dict) or value.keys() - {"name", "positive", "negative"}:
+            raise WorkflowError("次预设格式无效。")
+        name = value.get("name")
+        if not isinstance(name, str) or not re.fullmatch(r'[^"\x00-\x1f\x7f]{1,64}', name.strip()):
+            raise WorkflowError("次预设名称需为 1 到 64 个字符，不能包含英文双引号或控制字符。")
+        name = name.strip()
+        if name.casefold() in names:
+            raise WorkflowError(f"次预设名称重复：{name}。")
+        positive, negative = value.get("positive", ""), value.get("negative", "")
+        if any(not isinstance(text, str) or len(text) > 8000 or "\0" in text for text in (positive, negative)):
+            raise WorkflowError(f"次预设「{name}」的单项提示词最多 8000 字符，不能包含空字符。")
+        if not (positive.strip() or negative.strip()):
+            raise WorkflowError(f"请填写次预设「{name}」的正向或负向提示词。")
+        names.add(name.casefold())
+        rows.append({"name": name, "positive": positive, "negative": negative})
+    return rows
+
+
+def preset_library(data):
+    if isinstance(data, list):
+        data = {"presets": data}
+    if not isinstance(data, dict):
+        raise WorkflowError("提示词预设格式无效。")
+    raw_rows = data.get("presets", [])
+    rows = validate_presets(raw_rows)
+    groups = preset_groups(data.get("groups", []), rows)
+    variants = validate_preset_variants(data.get("variants", []))
+    names = {row["name"].casefold(): row for row in variants}
+    for raw, row in zip(raw_rows, rows, strict=True):
+        for variant in validate_preset_variants(raw.get("variants", [])):
+            title = original = variant["name"]
+            suffix = 1
+            while (existing := names.get(title.casefold())) is not None and (
+                existing["positive"], existing["negative"]
+            ) != (variant["positive"], variant["negative"]):
+                ending = f" · {row['name'][:24]}" if suffix == 1 else f" · {row['name'][:24]} {suffix}"
+                title = original[:64 - len(ending)] + ending
+                suffix += 1
+            if title.casefold() not in names:
+                item = {**variant, "name": title}
+                names[title.casefold()] = item
+                variants.append(item)
+    return rows, groups, variants
 
 
 def preset_recommendations(row, name):
@@ -654,22 +705,21 @@ class StudioSettings:
             with path.open("rb") as file:
                 raw = file.read(PRESET_FILE_LIMIT + 1)
         except FileNotFoundError:
-            return {"presets": [], "groups": [], "revision": self._preset_revision(path, b"")}
+            return {"presets": [], "groups": [], "variants": [], "revision": self._preset_revision(path, b"")}
         if len(raw) > PRESET_FILE_LIMIT:
             raise WorkflowError("提示词预设文件过大。")
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as exc:
             raise WorkflowError(f"提示词预设文件的 JSON 格式有误（第 {exc.lineno} 行）。") from exc
-        rows = validate_presets(data.get("presets") if isinstance(data, dict) else data)
-        groups = preset_groups(data.get("groups", []) if isinstance(data, dict) else [], rows)
+        rows, groups, variants = preset_library(data)
         revision = self._preset_revision(path, raw)
         if any("id" not in row for row in rows):
             for row in rows:
                 if "id" not in row:
                     row["id"] = uuid.uuid4().hex
-            revision = self._write_presets(path, rows, groups)
-        return {"presets": rows, "groups": groups, "revision": revision}
+            revision = self._write_presets(path, rows, groups, variants)
+        return {"presets": rows, "groups": groups, "variants": variants, "revision": revision}
 
     async def preset_rows(self, account):
         return (await self._read_presets(account))["presets"]
@@ -726,8 +776,10 @@ class StudioSettings:
             path = self._preset_path(account)
             return {**self._preset_snapshot(path), "path": str(path), "account": account}
 
-    def _write_presets(self, path, rows, groups):
-        data = {"presets": rows, "groups": groups} if groups else rows
+    def _write_presets(self, path, rows, groups, variants):
+        data = {"presets": rows, "groups": groups} if groups or variants else rows
+        if variants:
+            data["variants"] = variants
         raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
         if len(raw) > PRESET_FILE_LIMIT:
             raise WorkflowError("提示词预设数据过大。")
@@ -752,7 +804,7 @@ class StudioSettings:
             else:
                 row = self._find_preset(rows, name)
                 rows.remove(row)
-            self._write_presets(path, rows, snapshot["groups"])
+            self._write_presets(path, rows, snapshot["groups"], snapshot["variants"])
             return row["name"]
 
     async def preset_accounts(self):
@@ -812,9 +864,8 @@ class StudioSettings:
             if len(body) > PRESET_FILE_LIMIT:
                 raise WorkflowError("提示词预设数据过大。")
             data = json.loads(body)
-            incoming = validate_presets(data.get("presets") if isinstance(data, dict) else None)
-            incoming_groups = preset_groups(data.get("groups", []), incoming)
-            if not incoming and not incoming_groups:
+            incoming, incoming_groups, incoming_variants = preset_library(data)
+            if not incoming and not incoming_groups and not incoming_variants:
                 raise WorkflowError("导入文件没有提示词预设。")
             snapshot = await self._read_presets(data.get("account"))
             positions = {row["name"].casefold(): index for index, row in enumerate(snapshot["presets"])}
@@ -823,6 +874,7 @@ class StudioSettings:
                 **snapshot,
                 "incoming": incoming,
                 "incoming_groups": incoming_groups,
+                "incoming_variants": incoming_variants,
                 "positions": [positions.get(row["name"].casefold(), identities.get(row.get("id"))) for row in incoming],
             })
         except (OSError, ValueError) as exc:
@@ -850,9 +902,10 @@ class StudioSettings:
                         row["id"] = existing.get(row["name"].casefold()) or uuid.uuid4().hex
                 rows = validate_presets(rows)
                 groups = preset_groups(data.get("groups", current["groups"]), rows)
-                revision = self._write_presets(path, rows, groups)
+                variants = validate_preset_variants(data.get("variants", current["variants"]))
+                revision = self._write_presets(path, rows, groups, variants)
             return json_response({
-                "presets": rows, "groups": groups, "revision": revision,
+                "presets": rows, "groups": groups, "variants": variants, "revision": revision,
                 "path": str(path), "account": account,
             })
         except (OSError, ValueError) as exc:
@@ -1221,6 +1274,8 @@ class StudioSettings:
         profile = data["profile"]
         if name == ADVANCED_V40_WORKFLOW:
             remove_metadata_savers(profile)
+        elif name == DETAILER_WORKFLOW:
+            remove_detailer_eye_lora(profile)
         raw = profile_bytes(profile)
         if len(raw) > WORKFLOW_LIMIT:
             raise WorkflowError("配置中的工作流超过 4 MB。")
@@ -1905,11 +1960,13 @@ class StudioSettings:
             ]
         if workflow.name == ADVANCED_V40_WORKFLOW:
             base = await self.v40_generation(workflow.name, regional or {}, controlnets=controls)
-            return [advanced_v40_loras(base, rows, catalog, files) for rows in variants]
+            return [v40_loras(base, rows, catalog, files) for rows in variants]
         if workflow.name in DETAILER_WORKFLOWS:
             workflow = await self.v40_generation(workflow.name, regional or {})
         if workflow.name == ANIMA_DETAILER_WORKFLOW:
             return [anima_detailer_loras(workflow, rows, catalog, files) for rows in variants]
+        if workflow.name == DETAILER_WORKFLOW:
+            return [v40_loras(workflow, rows, catalog, files) for rows in variants]
         return [workflow_loras(workflow, rows, catalog, files) for rows in variants]
 
     @staticmethod
@@ -2094,21 +2151,20 @@ class StudioSettings:
             catalog = self.anima if workflow.name == ANIMA_WORKFLOW else (
                 self.lora_families["illustrious"] if workflow.name == WAI_WORKFLOW else None
             )
-            if workflow.name == ANIMA_DETAILER_WORKFLOW:
+            if workflow.name in DETAILER_WORKFLOWS:
                 family = workflow.sweep_lora_family
                 catalog = self.lora_families.get(family) or self.extra_lora_catalogs.get(family)
-            reservation = (owner, workflow.name) if workflow.name == ANIMA_DETAILER_WORKFLOW else owner
+            reservation = (owner, workflow.name) if workflow.name in DETAILER_WORKFLOWS else owner
             lock = catalog.submission_locks.setdefault(reservation, asyncio.Lock()) if catalog else nullcontext()
             async with lock:
                 pending = catalog.pending_loras.get(reservation) if catalog else None
                 options = {"loras": pending} if pending is not None else {}
                 if workflow.name == ANIMA_WORKFLOW:
                     workflow = await self.anima.for_generation(workflow, {**options, **regional}, image is not None, {}, controlnets=controls)
+                elif workflow.name in DETAILER_WORKFLOWS and pending is not None:
+                    workflow = (await self._queue_lora_variants(workflow, pending, False, count, controls, regional=regional))[0]
                 elif workflow.name == ANIMA_DETAILER_WORKFLOW:
-                    if pending is not None:
-                        workflow = (await self._queue_lora_variants(workflow, pending, False, count, controls, regional=regional))[0]
-                    else:
-                        workflow = await self.v40_generation(workflow.name, regional)
+                    workflow = await self.v40_generation(workflow.name, regional)
                 elif workflow.name == AIO_WORKFLOW:
                     workflow = await asyncio.to_thread(self.aio_generation, image is not None)
                 elif workflow.name == WAI_WORKFLOW:

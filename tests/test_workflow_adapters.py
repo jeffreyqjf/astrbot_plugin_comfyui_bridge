@@ -42,7 +42,7 @@ from bridge.workflows.regional import (
     upscale_options,
     workbench_features,
 )
-from bridge.workflows.v40 import advanced_v40_loras, upgrade_detailer, v40_workflow
+from bridge.workflows.v40 import remove_detailer_eye_lora, upgrade_detailer, v40_loras, v40_workflow
 from bridge.workflows.video_tools import video_tool_workflow
 from bridge.workflows.workflow import (
     ADVANCED_V40_WORKFLOW,
@@ -348,7 +348,7 @@ class ControlNetWorkflowsTest(unittest.TestCase):
         workflow = v40_workflow(name, data["prompt"], data["astrbot"], controlnets={
             "any": {"type": "canny", "mode": "preprocess", "image": "raw.png"},
         }, schemas=SCHEMAS)
-        candidate = advanced_v40_loras(
+        candidate = v40_loras(
             workflow, [{"id": "one", "strength": 0.8}],
             {"one": {"filename": "lora.safetensors", "title": "LoRA", "tag": "tag"}},
             {"lora.safetensors": "lora.safetensors"},
@@ -394,6 +394,46 @@ class ControlNetWorkflowsTest(unittest.TestCase):
 
 
 class DetailerFeetTest(unittest.TestCase):
+    def test_character_lora_uses_shared_model_and_clip_even_with_eyes_disabled(self):
+        bundled = profile(DETAILER_WORKFLOW)
+        for eyes in (False, True):
+            workflow = v40_workflow(DETAILER_WORKFLOW, bundled["prompt"], bundled["astrbot"],
+                                    options={"eyes": eyes, "face": True, "mask": True, "30": True})
+            original = deepcopy(workflow.graph)
+            self.assertEqual(workflow.sweep_lora_family, "illustrious")
+            filename = "illustrious/character.safetensors"
+            candidate = v40_loras(
+                workflow, [{"id": "character", "strength": 0.7, "clip_strength": 0.5}],
+                {"character": {"filename": filename, "title": "Character", "tag": "character trigger"}},
+                {filename: filename},
+            )
+            graph, _ = candidate.prepare("scene", image_filename="reference.png")
+            lora = graph["astrbot_v40_lora"]["inputs"]
+            self.assertEqual(lora["model"], original["3"]["inputs"]["model"])
+            self.assertEqual(lora["clip"], original["3"]["inputs"]["clip"])
+            self.assertEqual((lora["strength_model"], lora["strength_clip"]), (0.7, 0.5))
+            self.assertEqual(graph["3"]["inputs"]["model"], ["astrbot_v40_lora", 0])
+            self.assertEqual(graph["103"]["inputs"]["clip"], ["3", 1])
+            self.assertEqual(graph["113"]["inputs"]["clip"], ["3", 1])
+            self.assertEqual(graph["114"]["inputs"]["clip"], ["3", 1])
+            self.assertIn("character trigger", graph["1"]["inputs"]["text"])
+            self.assertEqual("58" in graph, eyes)
+            self.assertEqual(workflow.graph, original)
+
+    def test_removes_only_the_known_eye_lora_branch(self):
+        original = profile(DETAILER_WORKFLOW)
+        older = deepcopy(original)
+        graph, settings = older["prompt"], older["astrbot"]
+        graph["510"] = {**node("FromDetailerPipe", detailer_pipe=["114", 0]), "_meta": {"branch": "eyes_lora"}}
+        graph["511"] = {**node("LoraLoader", model=["510", 0], clip=["510", 1]), "_meta": {"branch": "eyes_lora"}}
+        graph["30"]["inputs"].update(model=["511", 0], clip=["511", 1])
+        settings["v40"]["branches"]["eyes_lora"] = {"nodes": ["510", "511"], "enabled": True}
+        custom = deepcopy(older)
+        custom["prompt"]["29"]["inputs"]["clip"] = ["511", 1]
+        self.assertFalse(remove_detailer_eye_lora(custom))
+        self.assertTrue(remove_detailer_eye_lora(older))
+        self.assertEqual(older, original)
+
     def test_repair_connects_to_upscale_filter_signature_and_both_outputs(self):
         name = DETAILER_WORKFLOW
         current = profile(name)

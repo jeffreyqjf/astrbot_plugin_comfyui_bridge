@@ -364,7 +364,27 @@
             <button type="submit" class="primary" id="preset-save">保存预设</button>
           </footer>
           </form>
+          <section id="preset-variants-panel" hidden>
+            <div class="order-heading">
+              <h2>次预设</h2>
+              <button type="button" id="preset-add-variant">＋ 新建次预设</button>
+            </div>
+            <ul id="preset-variants" class="preset-recommendation-list" aria-label="次预设" hidden></ul>
+          </section>
         </div>
+        <dialog id="preset-variant-editor" class="task-info-dialog preset-picker-dialog" aria-labelledby="preset-variant-title">
+          <form id="preset-variant-form">
+            <div class="panel-heading">
+              <h2 id="preset-variant-title"></h2>
+              <button type="button" id="preset-variant-close" aria-label="关闭">×</button>
+            </div>
+            <label class="field">名称<input id="preset-variant-name" maxlength="64" placeholder="例如 夏季制服" required></label>
+            <label class="field">正向补充<textarea id="preset-variant-positive" maxlength="8000" rows="4" spellcheck="false"></textarea></label>
+            <label class="field">负向提示词<textarea id="preset-variant-negative" maxlength="8000" rows="3" spellcheck="false"></textarea></label>
+            <p id="preset-variant-status" role="status" aria-live="polite"></p>
+            <footer><button type="submit" class="primary">保存次预设</button></footer>
+          </form>
+        </dialog>
         <dialog id="preset-recommendation-editor" class="task-info-dialog preset-picker-dialog" aria-labelledby="preset-recommendation-title">
           <form id="preset-recommendation-form">
             <div class="panel-heading"><h2 id="preset-recommendation-title"></h2><button type="button" id="preset-recommendation-close" aria-label="关闭">×</button></div>
@@ -869,6 +889,7 @@
                   <select id="queue-preset" hidden disabled></select>
                   <button type="button" id="queue-preset-picker" aria-haspopup="dialog" aria-expanded="false" disabled>不使用预设</button>
                 </label>
+                <label class="field" hidden>次预设<select id="queue-preset-variant" disabled></select></label>
                 <div id="queue-preset-recommendation" class="wide preset-recommendations" hidden>
                   <strong>建议配置</strong>
                   <ul id="queue-preset-recommendations" class="preset-recommendation-list" aria-label="建议工作流配置"></ul>

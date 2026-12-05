@@ -46,7 +46,7 @@ from .bridge.workflows.illustrious import lora_loader_files, workflow_loras
 from .bridge.workflows.minimax_h3 import h3_with_reference
 from .bridge.workflows.svi import NUMERIC_RUN_OPTIONS, parse_stage_loras, parse_stages
 from .bridge.workflows.svi import RUN_OPTIONS as VIDEO_RUN_OPTIONS
-from .bridge.workflows.v40 import V40_WORKFLOWS, advanced_v40_lora_sweep, advanced_v40_loras
+from .bridge.workflows.v40 import V40_WORKFLOWS, v40_lora_sweep, v40_loras
 from .bridge.workflows.workflow import (
     ADVANCED_V40_WORKFLOW,
     ANIMA_DETAILER_WORKFLOW,
@@ -489,19 +489,18 @@ class ComfyUIBridge(Star):
         allow_nsfw = can_use_nsfw(event) if allow_nsfw is None else allow_nsfw
         if workflow.name in V40_WORKFLOWS:
             rows = anima_options.get("loras")
-            if workflow.name in {ADVANCED_V40_WORKFLOW, ANIMA_DETAILER_WORKFLOW}:
-                anima_options = {key: value for key, value in anima_options.items() if key != "loras"}
+            anima_options = {key: value for key, value in anima_options.items() if key != "loras"}
             candidate = await self.studio.v40_generation(
                 workflow.name, anima_options, allow_nsfw=allow_nsfw, controlnets=controlnets,
             )
-            if rows is not None and workflow.name in {ADVANCED_V40_WORKFLOW, ANIMA_DETAILER_WORKFLOW}:
+            if rows is not None:
                 catalog, files = {}, {}
                 if rows:
                     family = await self.studio.lora_catalog_for(workflow.sweep_lora_family)
                     catalog = await asyncio.to_thread(family.lora_catalog)
                     rows = family.parse_loras(rows, catalog)
                     files = await lora_loader_files(self.service.client)
-                apply = anima_detailer_loras if workflow.name == ANIMA_DETAILER_WORKFLOW else advanced_v40_loras
+                apply = anima_detailer_loras if workflow.name == ANIMA_DETAILER_WORKFLOW else v40_loras
                 candidate = apply(candidate, rows, catalog, files)
             return candidate, await read_image(candidate.image_required) if candidate.image_inputs else None
         anima = self._anima_settings(workflow.name)
@@ -1128,7 +1127,7 @@ class ComfyUIBridge(Star):
         workflow = self.service.resolve(owner, name)
         if workflow.sweep_lora_family is None:
             raise WorkflowError("此工作流未配置人物 LoRA 扫图目录，请在参数页选择可用目录。")
-        is_v40 = workflow.name in {ADVANCED_V40_WORKFLOW, ANIMA_DETAILER_WORKFLOW}
+        is_v40 = workflow.name in V40_WORKFLOWS
         from_web = image_data is not QQ_REFERENCE
         if from_web and image_index != 1:
             raise WorkflowError("网页一次上传一张参考图，--image 只能为 1。")
@@ -1175,7 +1174,7 @@ class ComfyUIBridge(Star):
             if workflow.name == ANIMA_DETAILER_WORKFLOW:
                 workflows = [anima_detailer_loras(candidate, [{"id": entry["id"], "strength": entry["default_strength"]}], catalog, files) for entry in characters]
             else:
-                workflows = advanced_v40_lora_sweep(candidate, characters, files)
+                workflows = v40_lora_sweep(candidate, characters, files)
         elif workflow.name == ANIMA_WORKFLOW:
             state = await self.anima.session_state(owner)
             workflows = await self.anima.lora_sweep(

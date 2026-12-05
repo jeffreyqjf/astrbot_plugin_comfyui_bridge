@@ -95,6 +95,103 @@ export function mountPresetRecommendations({get, bridge, configRoute, workflows,
   };
 }
 
+export function mountPresetVariants({get, canEdit, save, reportError}) {
+  const list = get("preset-variants"), add = get("preset-add-variant");
+  const dialog = get("preset-variant-editor"), form = get("preset-variant-form"), status = get("preset-variant-status");
+  const fields = Object.fromEntries(["name", "positive", "negative"].map(key => [key, get(`preset-variant-${key}`)]));
+  let rows = [], index = -1, saving = false;
+
+  function open(position = -1) {
+    if (!canEdit() || saving) return;
+    index = position;
+    get("preset-variant-title").textContent = index < 0 ? "新建次预设" : "编辑次预设";
+    for (const [key, input] of Object.entries(fields)) input.value = rows[index]?.[key] ?? "";
+    status.textContent = "";
+    dialog.showModal();
+    fields.name.focus();
+  }
+
+  function setRows(items = []) {
+    rows = items;
+    list.hidden = !rows.length;
+    list.replaceChildren(...rows.map(({name}, position) => {
+      const edit = document.createElement("button"), remove = document.createElement("button");
+      edit.type = remove.type = "button";
+      edit.textContent = "编辑";
+      remove.textContent = "移除";
+      edit.setAttribute("aria-label", `编辑 ${name}`);
+      remove.setAttribute("aria-label", `移除 ${name}`);
+      edit.onclick = () => open(position);
+      remove.onclick = async () => {
+        if (!canEdit() || saving || !window.confirm(`移除次预设「${name}」？`)) return;
+        try { await save(rows.filter((_row, index) => index !== position)); }
+        catch (error) { reportError(error.message); }
+      };
+      return presetRecommendationRow(name, edit, remove);
+    }));
+  }
+
+  add.onclick = () => open();
+  get("preset-variant-close").onclick = () => dialog.close();
+  dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!canEdit() || saving) return;
+    const row = Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value]));
+    row.name = row.name.trim();
+    const next = [...rows];
+    next[index < 0 ? rows.length : index] = row;
+    saving = form.inert = true;
+    status.textContent = "";
+    try {
+      await save(next);
+      dialog.close();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      saving = form.inert = false;
+    }
+  };
+  return {setRows, setBusy(busy) { add.disabled = list.inert = busy; }};
+}
+
+export function mountTaskPresetVariants({select, positive, negative, onChange}) {
+  const prompts = {positive, negative};
+  let rows = [], chosen;
+  function clear() {
+    if (chosen) {
+      for (const [key, input] of Object.entries(prompts)) {
+        if (input.value === chosen[key]) input.value = "";
+      }
+    }
+    select.value = "";
+    chosen = undefined;
+  }
+  function restore(name) {
+    chosen = rows.find(row => row.name === name);
+    select.value = chosen?.name ?? "";
+  }
+  function show(allowed) {
+    select.closest("label").hidden = select.disabled = !allowed || !rows.length;
+  }
+  select.onchange = () => {
+    const variant = rows.find(row => row.name === select.value);
+    if (variant) {
+      chosen = variant;
+      for (const [key, input] of Object.entries(prompts)) {
+        if (!input.disabled) input.value = variant[key];
+      }
+    } else clear();
+    onChange();
+  };
+  return {clear, restore, show, setRows(items, allowed, name) {
+    rows = items;
+    select.replaceChildren(new Option("不使用次预设", ""), ...rows.map(row => new Option(row.name, row.name)));
+    restore(name);
+    show(allowed);
+  }};
+}
+
 export function mountTaskPresets({bridge, select, button, onSelect}) {
   const dialog = document.createElement("dialog");
   dialog.className = "task-info-dialog preset-picker-dialog";

@@ -1,5 +1,13 @@
 # 开发状态
 
+## v6.1.1 · Detailer V40 通用 LoRA 与独立次预设
+
+- 基线为 `3f9684b`。Detailer V40 复用新建任务的通用 LoRA 面板，默认使用 Illustrious 目录。叠加及遍历生成使用共享模型和 CLIP，并保留原有工作流分支与参考图入口。可识别的 v6.1.0 专用修眼 LoRA 运行图在升级时备份原图并移除专用分支。
+- 次预设独立保存在用户库，可与任意主预设搭配或单用。选择次预设会填入正向补充与负向，切换主预设保留当前搭配和文本。导入支持旧版嵌套次预设。浏览器验证新建、切换、刷新恢复和入队。
+- 本机执行 156 项 Python 测试，154 项通过、2 项跳过。JavaScript 4 项、Ruff 检查和隔离 AstrBot 安装包检查通过。Chrome 验证 1280 px 与 400 px 布局及任务提交，使用模拟执行图核对提示词和共享 LoRA。本机 ComfyUI 已确认原生 LoRA 加载器与 Illustrious 模型目录可用。真实 GPU 出图和 QQ 投递待验证。
+- 本机源码和源码目录内的 ZIP 已更新。已运行的 AstrBot 实例尚未升级。
+- Git Commit Message `feat(workbench): add shared Detailer LoRAs and independent prompt variants`
+
 ## v6.0.0 · MiniMax H3 动作迁移和视频转深度
 
 - 基线为 `8c47549`。随包增加两条 AstrBot 画布和 API 工作流。动作迁移保留 RGB／深度同步输入、首段双采、分段接续、高清成片及原声音轨。视频转深度保留 ReShot 和带批管理的 Video Depth Anything 两条分支。两条深度分支默认保存到视频库。

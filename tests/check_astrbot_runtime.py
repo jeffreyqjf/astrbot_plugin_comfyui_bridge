@@ -1717,6 +1717,33 @@ async def check_detailer_features(instance):
                 assert response.status_code == 400 and run.call_count == before, response.body
         response = await call("studio/queue", {"workflow": "SDXL_Turbo_T2I_AstrBot", "positive": "Scene", "detailer": dict.fromkeys(keys, False)})
         assert response.status_code == 400 and run.call_count == before
+        assert service.workflows[name].sweep_lora_family == "illustrious"
+        family = studio.lora_families["illustrious"]
+        entries = {key: {"id": key, "title": key, "number": number, "category": number[0],
+                         "filename": f"illustrious/{key}.safetensors", "default_strength": 0.7, "tag": ""}
+                   for key, number in (("hero", "C1"), ("other", "C2"), ("style", "S1"))}
+        schemas.return_value = {**loader_schema, "LoraLoader": {"input": {"required": {
+            "lora_name": [[row["filename"] for row in entries.values()]],
+        }}}}
+        with patch.object(family, "generation_catalog", return_value=entries), patch.object(family, "lora_catalog", return_value=entries):
+            loras = [{"id": "style", "strength": 0.4}, {"id": "hero", "strength": 0.65}]
+            sample = {"workflow": name, "positive": "Scene", **images, "detailer": dict.fromkeys(keys, True)}
+            response = await call("studio/queue", {**sample, "loras": loras})
+            assert response.status_code == 200, response.body
+            graph = run.call_args.args[1]
+            assert graph["3"]["inputs"]["model"] == ["astrbot_v40_lora_2", 0] and "58" not in graph
+            assert graph["astrbot_v40_lora_2"]["inputs"]["strength_model"] == 0.65
+            assert graph["37"]["inputs"]["basic_pipe"] == ["113", 0]
+            response = await call("studio/queue", {**sample, "loras": loras[:1], "lora_sweep": True})
+            assert response.status_code == 200 and len(json.loads(response.body)["jobs"]) == 2, response.body
+            actual = [item.args[1]["astrbot_v40_lora_2"]["inputs"]["lora_name"] for item in run.call_args_list[-2:]]
+            assert actual == [entries[key]["filename"] for key in ("hero", "other")]
+            response = await call("studio/queue/command", {
+                "command": "/comfy gen --wf detailer --lora C1:0.8 Scene --raw", **images,
+            })
+            assert response.status_code == 200, response.body
+            assert run.call_args.args[1]["astrbot_v40_lora"]["inputs"]["strength_model"] == 0.8
+        before = run.call_count
         schemas.return_value = {"ControlNetLoader": {"input": {"required": {"control_net_name": [["installed.safetensors"]]}}}}
         for key, node in (("inpaint", "35"), ("outpaint", "36")):
             response = await call("studio/queue", {"workflow": name, "positive": "Scene", **images,
@@ -1739,7 +1766,7 @@ async def check_detailer_features(instance):
             path.write_bytes(defaults)
             service.workflows[name] = saved
     assert defaults == path.read_bytes()
-    print("PASS: Detailer 32 combinations, commands, masks, invalid options and dormant input capabilities")
+    print("PASS: Detailer 32 combinations, shared model and CLIP LoRA stacking/sweep, commands and masks")
 
 
 async def check_anima_features(instance, workspace, schemas_path):

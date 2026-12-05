@@ -6,7 +6,7 @@ import { mountH3Media, readH3GalleryFile } from "./h3_media.js";
 import { mountH3Prompt } from "./h3_prompt.js";
 import { mountH3Toolbox } from "./h3_toolbox.js";
 import { mountTaskFeatures } from "./task_features.js";
-import { inPresetGroup, mountJobDetails, mountPresetRecommendations, mountTaskPresets,
+import { inPresetGroup, mountJobDetails, mountPresetRecommendations, mountPresetVariants, mountTaskPresets, mountTaskPresetVariants,
   presetGroupFilter, presetRecommendationRow } from "./task_inspect.js";
 import { mountImageTaskCopy } from "./image_task_copy.js";
 import { mountReverseHistory } from "./reverse_history.js";
@@ -1857,6 +1857,23 @@ const presetGroupDefault = () => presetFilter.value.startsWith("group:") ? prese
 const recommendableWorkflow = row => row?.task_inputs?.simple && row.task_inputs.presets;
 const presetRecommendations = mountPresetRecommendations({get, bridge, configRoute: workflowConfigRoute, workflowTitle,
   workflows: () => orderByWorkflowTabs(studio.workflows.filter(recommendableWorkflow)), onChange: updatePresetDraft});
+const presetVariants = mountPresetVariants({
+  get, canEdit: () => Boolean(presets) && !loading,
+  reportError: error => message(error, true),
+  async save(variants) {
+    const {account, revision, groups, presets: rows} = presets;
+    loading = true;
+    setPresetBusy(true);
+    try {
+      presets = await bridge.apiPost("studio/presets", {account, revision, groups, presets: rows, variants});
+      presetVariants.setRows(presets.variants);
+      completed("次预设已保存。");
+    } finally {
+      loading = false;
+      setPresetBusy(false);
+    }
+  },
+});
 
 function matchingPresetIndices() {
   return presets.presets.flatMap((row, index) => inPresetGroup(row, presetFilter.value) ? [index] : []);
@@ -1970,6 +1987,8 @@ function renderPresets(data, index, pageIndex = index) {
   get("preset-account-title").textContent = presetAccountLabel(data.account);
   get("preset-usage").hidden = data.account === "legacy";
   get("preset-form").hidden = get("preset-reload").hidden = false;
+  get("preset-variants-panel").hidden = false;
+  presetVariants.setRows(data.variants);
   get("preset-path").textContent = `本地文件 · ${data.path}`;
   presetIndex = index;
   if (pageIndex >= 0 && !inPresetGroup(data.presets[pageIndex], presetFilter.value)) presetFilter.value = "";
@@ -1985,7 +2004,7 @@ async function openPresetAccount(account, reload = false, identity) {
   }
   if (!account) {
     presets = undefined;
-    get("preset-form").hidden = get("preset-reload").hidden = true;
+    get("preset-form").hidden = get("preset-reload").hidden = get("preset-variants-panel").hidden = true;
     message("");
     return;
   }
@@ -2052,6 +2071,7 @@ function setPresetBusy(busy) {
   get("preset-preview-select").disabled = get("preset-preview-clear").disabled = busy;
   presetGroup.disabled = busy;
   presetRecommendations.setBusy(busy);
+  presetVariants.setBusy(busy);
   renderPresetList(busy);
 }
 
@@ -2111,7 +2131,7 @@ async function savePresetGroup(remove) {
   }
 }
 
-function comparePresets(existing, incoming, index, total) {
+function comparePresets(existing, incoming, index, total, variant = false) {
   const dialog = get("preset-conflict");
   get("preset-conflict-progress").textContent = `第 ${index} / ${total} 个冲突 · ${incoming.name}`;
   const comparison = get("preset-comparison");
@@ -2124,7 +2144,8 @@ function comparePresets(existing, incoming, index, total) {
     columns.append(label);
   }
   comparison.append(columns);
-  for (const [key, title] of [["name", "名称"], ["group", "分组"], ["recommended_configs", "建议配置"],
+  const details = variant ? [] : [["group", "分组"], ["recommended_configs", "建议配置"]];
+  for (const [key, title] of [["name", "名称"], ...details,
     ["positive", "正向提示词"], ["negative", "负向提示词"]]) {
     const label = document.createElement("h3");
     const values = [existing, incoming].map(row => key === "recommended_configs"
@@ -2160,7 +2181,8 @@ async function importPresets(file) {
   }
   const incoming = await readImportJson(file);
   const data = await bridge.apiPost("studio/presets/import", {
-    presets: Array.isArray(incoming) ? incoming : incoming?.presets, groups: incoming?.groups ?? [], account,
+    presets: Array.isArray(incoming) ? incoming : incoming?.presets, groups: incoming?.groups ?? [],
+    variants: incoming?.variants ?? [], account,
   });
   const rows = [...data.presets];
   const reviewedPositions = new Set();
@@ -2191,15 +2213,37 @@ async function importPresets(file) {
   }
   const groupKeys = new Set(data.groups.map(group => group.toLowerCase()));
   const newGroups = data.incoming_groups.filter(group => !groupKeys.has(group.toLowerCase()));
-  if (!added && !replaced && !newGroups.length) {
+  const variants = new Map(data.variants.map(row => [row.name.toLowerCase(), row]));
+  const incomingVariants = data.incoming_variants.filter(row => {
+    const current = variants.get(row.name.toLowerCase());
+    return !current || current.positive !== row.positive || current.negative !== row.negative;
+  });
+  const variantConflicts = incomingVariants.filter(row => variants.has(row.name.toLowerCase())).length;
+  let changedVariants = 0, variantIndex = 0;
+  for (const variant of incomingVariants) {
+    const key = variant.name.toLowerCase();
+    if (variants.has(key)) {
+      const choice = await comparePresets(variants.get(key), variant, ++variantIndex, variantConflicts, true);
+      if (choice === "existing") continue;
+      if (choice !== "incoming") {
+        message("已取消导入。");
+        return;
+      }
+    }
+    variants.set(key, variant);
+    changedVariants++;
+  }
+  if (!added && !replaced && !newGroups.length && !changedVariants) {
     completed("已保留全部现有预设。");
     return;
   }
-  const saved = await bridge.apiPost("studio/presets", { presets: rows, groups: [...data.groups, ...newGroups], revision: data.revision, account });
+  const saved = await bridge.apiPost("studio/presets", {
+    presets: rows, groups: [...data.groups, ...newGroups], variants: [...variants.values()], revision: data.revision, account,
+  });
   if (presets?.account === account) {
-    renderPresets(saved, added ? data.presets.length : firstReplacement);
+    renderPresets(saved, added ? data.presets.length : replaced ? firstReplacement : presetIndex);
   }
-  completed(`已导入 ${added} 项预设及 ${newGroups.length} 个分组，覆盖 ${replaced} 项，保留 ${total - replaced} 项同名预设。`);
+  completed(`已导入 ${added} 项预设及 ${newGroups.length} 个分组，覆盖 ${replaced} 项主预设，保存 ${changedVariants} 项次预设。`);
 }
 
 get("preset-new").addEventListener("click", () => selectPreset(-1));
@@ -2296,6 +2340,10 @@ mountModelCatalog({get, bridge, showPanel, workflowTitle, orderWorkflows: orderB
 const queueStates = { queued: "等待中", running: "处理中", completed: "已完成", failed: "失败", cancelled: "已取消" };
 const taskPresets = mountTaskPresets({bridge, select: get("queue-preset"), button: get("queue-preset-picker"),
   onSelect: showQueuePresetRecommendations});
+const queuePresetVariants = mountTaskPresetVariants({
+  select: get("queue-preset-variant"), positive: get("queue-positive"), negative: get("queue-negative"),
+  onChange: queueDraftSave,
+});
 const jobDetails = mountJobDetails({bridge, workflowTitle, states: queueStates});
 let queueSnapshot = "";
 let queueJobs = [];
@@ -2513,8 +2561,10 @@ async function loadQueuePresets(keep = false) {
   const version = ++queuePresetRequest;
   const current = () => version === queuePresetRequest && !select.disabled && scope.value === account;
   const selectedPreset = keep ? select.value : "";
+  const selectedVariant = keep ? get("queue-preset-variant").value : "";
   select.replaceChildren(new Option("不使用预设", ""));
   taskPresets.setRows([]);
+  queuePresetVariants.setRows([], false);
   if (!account || !current()) return;
   try {
     const data = await bridge.apiGet("studio/presets", { account });
@@ -2522,6 +2572,7 @@ async function loadQueuePresets(keep = false) {
     for (const [index, row] of data.presets.entries()) select.add(new Option(`${index + 1}. ${row.name}`, row.name));
     if (data.presets.some((row) => row.name === selectedPreset)) select.value = selectedPreset;
     taskPresets.setRows(data.presets, data.groups);
+    queuePresetVariants.setRows(data.variants ?? [], true, selectedVariant);
   } catch (error) {
     if (!get("create-task").hidden && current()) createTaskMessage(error.message, true);
   }
@@ -2749,8 +2800,10 @@ async function applyQueuePresetRecommendation(row, {workflow, name}) {
       queueConfig.value = name;
       await changeTaskConfig();
     } else {
+      const variant = get("queue-preset-variant").value;
+      const prompts = variant ? {positive: get("queue-positive").value, negative: get("queue-negative").value} : {};
       queueWorkflow.value = workflow;
-      await changeTaskWorkflow({...configs, name}, {account, name: row.name});
+      await changeTaskWorkflow({...configs, name}, {account, name: row.name, variant, ...prompts});
       if (queueWorkflow.value !== workflow || queueMode.value !== "simple" || get("create-task").hidden || queueConfigError) return;
       if (accountSelect.value !== account || presetSelect.value !== row.name) throw new Error("所选提示词预设已不可用，请重新选择。");
       saveTaskDraft();
@@ -3037,6 +3090,7 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
   const presets = !isCommand && taskInputs.presets;
   for (const id of queuePresetFields) field(id, presets);
   taskPresets.updateButton();
+  queuePresetVariants.show(presets);
   get("queue-positive-title").textContent = presets ? "正向提示词或本次补充" : "正向提示词";
   get("queue-negative").placeholder = presets ? "留空沿用预设或工作流" : "留空沿用工作流";
   field("remote-command-account", isCommand);
@@ -3422,6 +3476,7 @@ function saveTaskDraft(mode = queueMode.value) {
     return;
   }
   const value = {config: rememberedQueueConfig(taskMemoryWorkflow), featureOverrides: taskFeatures.featureOverrides()};
+  if (taskInputs.presets) value["field:queue-preset-variant"] = get("queue-preset-variant").value;
   for (const id of rememberedFields) {
     if (!taskInputs.presets && queuePresetFields.includes(id)) continue;
     value[`field:${id}`] = get(id).value;
@@ -3513,7 +3568,12 @@ async function restoreTaskDraft(presetSelection) {
   const workflow = queueWorkflow.value, version = ++taskMemoryVersion;
   let value = taskMemory.read(`workflow:${workflow}`);
   if (presetSelection && !queueConfigError) {
-    value = {...value, "field:queue-preset-account": presetSelection.account, "field:queue-preset": presetSelection.name};
+    value = {...value, "field:queue-preset-account": presetSelection.account, "field:queue-preset": presetSelection.name,
+      "field:queue-preset-variant": presetSelection.variant ?? ""};
+    if (presetSelection.variant) {
+      value["field:queue-positive"] = presetSelection.positive;
+      value["field:queue-negative"] = presetSelection.negative;
+    }
   }
   restoringTaskMemory = true;
   queueWorkflow.disabled = queueConfig.disabled = get("queue-add").disabled = true;
@@ -3541,6 +3601,7 @@ async function restoreTaskDraft(presetSelection) {
       restore(get(id), value[`field:${id}`] ?? taskFieldDefaults[id]);
     }
     taskPresets.updateButton();
+    queuePresetVariants.restore(presets ? value["field:queue-preset-variant"] : "");
     if (queueMode.value === "simple" && taskInputs.h3_prompt && Object.hasOwn(value, "field:queue-positive")) {
       await h3Prompt.ready();
       h3Prompt.restoreText(value["field:queue-positive"]);
@@ -3640,7 +3701,10 @@ get("open-create-task").addEventListener("click", openCreateTask);
 get("queue-open-create").addEventListener("click", openCreateTask);
 get("open-queue").addEventListener("click", openQueue);
 get("create-open-queue").addEventListener("click", openQueue);
-get("queue-preset-account").addEventListener("change", () => loadQueuePresets());
+get("queue-preset-account").addEventListener("change", () => {
+  queuePresetVariants.clear();
+  void loadQueuePresets();
+});
 get("queue-refresh").addEventListener("click", () => refreshQueue(true));
 const cancelQueueDialog = get("queue-cancel-dialog");
 get("queue-cancel-all").addEventListener("click", () => {
@@ -4171,8 +4235,8 @@ exportJson("export-workflow", async () => {
 });
 exportJson("export-presets", async () => {
   const account = get("export-preset-account").value;
-  const { presets, groups } = await bridge.apiGet("studio/presets", { account });
-  return [groups.length ? {presets, groups} : presets, "presets.json"];
+  const { presets, groups, variants } = await bridge.apiGet("studio/presets", { account });
+  return [groups.length || variants.length ? {presets, groups, variants} : presets, "presets.json"];
 });
 exportJson("export-commands", async () => {
   const { templates } = await bridge.apiGet("studio/queue/templates");
