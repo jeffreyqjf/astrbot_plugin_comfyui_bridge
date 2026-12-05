@@ -90,6 +90,15 @@ from ..workflows.ip_adapter import (
     ip_adapter_fields,
     prepare_ip_adapters,
 )
+from ..workflows.krea2 import (
+    KreaWorkflow,
+    krea_features,
+    krea_fields,
+    krea_options,
+    krea_sync_fields,
+    krea_workflow,
+    save_power_loras,
+)
 from ..workflows.lightning import (
     add_lightning_output_nodes,
     lightning_fields,
@@ -153,7 +162,10 @@ from ..workflows.workflow import (
     DETAILER_WORKFLOW,
     H3_SEED_FULL,
     H3_WORKFLOWS,
+    KREA2_WORKFLOW,
+    KREA2_WORKFLOWS,
     LIGHTNING_WORKFLOW,
+    MOODY_KREA2_WORKFLOW,
     REVERSE_WORKFLOW,
     SEGMENTED_VIDEO_WORKFLOWS,
     SVI_WORKFLOW,
@@ -1026,6 +1038,13 @@ class StudioSettings:
             "h3_toolbox": toolbox_panels(workflow) if workflow.name in TOOLBOX_WORKFLOWS else None,
             **({"video_tool": task_media_spec(workflow)} if workflow.name in VIDEO_TOOLS else {}),
             "features": workbench_features(workflow),
+            **({
+                "reference": True, "mask": workflow.name == MOODY_KREA2_WORKFLOW,
+                "reference_label": "参考图 · 图像转提示词" if workflow.name == KREA2_WORKFLOW else "手动重绘参考图与遮罩",
+                "reference_note": "选图后先生成图像描述，再按 Krea 2 流程出图。" if workflow.name == KREA2_WORKFLOW else
+                "选图后可编辑遮罩，也可以使用带透明遮罩的 PNG。空着时执行常规生成。",
+                "features": krea_features(workflow), "prompt_from_reference": True,
+            } if isinstance(workflow, KreaWorkflow) else {}),
         }
 
     def _workflow_summary(self, workflow, *, profile=None):
@@ -2124,6 +2143,19 @@ class StudioSettings:
                     negative = row["negative"] or None
             if not inputs["negative"]:
                 negative = None
+            if isinstance(workflow, KreaWorkflow):
+                changes = data.get("krea2")
+                if changes is not None and (not isinstance(changes, dict) or changes.keys() - {
+                    row["branch"] for row in krea_features(workflow)
+                }):
+                    raise WorkflowError("Krea 2 本次任务分支无效。")
+                if changes:
+                    workflow = krea_workflow(
+                        workflow.name, workflow.profile_graph, workflow.profile_settings, workflow.mapping, changes=changes,
+                    )
+                workflow = await asyncio.to_thread(workflow.for_reference, image)
+            elif "krea2" in data:
+                raise WorkflowError("当前工作流没有 Krea 2 任务分支。")
             owner = f"studio:{request.username}"
             loras, sweep, count = data.get("loras", []), data.get("lora_sweep", False), data.get("count", 1)
             if not isinstance(loras, list) or len(loras) > 128 or type(sweep) is not bool:
@@ -2146,7 +2178,9 @@ class StudioSettings:
                     "image_nsfw": image_nsfw,
                 }
                 if sweep:
-                    seed, *repeat_seeds = [secrets.randbelow(2**63) for _ in range(count)]
+                    seed_limit = min((candidate._seed_max(field) for candidate in variants for field in candidate.seeds),
+                                     default=2**63 - 1)
+                    seed, *repeat_seeds = [secrets.randbelow(seed_limit + 1) for _ in range(count)]
                     jobs = await self.service.start_lora_sweep(
                         owner, variants, [(prompt, negative, preset_details)], seed,
                         image_folder=None, allow_nsfw=True, repeat_seeds=repeat_seeds, **settings,
@@ -3264,6 +3298,8 @@ class StudioSettings:
 
     @staticmethod
     def _fields(workflow, schemas, settings=None, raw_graph=None):
+        if isinstance(workflow, KreaWorkflow):
+            return krea_fields(workflow, raw_graph if raw_graph is not None else workflow.profile_graph, schemas)
         if workflow.name == H3_SEED_FULL:
             return h3_v3_fields(raw_graph, settings, workflow, schemas)
         if workflow.name in V40_WORKFLOWS and settings and "v40" in settings:
@@ -3402,6 +3438,9 @@ class StudioSettings:
 
     @staticmethod
     def _workflow_branches(settings, workflow, raw_graph):
+        if isinstance(workflow, KreaWorkflow):
+            return [{"id": row["branch"], "title": row["title"], "category": "生成与后处理", "enabled": row["enabled"]}
+                    for row in krea_features(workflow)]
         if workflow.name in V40_WORKFLOWS and "v40" in settings:
             return [
                 {"id": key, "title": branch_title(workflow.name, key, row["title"]),
@@ -3427,7 +3466,7 @@ class StudioSettings:
             "short_name": self.service.workflow_short_name(workflow.name),
             "kind": "auto_image" if workflow.name == AIO_WORKFLOW else workflow.kind,
             "branches": self._workflow_branches(settings, workflow, raw_graph),
-            "task_features": workbench_features(workflow),
+            "task_features": krea_features(workflow) if isinstance(workflow, KreaWorkflow) else workbench_features(workflow),
             "fields": list(self._fields(workflow, schemas, settings, raw_graph).values()),
             "positive_prefix": settings.get("positive_prefix", ""),
             "use_canvas_seed": settings.get("use_canvas_seed", False),
@@ -3451,7 +3490,7 @@ class StudioSettings:
             await self.service.initialize()
             _, revision, graph, settings, workflow, _ = await asyncio.to_thread(self._read, request.query.get("name"))
             schemas = await self._node_schemas(
-                workflow, graph if workflow.name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS | VIDEO_TOOLS else None, cached=True,
+                workflow, graph if workflow.name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS | VIDEO_TOOLS | KREA2_WORKFLOWS else None, cached=True,
             )
             return json_response(self._describe(revision, settings, workflow, schemas, graph))
         except (OSError, ValueError, KeyError, ComfyError) as exc:
@@ -3506,7 +3545,7 @@ class StudioSettings:
                 if payload.get("revision") != revision:
                     return error_response("工作流已更新，请刷新后重试。", status_code=409)
                 schemas = await self._node_schemas(
-                    workflow, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS | VIDEO_TOOLS else None, cached=True,
+                    workflow, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS | VIDEO_TOOLS | KREA2_WORKFLOWS else None, cached=True,
                 )
                 fields = self._fields(workflow, schemas, settings, graph)
                 changes = payload["changes"]
@@ -3535,10 +3574,20 @@ class StudioSettings:
                         settings[field["name"]] = value
                     elif field["node"] == "video_tools":
                         settings.setdefault("video_tools", {})[field["name"]] = value
+                    elif field["node"] == "krea2":
+                        settings.setdefault("krea2", {})[field["name"]] = value
+                    elif name in KREA2_WORKFLOWS and field["name"] == "lora_stack":
+                        save_power_loras(graph[field["node"]]["inputs"], value)
                     else:
                         graph[field["node"]]["inputs"][field["name"]] = value
                 if name in VIDEO_TOOLS:
                     sync_video_output_widgets(graph, schemas, changes)
+                if name in KREA2_WORKFLOWS:
+                    branches = payload.get("branches", {})
+                    if not isinstance(branches, dict) or branches.keys() - {row["branch"] for row in krea_features(workflow)}:
+                        raise WorkflowError("Krea 2 工作流分支无效。")
+                    settings["krea2"] = krea_options(name, settings, branches)
+                    krea_sync_fields(graph, changes, schemas)
                 self._sync_wan(name, graph, workflow.graph, changes)
                 if name == SVI_WORKFLOW:
                     sync_svi_fields(graph, changes)
@@ -3595,6 +3644,8 @@ class StudioSettings:
                     validate_graph(candidate.graph, schemas, {
                         (node, field) for node, field, *_ in candidate.media_fields.values()
                     })
+                elif name in KREA2_WORKFLOWS:
+                    validate_graph(candidate.graph, schemas)
                 elif name != H3_SEED_FULL:
                     validate_graph(
                         {key: graph[key] for key in candidate.active},

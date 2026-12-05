@@ -143,6 +143,12 @@ In/Outpaint 共用原版分支，四边扩展量、模型及采样参数在工�
     "sdxl": """SDXL Turbo · 单步文生图
 输入画面描述。尺寸和采样在工作台配置。
 例：/comfy gen --wf sdxl 一只窗边的猫 --seed 42""",
+    "krea2": """Krea 2 · 文生图与参考图反推
+可附图或回复图片作为图像转提示词的输入。扩写、二采、尺寸、色彩、锐化、保存格式和 SeedVR2 在工作台调整。
+例：/comfy gen --wf krea2 rainy street, soft reflection --raw""",
+    "krea2-moody": """Krea 2 Moody · 4K 高清
+文生图可选择分块放大、色彩匹配、人脸修复、皮肤增强与 SeedVR2。附带透明遮罩的 PNG 可进行手动重绘。
+例：/comfy gen --wf krea2-moody natural portrait, soft window light --raw""",
     "wan-t2v": """WAN 2.2 T2V · 普通文生视频
 输入主体动作和镜头描述。帧数、帧率、尺寸与高低噪声采样在工作台配置。
 例：/comfy gen --wf wan-t2v 小熊猫慢慢走过树枝 --seed 42""",

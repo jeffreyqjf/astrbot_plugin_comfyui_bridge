@@ -1,6 +1,6 @@
 # AstrBot × ComfyUI 工作流输出与 QQ 命令手册
 
-适用于 AstrBot ComfyUI Bridge **v6.5.0**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于短期回传缓存和远程归档。
+适用于 AstrBot ComfyUI Bridge **v7.0.0**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于短期回传缓存和远程归档。
 
 动作迁移成片保存到 `output/videos/minimax_h3_motion_transfer/`，默认将首段一采、二采输出作为临时预览。视频转深度保存到 `output/videos/video_depth/`，两种深度处理方式各有文件名前缀。
 

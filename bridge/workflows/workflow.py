@@ -17,6 +17,9 @@ ANIMA_DETAILER_WORKFLOW = "Anima_Detailer_AstrBot"
 ADVANCED_V40_WORKFLOW = "Advanced_Gemma_V40_AstrBot"
 REVERSE_WORKFLOW = "Anima_Reverse_AstrBot"
 SDXL_WORKFLOW = "SDXL_Turbo_T2I_AstrBot"
+KREA2_WORKFLOW = "Krea2_T2I_AstrBot"
+MOODY_KREA2_WORKFLOW = "Krea2_Moody_4K_HD_AstrBot"
+KREA2_WORKFLOWS = {KREA2_WORKFLOW, MOODY_KREA2_WORKFLOW}
 SVI_WORKFLOW = "WAN22_SVI_I2V_AstrBot"
 LIGHTNING_WORKFLOW = "WAN22_Lightning_Long_I2V_AstrBot"
 SEGMENTED_VIDEO_WORKFLOWS = {SVI_WORKFLOW, LIGHTNING_WORKFLOW}
@@ -26,6 +29,7 @@ SWEEP_LORA_DEFAULTS = {
     WAI_WORKFLOW: "illustrious",
     ADVANCED_V40_WORKFLOW: "illustrious",
     DETAILER_WORKFLOW: "illustrious",
+    **dict.fromkeys(KREA2_WORKFLOWS, "krea2"),
 }
 
 
@@ -51,6 +55,7 @@ VIDEO_OUTPUT_SUFFIXES = {
 }
 TOOLBOX_PROMPT_LIMIT = 32000
 VIDEO_OUTPUT_NODES = frozenset({"SaveVideo", "SaveWEBM", "VHS_VideoCombine", "VideoCombineV2"})
+IMAGE_OUTPUT_NODES = frozenset({"SaveImage", "PreviewImage", "Image Saver"})
 DEFAULT_SEED_MAX = 2**63 - 1
 SEED_FIELD_MAX = {("Seed (rgthree)", "seed"): 2**50}
 
@@ -61,6 +66,18 @@ class WorkflowError(ValueError):
 
 def workflow_slug(name):
     return re.sub(r"[^a-z0-9]+", "_", name.casefold().removesuffix("_astrbot")).strip("_")[:48] or "workflow"
+
+
+def set_image_output(node, folder, prefix, default="image"):
+    kind, inputs = node["class_type"], node["inputs"]
+    if kind == "SaveImage":
+        original = inputs.get("filename_prefix")
+        filename = original.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(original, str) else ""
+        if filename.strip() in {"", ".", ".."}:
+            filename = default
+        inputs["filename_prefix"] = f"{folder}/{prefix or filename}"
+    elif kind == "Image Saver":
+        inputs.update(path=folder, filename=f"{prefix or default}_0001", show_preview=True)
 
 
 def sweep_lora_family(name, settings):
@@ -217,7 +234,7 @@ class Workflow:
             for key, node in self.graph.items()
             if node["class_type"]
             in ({"PreviewAny"} if reverse else {
-                "SaveImage", "PreviewImage", *VIDEO_OUTPUT_NODES
+                *IMAGE_OUTPUT_NODES, *VIDEO_OUTPUT_NODES
             })
         ]
         if reverse:
@@ -439,12 +456,8 @@ class Workflow:
                 suffix = suffixes.get(key, f"_output_{index:02}" if len(self.outputs) > 1 else "")
                 slug = VIDEO_LAYOUT["workflows"].get(self.name, workflow_slug(self.name))
                 node["inputs"]["filename_prefix"] = f"{WORKFLOW_VIDEO_ROOT}/{slug}/{slug}{suffix}"
-            elif node_type == "SaveImage" and image_folder:
-                prefix = node["inputs"].get("filename_prefix")
-                filename = prefix.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(prefix, str) else ""
-                if filename.strip() in {"", ".", ".."}:
-                    filename = self.name
-                node["inputs"]["filename_prefix"] = f"{image_folder}/{image_prefix or filename}"
+            elif node_type in IMAGE_OUTPUT_NODES and image_folder:
+                set_image_output(node, image_folder, image_prefix, self.name)
             if node_type == "VHS_VideoCombine" and self.name not in VIDEO_TOOLS | {H3_SEED_FULL}:
                 node["inputs"].update(save_output=True, save_metadata=True)
         return graph, actual_seed if self.seeds else None

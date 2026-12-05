@@ -7,6 +7,7 @@ from tempfile import NamedTemporaryFile
 
 from .detailer import add_feet_to_profile, detailer_workflow
 from .h3_toolbox import toolbox_workflow
+from .krea2 import krea_workflow
 from .lightning import lightning_workflow
 from .minimax_h3 import h3_v3_workflow
 from .parameter_layout import preserve_parameter_layout
@@ -30,7 +31,10 @@ from .workflow import (
     H3_SEED_FINAL,
     H3_SEED_FULL,
     H3_SEED_HUNTER,
+    KREA2_WORKFLOW,
+    KREA2_WORKFLOWS,
     LIGHTNING_WORKFLOW,
+    MOODY_KREA2_WORKFLOW,
     PH3_IMAGE,
     REVERSE_WORKFLOW,
     SDXL_WORKFLOW,
@@ -59,6 +63,8 @@ WORKFLOW_SHORT_NAMES = {
     ADVANCED_V40_WORKFLOW: "v40",
     WAI_WORKFLOW: "wai",
     SDXL_WORKFLOW: "sdxl",
+    KREA2_WORKFLOW: "krea2",
+    MOODY_KREA2_WORKFLOW: "krea2-moody",
     "WAN22_T2V_AstrBot": "wan-t2v",
     "WAN22_I2V_AstrBot": "wan-i2v",
     SVI_WORKFLOW: "svi",
@@ -118,6 +124,9 @@ def read_profile(path):
 
 
 def workflow_from_profile(name, data, mapping=None):
+    if name in KREA2_WORKFLOWS:
+        graph, settings = profile_parts(data)
+        return krea_workflow(name, graph, settings, mapping)
     if name in VIDEO_TOOLS:
         graph, settings = profile_parts(data)
         return video_tool_workflow(name, graph, settings, mapping)

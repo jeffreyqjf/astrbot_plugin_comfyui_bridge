@@ -1,6 +1,8 @@
 # ComfyUI 工作台
 
-AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v6.5.0**。可从 v4.x、v5.x 和早期 v6.x 直接升级，原有工作流、指令别名、预设和图集继续使用。
+AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v7.0.0**。可从 v4.x、v5.x 和 v6.x 直接升级。
+
+新增 Krea 2 文生图与图像反推，以及 Krea 2 Moody 4K 高清。新建任务可从图集选图、本地选图及绘制 Moody 局部重绘遮罩。原版分支和参数可在工作流配置中调整。[Krea 2 使用说明](user%20docs/KREA2.md)
 
 Detailer V40 可在新建任务中选取和叠加 LoRA。用户预设库可独立管理服装等次预设，在新建任务里可自由搭配主预设或单独使用。
 

@@ -33,7 +33,13 @@ from .reference_images import file_digest as _file_digest
 from .video_layout import moved_video_path
 from .workflows.controlnet import CONTROL_BRANCHES
 from .workflows.regional import image_task_features
-from .workflows.workflow import H3_CLIP_FOLDER, WorkflowError, image_loras, workflow_slug
+from .workflows.workflow import (
+    H3_CLIP_FOLDER,
+    IMAGE_OUTPUT_NODES,
+    WorkflowError,
+    image_loras,
+    workflow_slug,
+)
 from .workflows.workflow_store import atomic_write, profile_bytes
 
 DEFAULT_ARCHIVE = {
@@ -244,6 +250,7 @@ REVIEW_RATINGS = ("SFW", "NSFW")
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 JOB_ID = re.compile(r"[0-9a-f]{32}")
 FLAT_IMAGE = re.compile(r"[a-z0-9_]+__([0-9a-f]{32})_[0-9]{4,}_?\.(?:png|jpe?g|webp|gif)", re.I)
+IMAGE_SAVER_BATCH = re.compile(r"[a-z0-9_]+__([0-9a-f]{32})_0001_[0-9]{2,}\.(?:png|jpe?g|webp)", re.I)
 MANUAL_ID = re.compile(rf"manual:({'|'.join(REVIEW_STATES)}):-?[0-9a-f]+:[0-9a-f]+:(.+)")
 UNSAFE_MANUAL_PATH = re.compile(r'[<>:"\\|?*\x00-\x1f]')
 IMAGE_FILTERS = ("preset", "workflow", "config", "lora")
@@ -435,7 +442,7 @@ class ImageReviews:
             path = None
             if relative:
                 parent, _, name = relative.rpartition("/")
-                match = FLAT_IMAGE.fullmatch(name)
+                match = FLAT_IMAGE.fullmatch(name) or IMAGE_SAVER_BATCH.fullmatch(name)
                 if (parent == directory and match and match[1] == job_id) or parent == f"{directory}/{job_id}":
                     path = self._path(relative)
             paths.append(path if path is not None and path.is_file() else None)
@@ -543,7 +550,7 @@ class ImageReviews:
         return updated
 
     def remember(self, job_id, owner, workflow, folder, caches, originals, *, metadata=None, refinement=None,
-                 portable=None, portable_limit=100 * 1024**2):
+                 portable=None, portable_limit=100 * 1024**2, preserve_infotext=()):
         directory = self.pending_folder(folder)
         prefix = self.filename_prefix(workflow, job_id)
         files = []
@@ -566,7 +573,7 @@ class ImageReviews:
                             data = handle.read(portable_limit + 1)
                         if len(data) > portable_limit or hashlib.sha256(data).hexdigest() != digest:
                             raise ValueError("Image exceeds the size limit or changed while archiving")
-                        enriched = embed_image_metadata(data, snapshot)
+                        enriched = embed_image_metadata(data, snapshot, preserve_infotext=index in preserve_infotext)
                         if len(enriched) > portable_limit:
                             raise ValueError("Embedded metadata would exceed the image size limit")
                         if enriched != data:
@@ -1281,7 +1288,7 @@ class ImageReviews:
         if output is None:
             output = self._replay_legacy_output(trace, record, index, record["files"][index - 1])
         node = trace["prompt"].get(output) if isinstance(output, str) else None
-        if not isinstance(node, dict) or node.get("class_type") not in {"SaveImage", "PreviewImage"}:
+        if not isinstance(node, dict) or node.get("class_type") not in IMAGE_OUTPUT_NODES:
             raise WorkflowError("历史记录无法确认这张图片对应的输出节点。")
         controls = generation.get("controlnets")
         links = _controlnet_links(controls[index - 1]) if isinstance(controls, list) and index <= len(controls) else []
@@ -1293,7 +1300,7 @@ class ImageReviews:
         known = trace.get("image_loras")
         candidates = [
             key for key, node in graph.items()
-            if isinstance(node, dict) and node.get("class_type") in {"SaveImage", "PreviewImage"}
+            if isinstance(node, dict) and node.get("class_type") in IMAGE_OUTPUT_NODES
             and (key in known if isinstance(known, dict) else not key.startswith("astrbot_controlnet_"))
         ]
         if isinstance(known, dict):

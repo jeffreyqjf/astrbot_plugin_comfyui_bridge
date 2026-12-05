@@ -83,7 +83,7 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
       inheritedAdapters.clear();
       adapterHost.replaceChildren();
       active = new Set(features.filter(({id, kind, enabled}) => defaults === null
-        ? kind === "ip_adapter" && enabled : defaults[id]).map(({id}) => id));
+        ? (kind === "ip_adapter" || kind === "krea2") && enabled : defaults[id]).map(({id}) => id));
       detailerNote.textContent = features.some(item => item.id.startsWith("anima_detailer."))
         ? "Mask Detailer 使用参考图遮罩；In/Outpaint 共用原版分支，扩展量在工作流参数中设置。Hires 和放大沿用保存的模型、倍率与采样参数。"
         : "Inpaint / Mask Detailer 使用参考图遮罩，可在参考图预览中绘制；Outpaint 的四边扩展量及采样、放大参数沿用工作流设置。";
@@ -143,7 +143,7 @@ export function mountTaskFeatures({bridge, host, onControlChange, pickGallery, f
           if (!defaults?.regional || replaceRegional) result.regional = regional.payload();
         } else if (defaults?.regional !== false) result.regional = null;
       }
-      for (const prefix of ["upscale", "sampling", "detailer", "anima_detailer"]) {
+      for (const prefix of ["upscale", "sampling", "detailer", "anima_detailer", "krea2"]) {
         const options = branchOptions(prefix);
         if (options) result[prefix] = options;
       }

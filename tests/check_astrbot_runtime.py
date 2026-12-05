@@ -1304,6 +1304,7 @@ async def check(root, archive, core, *, anima_workspace=None, anima_schemas=None
         await check_h3_final_inputs(instance)
         await check_video_duration(instance)
         await check_video_tools(instance, root)
+        await check_krea2_tasks(instance, root)
         await check_h3_toolbox(instance)
         await check_refinement_pairs(instance, root)
         await check_model_catalog(instance)
@@ -1449,7 +1450,7 @@ async def check_h3_media(instance, root):
         assert inputs["positive"] == bool(workflow.positive)
         assert inputs["negative"] == bool(workflow.negative)
         assert inputs["presets"] == (inputs["positive"] and not inputs["h3_prompt"] and not inputs["h3_toolbox"])
-        if inputs["reference"]:
+        if inputs["reference"] and not inputs.get("prompt_from_reference"):
             assert workflow.image_inputs or workflow.name == "Anima_I2I_AIO_AstrBot" or (
                 workflow.name.startswith("MiniMax_H3") and "5" in workflow.active)
         print("Task inputs:", row["name"], json.dumps(inputs, ensure_ascii=False))
@@ -1898,6 +1899,62 @@ async def check_anima_features(instance, workspace, schemas_path):
                 assert response.status_code == 400 and run.call_count == before, response.body
     assert defaults == studio.anima.path.read_bytes()
     print("PASS: Anima 32 feature combinations, queue, command, stacked LoRAs, sweep, explicit off and invalid switches")
+
+
+async def check_krea2_tasks(instance, root):
+    from astrbot.api.web import PluginRequest, bind_request_context
+    from PIL import Image
+    from starlette.requests import Request
+
+    source = root / "krea-reference.png"
+    Image.new("RGB", (12, 12), "blue").save(source)
+    mask = root / "krea-mask.png"
+    Image.new("RGBA", (12, 12), (255, 255, 255, 255)).save(mask)
+    review = instance.service.image_reviews
+    job_id = "ac" * 16
+    gallery_id = f"{job_id}:1"
+    review.remember(job_id, "studio:test", "fixture", "SFW", [source], [None])
+    review.rate(gallery_id, "favourite")
+    route = "studio/queue"
+
+    async def queue(payload):
+        async def receive():
+            return {"type": "http.request", "body": json.dumps(payload).encode()}
+        incoming = Request({"type": "http", "method": "POST", "path": "/" + route, "headers": [],
+                            "query_string": b""}, receive)
+        with bind_request_context(PluginRequest(incoming, username="test")):
+            return await instance.remote_studio.routes["POST", route]()
+
+    try:
+        with patch.object(instance.service, "_run", new_callable=AsyncMock) as run:
+            response = await queue({
+                "workflow": "Krea2_T2I_AstrBot", "reference_id": gallery_id, "positive": "",
+                "krea2": {"second_pass": False, "grain": True, "civitai": False},
+            })
+            assert response.status_code == 200, response.body
+            identity = json.loads(response.body)["jobs"][0]["id"]
+            job = instance.service.jobs.pop(identity)
+            await job.task
+            graph = job.configuration["graph"]
+            assert graph["56:55"]["inputs"]["image"] == ["36", 0] and "109:100" not in graph
+            assert graph["158"]["inputs"]["images"] == ["82", 0]
+            assert run.call_args.kwargs["reference_origin"]["id"] == gallery_id
+            response = await queue({
+                "workflow": "Krea2_Moody_4K_HD_AstrBot", "image": base64.b64encode(source.read_bytes()).decode(),
+                "mask": base64.b64encode(mask.read_bytes()).decode(), "positive": "restore fine detail",
+            })
+            assert response.status_code == 200, response.body
+            identity = json.loads(response.body)["jobs"][0]["id"]
+            job = instance.service.jobs.pop(identity)
+            await job.task
+            graph = job.configuration["graph"]
+            assert graph["868"]["inputs"]["image"] == "__astrbot_upload_pending__.png"
+            assert graph["734"]["inputs"]["image"] == ["868", 0] and "609" not in graph
+            assert graph["730"]["inputs"]["text"] == "restore fine detail"
+            assert run.call_args.args[3].startswith(b"\x89PNG")
+    finally:
+        review.delete(gallery_id, "favourite")
+    print("PASS: Krea 2 gallery reference, processing overrides, and Moody local mask submission")
 
 
 if __name__ == "__main__":

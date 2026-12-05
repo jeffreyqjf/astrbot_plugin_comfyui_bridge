@@ -86,6 +86,8 @@ const names = {
   Video_Depth_AstrBot: "视频转深度",
   PH3_Image_Edit_AstrBot: "PH3 图像编辑与生成",
   SDXL_Turbo_T2I_AstrBot: "SDXL Turbo",
+  Krea2_T2I_AstrBot: "Krea 2 · 文生图与图像反推",
+  Krea2_Moody_4K_HD_AstrBot: "Krea 2 Moody · 4K 高清",
 };
 let studio;
 let persona;
@@ -3053,6 +3055,10 @@ function queueUsesReference(name) {
 function showQueueReference() {
   const reference = get("queue-reference");
   reference.hidden = !taskInputs.reference;
+  get("queue-reference-label").textContent = taskInputs.reference_label || "参考图";
+  const note = get("queue-reference-note");
+  note.textContent = taskInputs.reference_note || "";
+  note.hidden = !taskInputs.reference_note;
   get("queue-reference-edit").hidden = !taskInputs.mask;
   get("queue-reference-remove-mask").hidden = !taskInputs.mask || !queueMask();
   if (!reference.hidden) {
@@ -3113,7 +3119,8 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
   h3Toolbox.show(toolbox ? selectedName : null, toolbox);
   const videoTool = !isCommand && taskInputs.video_tool;
   videoTask.show(videoTool ? selectedName : null, videoTool);
-  get("queue-positive").placeholder = videoTool && taskInputs.positive ? "留空沿用工作流的默认提示词" : "";
+  get("queue-positive").placeholder = taskInputs.prompt_from_reference ? "可填写描述或选图后补充提示词"
+    : videoTool && taskInputs.positive ? "留空沿用工作流的默认提示词" : "";
   field("queue-positive", taskInputs.positive);
   field("queue-count", workflow?.kind !== "image_to_text");
   get("queue-add").textContent = workflow?.kind === "image_to_text" ? "开始反推" : "加入队列";
@@ -3761,7 +3768,9 @@ get("queue-form").addEventListener("submit", async (event) => {
   const preset = taskInputs.presets ? get("queue-preset").value : "";
   const positive = taskInputs.positive ? get("queue-positive").value : "";
   const workflow = queueWorkflow.value;
-  if (taskInputs.positive && !taskInputs.video_tool && !preset && !positive.trim() && !toolboxPayload.h3_toolbox?.picker?.refine_clip &&
+  const referencePrompt = taskInputs.prompt_from_reference &&
+    (get("queue-reference-id").value || get("queue-reference-file").files.length);
+  if (taskInputs.positive && !taskInputs.video_tool && !referencePrompt && !preset && !positive.trim() && !toolboxPayload.h3_toolbox?.picker?.refine_clip &&
       ![advancedV40, detailerWorkflow, animaDetailerWorkflow].includes(workflow)) {
     createTaskMessage(taskInputs.presets ? "请填写正向提示词或选择预设。" : "请填写正向提示词。", true);
     return;

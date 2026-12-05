@@ -1,5 +1,13 @@
 # 开发状态
 
+## v7.0.0 · Krea 2 与 Moody 4K 高清
+
+- 基线为 `e798cf9`。新增 `Krea2_T2I_AstrBot` 和 `Krea2_Moody_4K_HD_AstrBot`，保留原始 ComfyUI 画布，随安装包交付 AstrBot 画布、示例 API 和可配置工作流。新建任务沿用图集、本地选图、预览和遮罩编辑。
+- Krea 2 支持图片反推、文本扩写、分辨率预设、二采、调色、颗粒、锐化、SeedVR2 和 CivitAI 保存。Moody 支持分块放大、色彩匹配、自动人脸修复、手动蒙版、皮肤增强和 SeedVR2。手动重绘可选择参考图或本次生成图为底图。各阶段参数和 LoRA 可保存为工作流配置。
+- RTX 4080 的 SeedVR2 注意力默认采用 SDPA。Krea 2 可选 SeedVR2 分支的原版 7B FP16 未安装，参数页可改用兼容权重。AVIF 和画布通知保留在 ComfyUI 画布中。插件归档 PNG、JPEG 或 WebP，并保留 CivitAI 与 AstrBot 元数据。
+- 按本机 ComfyUI 节点定义核对 1,280 种开关与选图组合。新增 4 项 Python 单测、5 项 JavaScript 检查、Ruff 和两条 Krea 2 隔离入队验证通过。全量回归触发外部遥测请求，自动审核拒绝继续。当前运行实例仍为 v6.5.0，实际 GPU 生成与 QQ 投递未执行。
+- Git Commit Message `feat(workbench): integrate Krea 2 and Moody 4K workflows`
+
 ## v6.5.0 · 参考图复用与本机回传
 
 - 基线为 `e6c499c`。本地 ComfyUI 输入素材按 SHA-256 复用。图集参考图可通过同盘硬链接与上传路径共享文件。Detailer 使用同一素材提供历史对照和复现，旧快照可按需迁移。原图删除后显示历史参考提示，单张结果可隐藏预览。

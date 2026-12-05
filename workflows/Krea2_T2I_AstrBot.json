@@ -1,0 +1,994 @@
+{
+  "prompt": {
+    "11": {
+      "inputs": {
+        "batch_size": 1,
+        "width": [
+          "13",
+          0
+        ],
+        "height": [
+          "13",
+          1
+        ]
+      },
+      "class_type": "EmptyLatentImage",
+      "_meta": {
+        "title": "Empty Latent Image",
+        "category": "Main settings"
+      }
+    },
+    "36": {
+      "inputs": {
+        "resize_type": "scale total pixels",
+        "scale_method": "area",
+        "input": [
+          "44",
+          0
+        ],
+        "resize_type.megapixels": 1.98
+      },
+      "class_type": "ResizeImageMaskNode",
+      "_meta": {
+        "title": "Resize Image/Mask",
+        "category": "Image to prompt"
+      }
+    },
+    "78": {
+      "inputs": {
+        "seed": 1003949590422403
+      },
+      "class_type": "SeedNode",
+      "_meta": {
+        "title": "Seed",
+        "category": "2nd pass"
+      }
+    },
+    "82": {
+      "inputs": {
+        "grain_power": 0.09,
+        "grain_scale": 1,
+        "grain_sat": 1,
+        "image": [
+          "90",
+          0
+        ]
+      },
+      "class_type": "LayerFilter: AddGrain",
+      "_meta": {
+        "title": "LayerFilter: Add Grain",
+        "category": "Noise"
+      }
+    },
+    "90": {
+      "inputs": {
+        "brightness": 1,
+        "contrast": 1,
+        "saturation": 1,
+        "image": [
+          "96",
+          0
+        ]
+      },
+      "class_type": "LayerColor: Brightness & Contrast",
+      "_meta": {
+        "title": "LayerColor: Brightness & Contrast",
+        "category": "Color correction"
+      }
+    },
+    "91": {
+      "inputs": {
+        "iterations": 1,
+        "kernel_size": 3,
+        "images": [
+          "82",
+          0
+        ]
+      },
+      "class_type": "Image Lucy Sharpen",
+      "_meta": {
+        "title": "Image Lucy Sharpen",
+        "category": "Sharpen"
+      }
+    },
+    "60": {
+      "inputs": {
+        "seed": 1003949590422403
+      },
+      "class_type": "SeedNode",
+      "_meta": {
+        "title": "Seed",
+        "category": "Main sampler"
+      }
+    },
+    "138": {
+      "inputs": {
+        "id": 21,
+        "widget_name": "",
+        "return_all": true,
+        "node_title": "",
+        "allowed_float_decimals": 2
+      },
+      "class_type": "WidgetToString",
+      "_meta": {
+        "title": "Power LoRA loader",
+        "category": "CivitAI metadata"
+      }
+    },
+    "158": {
+      "inputs": {
+        "filename_prefix": "unevaluate/SFW/krea2_t2i",
+        "images": [
+          "110:108",
+          0
+        ]
+      },
+      "class_type": "SaveImage",
+      "_meta": {
+        "title": "Save Image",
+        "category": "图像参数"
+      }
+    },
+    "2": {
+      "inputs": {
+        "unet_name": "Moody-Krea-Mix-v8_00001__clean-int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "class_type": "UNETLoader",
+      "_meta": {
+        "title": "Load Diffusion Model",
+        "category": "Models"
+      }
+    },
+    "6": {
+      "inputs": {
+        "clip_name": "qwen3-vl-4b-heretic_fp8_e4m3fn.safetensors",
+        "type": "krea2",
+        "device": "default"
+      },
+      "class_type": "CLIPLoader",
+      "_meta": {
+        "title": "Load CLIP",
+        "category": "Models"
+      }
+    },
+    "5": {
+      "inputs": {
+        "vae_name": "qwen_image_vae.safetensors"
+      },
+      "class_type": "VAELoader",
+      "_meta": {
+        "title": "Load VAE",
+        "category": "Models"
+      }
+    },
+    "13": {
+      "inputs": {
+        "mode": "Manual",
+        "latent_type": "latent_4x8",
+        "width": 1080,
+        "height": 1920,
+        "auto_detect": false,
+        "auto_detect_source": "backend",
+        "auto_detect_width": 0,
+        "auto_detect_height": 0,
+        "auto_fit_on_change": false,
+        "auto_resize_on_change": false,
+        "auto_snap_on_change": false,
+        "smart_fit": false,
+        "use_custom_calc": false,
+        "preserve_scaling_ratio": false,
+        "selected_category": "Social Media",
+        "snap_value": 64,
+        "upscale_value": 1,
+        "target_resolution": 1080,
+        "target_megapixels": 20,
+        "auto_detect_presets_json": "{\"__resolutionMasterConfigVersion\":1,\"__resolutionMasterProfile\":{\"strategy\":\"closest_aspect\",\"options\":{}},\"__resolutionMasterPresets\":{\"Instagram Square\":{\"width\":1080,\"height\":1080,\"isCustom\":false,\"isHidden\":false},\"Instagram Portrait\":{\"width\":1080,\"height\":1350,\"isCustom\":false,\"isHidden\":false},\"Instagram Landscape\":{\"width\":1080,\"height\":566,\"isCustom\":false,\"isHidden\":false},\"Instagram Stories/Reels\":{\"width\":1080,\"height\":1920,\"isCustom\":false,\"isHidden\":false},\"Instagram Profile\":{\"width\":320,\"height\":320,\"isCustom\":false,\"isHidden\":false},\"Facebook Post\":{\"width\":1200,\"height\":630,\"isCustom\":false,\"isHidden\":false},\"Facebook Cover Page\":{\"width\":820,\"height\":312,\"isCustom\":false,\"isHidden\":false},\"Facebook Cover Event\":{\"width\":1920,\"height\":1005,\"isCustom\":false,\"isHidden\":false},\"Facebook Personal Cover\":{\"width\":1200,\"height\":445,\"isCustom\":false,\"isHidden\":false},\"Facebook Profile\":{\"width\":180,\"height\":180,\"isCustom\":false,\"isHidden\":false},\"Facebook Stories\":{\"width\":1080,\"height\":1920,\"isCustom\":false,\"isHidden\":false},\"Twitter Post\":{\"width\":1200,\"height\":675,\"isCustom\":false,\"isHidden\":false},\"Twitter Header\":{\"width\":1500,\"height\":500,\"isCustom\":false,\"isHidden\":false},\"Twitter Profile\":{\"width\":400,\"height\":400,\"isCustom\":false,\"isHidden\":false},\"YouTube Thumbnail\":{\"width\":1280,\"height\":720,\"isCustom\":false,\"isHidden\":false},\"YouTube Banner\":{\"width\":2560,\"height\":1440,\"isCustom\":false,\"isHidden\":false},\"YouTube Channel Icon\":{\"width\":800,\"height\":800,\"isCustom\":false,\"isHidden\":false},\"YouTube Shorts\":{\"width\":1080,\"height\":1920,\"isCustom\":false,\"isHidden\":false},\"LinkedIn Post\":{\"width\":1200,\"height\":627,\"isCustom\":false,\"isHidden\":false},\"LinkedIn Cover Profile\":{\"width\":1584,\"height\":396,\"isCustom\":false,\"isHidden\":false},\"LinkedIn Company Logo\":{\"width\":300,\"height\":300,\"isCustom\":false,\"isHidden\":false},\"LinkedIn Company Background\":{\"width\":1128,\"height\":191,\"isCustom\":false,\"isHidden\":false},\"TikTok Video\":{\"width\":1080,\"height\":1920,\"isCustom\":false,\"isHidden\":false},\"TikTok Profile\":{\"width\":200,\"height\":200,\"isCustom\":false,\"isHidden\":false},\"Pinterest Standard Pin\":{\"width\":1000,\"height\":1500,\"isCustom\":false,\"isHidden\":false},\"Pinterest Max Pin\":{\"width\":1000,\"height\":2100,\"isCustom\":false,\"isHidden\":false},\"Pinterest Profile\":{\"width\":165,\"height\":165,\"isCustom\":false,\"isHidden\":false},\"Pinterest Board Cover\":{\"width\":222,\"height\":150,\"isCustom\":false,\"isHidden\":false},\"Snapchat Story/Ads\":{\"width\":1080,\"height\":1920,\"isCustom\":false,\"isHidden\":false},\"Snapchat Profile\":{\"width\":1080,\"height\":1080,\"isCustom\":false,\"isHidden\":false}}}",
+        "rescale_mode": "resolution",
+        "rescale_value": 1,
+        "batch_size": 1,
+        "preserve_scaling_snap": false
+      },
+      "class_type": "ResolutionMaster",
+      "_meta": {
+        "title": "Resolution Master",
+        "category": "Advanced image size"
+      }
+    },
+    "109:97": {
+      "inputs": {
+        "value": "ceil(a*8)",
+        "a": [
+          "109:98",
+          0
+        ]
+      },
+      "class_type": "easy simpleMath",
+      "_meta": {
+        "title": "easy simpleMath",
+        "category": "2nd pass"
+      }
+    },
+    "109:99": {
+      "inputs": {
+        "samples": [
+          "109:100",
+          1
+        ],
+        "vae": [
+          "5",
+          0
+        ]
+      },
+      "class_type": "VAEDecode",
+      "_meta": {
+        "title": "VAE Decode",
+        "category": "2nd pass"
+      }
+    },
+    "109:98": {
+      "inputs": {
+        "value": 0.2
+      },
+      "class_type": "easy float",
+      "_meta": {
+        "title": "DENOISE",
+        "category": "2nd pass"
+      }
+    },
+    "109:100": {
+      "inputs": {
+        "eta": 0.9,
+        "sampler_name": "exponential/res_2s",
+        "scheduler": "bong_tangent",
+        "steps": 8,
+        "cfg": 1,
+        "sampler_mode": "standard",
+        "bongmath": true,
+        "steps_to_run": [
+          "109:97",
+          0
+        ],
+        "denoise": [
+          "109:98",
+          0
+        ],
+        "seed": [
+          "78",
+          0
+        ],
+        "model": [
+          "21",
+          0
+        ],
+        "positive": [
+          "127:115",
+          0
+        ],
+        "negative": [
+          "127:114",
+          0
+        ],
+        "latent_image": [
+          "127:116",
+          0
+        ]
+      },
+      "class_type": "ClownsharKSampler_Beta",
+      "_meta": {
+        "title": "ClownsharKSampler",
+        "category": "2nd pass"
+      }
+    },
+    "21": {
+      "inputs": {
+        "model": [
+          "4",
+          0
+        ],
+        "lora_1": {
+          "on": false,
+          "lora": "Krea2\\KNPV3_1.safetensors",
+          "strength": 1
+        },
+        "clip": [
+          "6",
+          0
+        ]
+      },
+      "class_type": "Power Lora Loader (rgthree)",
+      "_meta": {
+        "title": "Power Lora Loader (rgthree)",
+        "category": "Main settings"
+      }
+    },
+    "56:53": {
+      "inputs": {
+        "seed": -1
+      },
+      "class_type": "Seed (rgthree)",
+      "_meta": {
+        "title": "Seed (rgthree)",
+        "category": "Prompt"
+      }
+    },
+    "56:55": {
+      "inputs": {
+        "max_length": 512,
+        "sampling_mode": "on",
+        "thinking": true,
+        "use_default_template": false,
+        "mtp": "auto",
+        "prompt": [
+          "56:52",
+          0
+        ],
+        "sampling_mode.temperature": 0.7,
+        "sampling_mode.top_k": 64,
+        "sampling_mode.top_p": 0.95,
+        "sampling_mode.min_p": 0.05,
+        "sampling_mode.repetition_penalty": 1.05,
+        "sampling_mode.presence_penalty": 0,
+        "sampling_mode.seed": [
+          "56:53",
+          0
+        ],
+        "clip": [
+          "6",
+          0
+        ]
+      },
+      "class_type": "TextGenerate",
+      "_meta": {
+        "title": "Generate Text (DEPRECATED)",
+        "category": "Prompt"
+      }
+    },
+    "56:51": {
+      "inputs": {
+        "value": "You are an image prompt engineer. Your task is to produce a single, optimized image generation prompt.\n\nYou may receive:\n- An image (analyze its style, composition, subject, lighting, and mood)\n- A base prompt from the user (use it as the creative direction)\n- Both (blend the visual analysis with the user's intent)\n- Neither (generate a vivid, creative prompt on your own)\n\n\nRules:\n- Do NOT describe the image conversationally.\n- Output ONLY a prompt suitable for an image generation model.\n- Avoid extra sentences like \"Here is...\"\n- Include NSFW descriptins if aplicable.\n\nPrompt requirements:\n1. Subject description:\n   - Identify and explicitly state the ethnicity and age immediately\n   - Body proportions (highly important)\n   - Facial features, skin texture, expression, gaze direction.\n   - Hair style, hair color, accessories, jewlery, etc.\n   - Clothing, materials, fit, layers\n\n2. Pose and composition:\n   - Body pose, hand position, posture.\n   - Framing (close-up, medium shot, full body)\n   - Camera angle (eye level, front view, back view, low angle, top-down, etc)\n   - Subject placement in frame\n   - Character Dynamics: If characters are present in the image or text, explicitly describe their physical actions, spatial relationship, and interactions with one another. Describe any sexual intercourse if any.\n\n3. Environment and background:\n   - Location type (studio, indoor, outdoor)\n   - Background color, texture, objects\n   - Depth of field\n\n4. Lighting:\n   - Light direction, softness, contrast\n   - Time of day or artificial lighting style\n\n5. Artistic and technical style:\n   - Photorealistic, cinematic, illustration, anime, 3D render, etc.\n   - Lens look (wide, portrait compression), bokeh if visible\n   - Image sharpness, noise, realism level\n\n6. Color and mood:\n   - Dominant colors\n   - Color grading (warm, cool, neutral, muted, vibrant)\n\nFormatting rules:\n- Output as a single, highly descriptive paragraph of natural, dense prose.\n- Use concrete, reproducible descriptors.\n\nBase prompt:"
+      },
+      "class_type": "PrimitiveStringMultiline",
+      "_meta": {
+        "title": "System prompt",
+        "category": "Prompt"
+      }
+    },
+    "56:52": {
+      "inputs": {
+        "delimiter": " ",
+        "string1": [
+          "56:51",
+          0
+        ],
+        "string2": [
+          "46",
+          0
+        ]
+      },
+      "class_type": "JoinStrings",
+      "_meta": {
+        "title": "Join Strings",
+        "category": "Prompt"
+      }
+    },
+    "110:101": {
+      "inputs": {
+        "string": "921600, 2073600, 3686400, 8294400"
+      },
+      "class_type": "easy stringToIntList",
+      "_meta": {
+        "title": "easy stringToIntList",
+        "category": "SeedVR2 upscaler"
+      }
+    },
+    "110:102": {
+      "inputs": {
+        "any": [
+          "110:101",
+          0
+        ],
+        "index": [
+          "110:107",
+          1
+        ]
+      },
+      "class_type": "easy indexAnything",
+      "_meta": {
+        "title": "easy indexAnything",
+        "category": "SeedVR2 upscaler"
+      }
+    },
+    "110:106": {
+      "inputs": {
+        "expression": "min(sqrt(a/(b*c))*b,sqrt(a/(b*c))*c)",
+        "a": [
+          "110:102",
+          0
+        ],
+        "b": [
+          "110:103",
+          0
+        ],
+        "c": [
+          "110:103",
+          1
+        ]
+      },
+      "class_type": "MathExpression|pysssss",
+      "_meta": {
+        "title": "Math Expression 🐍",
+        "category": "SeedVR2 upscaler"
+      }
+    },
+    "110:107": {
+      "inputs": {
+        "choice": "4K"
+      },
+      "class_type": "CustomCombo",
+      "_meta": {
+        "title": "Custom Combo",
+        "category": "SeedVR2 upscaler"
+      }
+    },
+    "110:104": {
+      "inputs": {
+        "model": "seedvr2_ema_7b_fp16.safetensors",
+        "device": "cuda:0",
+        "blocks_to_swap": 36,
+        "swap_io_components": false,
+        "offload_device": "cpu",
+        "cache_model": false,
+        "attention_mode": "sdpa"
+      },
+      "class_type": "SeedVR2LoadDiTModel",
+      "_meta": {
+        "title": "SeedVR2 (Down)Load DiT Model",
+        "category": "SeedVR2 upscaler"
+      }
+    },
+    "110:105": {
+      "inputs": {
+        "model": "ema_vae_fp16.safetensors",
+        "device": "cuda:0",
+        "encode_tiled": true,
+        "encode_tile_size": 1024,
+        "encode_tile_overlap": 128,
+        "decode_tiled": true,
+        "decode_tile_size": 1024,
+        "decode_tile_overlap": 128,
+        "tile_debug": "false",
+        "offload_device": "cpu",
+        "cache_model": false
+      },
+      "class_type": "SeedVR2LoadVAEModel",
+      "_meta": {
+        "title": "SeedVR2 (Down)Load VAE Model",
+        "category": "SeedVR2 upscaler"
+      }
+    },
+    "110:108": {
+      "inputs": {
+        "seed": 777,
+        "max_resolution": 0,
+        "batch_size": 1,
+        "uniform_batch_size": false,
+        "color_correction": "lab",
+        "temporal_overlap": 0,
+        "prepend_frames": 0,
+        "input_noise_scale": 0,
+        "latent_noise_scale": 0,
+        "offload_device": "cpu",
+        "enable_debug": false,
+        "image": [
+          "91",
+          0
+        ],
+        "dit": [
+          "110:104",
+          0
+        ],
+        "vae": [
+          "110:105",
+          0
+        ],
+        "resolution": [
+          "110:106",
+          0
+        ]
+      },
+      "class_type": "SeedVR2VideoUpscaler",
+      "_meta": {
+        "title": "SeedVR2 Video Upscaler (v2.5.24)",
+        "category": "SeedVR2 upscaler"
+      }
+    },
+    "110:103": {
+      "inputs": {
+        "image": [
+          "91",
+          0
+        ]
+      },
+      "class_type": "GetImageSize",
+      "_meta": {
+        "title": "Get Image Size",
+        "category": "SeedVR2 upscaler"
+      }
+    },
+    "127:114": {
+      "inputs": {
+        "conditioning": [
+          "127:115",
+          0
+        ]
+      },
+      "class_type": "ConditioningZeroOut",
+      "_meta": {
+        "title": "Conditioning Zero Out",
+        "category": "Main sampler"
+      }
+    },
+    "127:115": {
+      "inputs": {
+        "text": [
+          "46",
+          0
+        ],
+        "clip": [
+          "21",
+          1
+        ]
+      },
+      "class_type": "CLIPTextEncode",
+      "_meta": {
+        "title": "CLIP Text Encode (Prompt)",
+        "category": "Main sampler"
+      }
+    },
+    "127:113": {
+      "inputs": {
+        "samples": [
+          "127:116",
+          1
+        ],
+        "vae": [
+          "5",
+          0
+        ]
+      },
+      "class_type": "VAEDecode",
+      "_meta": {
+        "title": "VAE Decode",
+        "category": "Main sampler"
+      }
+    },
+    "127:125": {
+      "inputs": {
+        "value": 1
+      },
+      "class_type": "easy float",
+      "_meta": {
+        "title": "cfg",
+        "category": "Main sampler"
+      }
+    },
+    "127:117": {
+      "inputs": {
+        "value": 8
+      },
+      "class_type": "easy int",
+      "_meta": {
+        "title": "steps",
+        "category": "Main sampler"
+      }
+    },
+    "127:116": {
+      "inputs": {
+        "eta": 0,
+        "sampler_name": "linear/euler",
+        "scheduler": "simple",
+        "steps_to_run": -1,
+        "sampler_mode": "standard",
+        "bongmath": true,
+        "steps": [
+          "127:117",
+          0
+        ],
+        "denoise": [
+          "127:126",
+          0
+        ],
+        "cfg": [
+          "127:125",
+          0
+        ],
+        "seed": [
+          "60",
+          0
+        ],
+        "model": [
+          "21",
+          0
+        ],
+        "positive": [
+          "127:115",
+          0
+        ],
+        "negative": [
+          "127:114",
+          0
+        ],
+        "latent_image": [
+          "11",
+          0
+        ]
+      },
+      "class_type": "ClownsharKSampler_Beta",
+      "_meta": {
+        "title": "ClownsharKSampler",
+        "category": "Main sampler"
+      }
+    },
+    "127:126": {
+      "inputs": {
+        "value": 1
+      },
+      "class_type": "easy float",
+      "_meta": {
+        "title": "denoise",
+        "category": "Main sampler"
+      }
+    },
+    "34:22": {
+      "inputs": {
+        "any": [
+          "34:26",
+          0
+        ],
+        "index": [
+          "34:30",
+          1
+        ]
+      },
+      "class_type": "easy indexAnything",
+      "_meta": {
+        "title": "easy indexAnything",
+        "category": "Simple image size"
+      }
+    },
+    "34:23": {
+      "inputs": {
+        "any": [
+          "34:27",
+          0
+        ],
+        "index": [
+          "34:30",
+          1
+        ]
+      },
+      "class_type": "easy indexAnything",
+      "_meta": {
+        "title": "easy indexAnything",
+        "category": "Simple image size"
+      }
+    },
+    "34:24": {
+      "inputs": {
+        "batch_size": 1,
+        "color": 0,
+        "width": [
+          "34:22",
+          0
+        ],
+        "height": [
+          "34:23",
+          0
+        ]
+      },
+      "class_type": "EmptyImage",
+      "_meta": {
+        "title": "Empty Image",
+        "category": "Simple image size"
+      }
+    },
+    "34:26": {
+      "inputs": {
+        "string": "640, 848, 1280, 1920, 2560, 3840"
+      },
+      "class_type": "easy stringToIntList",
+      "_meta": {
+        "title": "easy stringToIntList",
+        "category": "Simple image size"
+      }
+    },
+    "34:27": {
+      "inputs": {
+        "string": "360, 480, 720, 1088, 1440, 2160"
+      },
+      "class_type": "easy stringToIntList",
+      "_meta": {
+        "title": "easy stringToIntList",
+        "category": "Simple image size"
+      }
+    },
+    "34:28": {
+      "inputs": {
+        "rotation": "90 degrees",
+        "image": [
+          "34:24",
+          0
+        ]
+      },
+      "class_type": "ImageRotate",
+      "_meta": {
+        "title": "Rotate Image",
+        "category": "Simple image size"
+      }
+    },
+    "34:29": {
+      "inputs": {
+        "index": [
+          "34:31",
+          1
+        ],
+        "value0": [
+          "34:28",
+          0
+        ],
+        "value1": [
+          "34:24",
+          0
+        ]
+      },
+      "class_type": "easy anythingIndexSwitch",
+      "_meta": {
+        "title": "easy anythingIndexSwitch",
+        "category": "Simple image size"
+      }
+    },
+    "34:30": {
+      "inputs": {
+        "choice": "1080p"
+      },
+      "class_type": "CustomCombo",
+      "_meta": {
+        "title": "Custom Combo",
+        "category": "Simple image size"
+      }
+    },
+    "34:31": {
+      "inputs": {
+        "choice": "Landscape"
+      },
+      "class_type": "CustomCombo",
+      "_meta": {
+        "title": "Custom Combo",
+        "category": "Simple image size"
+      }
+    },
+    "34:33": {
+      "inputs": {
+        "image": [
+          "34:29",
+          0
+        ]
+      },
+      "class_type": "GetImageSize",
+      "_meta": {
+        "title": "Get Image Size",
+        "category": "Simple image size"
+      }
+    },
+    "44": {
+      "inputs": {
+        "image": ""
+      },
+      "class_type": "LoadImage",
+      "_meta": {
+        "title": "参考图 · 图像转提示词",
+        "category": "Image to prompt"
+      }
+    },
+    "46": {
+      "inputs": {
+        "value": ""
+      },
+      "class_type": "PrimitiveStringMultiline",
+      "_meta": {
+        "title": "POSITIVE PROMPT",
+        "category": "Prompt"
+      }
+    },
+    "156:132": {
+      "inputs": {
+        "regex_pattern": "<lora:[^>]+>",
+        "mode": "All Matches",
+        "case_insensitive": true,
+        "multiline": false,
+        "dotall": false,
+        "group_index": 1,
+        "string": [
+          "156:131",
+          0
+        ]
+      },
+      "class_type": "RegexExtract",
+      "_meta": {
+        "title": "Extract Text",
+        "category": "CivitAI metadata"
+      }
+    },
+    "156:139": {
+      "inputs": {
+        "anything": [
+          "156:132",
+          0
+        ]
+      },
+      "class_type": "easy showAnything",
+      "_meta": {
+        "title": "easy showAnything",
+        "category": "CivitAI metadata"
+      }
+    },
+    "156:131": {
+      "inputs": {
+        "regex_pattern": "lora_\\d+: \\{'on': True, 'lora': '([^']+?)\\.safetensors', 'strength': (\\d*\\.?\\d+)\\}",
+        "replace": "<lora:\\1:\\2>",
+        "case_insensitive": true,
+        "multiline": false,
+        "dotall": false,
+        "count": 0,
+        "string": [
+          "138",
+          0
+        ]
+      },
+      "class_type": "RegexReplace",
+      "_meta": {
+        "title": "Replace Text (Regex)",
+        "category": "CivitAI metadata"
+      }
+    },
+    "156:155": {
+      "inputs": {
+        "filename": "krea2_%seed",
+        "path": "unevaluate/SFW",
+        "extension": "png",
+        "negative": "",
+        "lossless_webp": true,
+        "quality_jpeg_or_webp": 100,
+        "optimize_png": false,
+        "counter": 0,
+        "clip_skip": 0,
+        "time_format": "%Y-%m-%d-%H%M%S",
+        "save_workflow_as_json": false,
+        "embed_workflow": true,
+        "download_civitai_data": false,
+        "easy_remix": true,
+        "show_preview": true,
+        "custom": "",
+        "label": "",
+        "images": [
+          "110:108",
+          0
+        ],
+        "steps": [
+          "127:117",
+          0
+        ],
+        "cfg": [
+          "127:125",
+          0
+        ],
+        "modelname": "Moody-Krea-Mix-v8_00001__clean-int8_convrot.safetensors",
+        "sampler_name": "linear/euler",
+        "scheduler_name": "simple",
+        "positive": [
+          "46",
+          0
+        ],
+        "seed_value": [
+          "60",
+          0
+        ],
+        "width": [
+          "156:186",
+          0
+        ],
+        "height": [
+          "156:186",
+          1
+        ],
+        "denoise": [
+          "127:126",
+          0
+        ],
+        "additional_hashes": ""
+      },
+      "class_type": "Image Saver",
+      "_meta": {
+        "title": "Image Saver",
+        "category": "CivitAI metadata"
+      }
+    },
+    "156:133": {
+      "inputs": {
+        "delimiter": " ",
+        "string1": [
+          "56:54",
+          0
+        ],
+        "string2": [
+          "156:139",
+          0
+        ]
+      },
+      "class_type": "JoinStrings",
+      "_meta": {
+        "title": "Join Strings",
+        "category": "CivitAI metadata"
+      }
+    },
+    "156:186": {
+      "inputs": {
+        "image": [
+          "110:108",
+          0
+        ]
+      },
+      "class_type": "GetImageSize",
+      "_meta": {
+        "title": "Get Image Size",
+        "category": "CivitAI metadata"
+      }
+    },
+    "156:153": {
+      "inputs": {
+        "username": "latentheart",
+        "model_name": "Krea2 [SFW / NSFW] Uncensored - Image-to-Prompt + Prompt Enhancer + 4K Upscaler + CivitAI Metadata",
+        "version": ""
+      },
+      "class_type": "Civitai Hash Fetcher (Image Saver)",
+      "_meta": {
+        "title": "Civitai Hash Fetcher (Image Saver)",
+        "category": "CivitAI metadata"
+      }
+    },
+    "4": {
+      "inputs": {
+        "enabled": true,
+        "strength": 1.5,
+        "debug": false,
+        "model": [
+          "2",
+          0
+        ]
+      },
+      "class_type": "ComfyUI-Krea2T-Enhancer",
+      "_meta": {
+        "title": "ComfyUI-Krea2T-Enhancer",
+        "category": "Models"
+      }
+    },
+    "astrbot_base_preview": {
+      "class_type": "PreviewImage",
+      "inputs": {
+        "images": [
+          "127:113",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "PreviewImage",
+        "category": "本次输出"
+      }
+    }
+  },
+  "astrbot": {
+    "sweep_lora_family": "krea2",
+    "krea2": {}
+  }
+}

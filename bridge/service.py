@@ -30,6 +30,7 @@ from .workflows.anima_aio import AIO_MAPPING, AIO_WORKFLOW
 from .workflows.controlnet import CONTROL_BRANCHES
 from .workflows.detailer import prepare_detailer_models
 from .workflows.h3_toolbox import TOOLBOX_CUT, TOOLBOX_OUTPUTS
+from .workflows.krea2 import KreaWorkflow, krea_execution_features
 from .workflows.regional import image_task_features, workbench_features
 from .workflows.v40 import V40_WORKFLOWS
 from .workflows.workflow import (
@@ -38,6 +39,7 @@ from .workflows.workflow import (
     DETAILER_WORKFLOW,
     H3_DUAL,
     H3_MOTION,
+    IMAGE_OUTPUT_NODES,
     SDXL_WORKFLOW,
     VIDEO_DEPTH,
     WAI_MAPPING,
@@ -48,6 +50,7 @@ from .workflows.workflow import (
     image_loras,
     is_link,
     seed_field_max,
+    set_image_output,
 )
 from .workflows.workflow_store import (
     WORKFLOW_ALIASES,
@@ -680,13 +683,19 @@ class ComfyService:
         refinement = reference_origin if wf.name in {DETAILER_WORKFLOW, ANIMA_DETAILER_WORKFLOW} else None
         prepared = []
         for wf, prompt, negative, seed, image_folder, preset in requests:
+            if isinstance(wf, KreaWorkflow):
+                if not wf.reference_bound:
+                    wf = wf.for_reference(image_data)
+                if wf.positive and isinstance(prompt, str) and not prompt.strip():
+                    field = wf.positive[0]
+                    prompt = wf.graph[field.node]["inputs"][field.name]
             if not isinstance(prompt, str) or (wf.positive and not wf.prompt_optional and not prompt.strip()):
                 raise WorkflowError("正向提示词不能为空。")
             if wf.is_video:
                 image_folder = None
             else:
                 prompt, detected_folder = self.archive.split(prompt)
-                if wf.positive and not prompt.strip():
+                if wf.positive and not prompt.strip() and not (isinstance(wf, KreaWorkflow) and wf.prompt_optional):
                     raise WorkflowError("请填写画面描述，归档标签只用来指定保存目录。")
                 image_folder = "NSFW" if image_nsfw else folder_name(
                     image_folder or detected_folder or self.archive.default_folder,
@@ -705,6 +714,9 @@ class ComfyService:
                 wf.name, graph, wf.outputs, features=workbench_features(wf),
                 branch_nodes=getattr(wf, "task_branch_nodes", None), control_sources=control_sources,
             ) if not wf.is_video and wf.name in {ANIMA_WORKFLOW, *V40_WORKFLOWS} else {}
+            if isinstance(wf, KreaWorkflow):
+                rows, branches = krea_execution_features(wf)
+                features = image_task_features(wf.name, graph, wf.outputs, features=rows, branch_nodes=branches)
             prepared.append((job_id, wf, graph, actual_seed, image_folder, preset, features))
         jobs = []
         for job_id, wf, graph, actual_seed, image_folder, preset, features in prepared:
@@ -770,9 +782,9 @@ class ComfyService:
                                   if reference_sha and original_digests.get(key) == reference_sha), reference_sha)
         self.check_queue_capacity(workflow, 1)
         job_id = uuid.uuid4().hex
-        if graph[output]["class_type"] == "SaveImage":
+        if graph[output]["class_type"] in IMAGE_OUTPUT_NODES:
             folder = self.image_reviews.pending_folder(rating)
-            graph[output]["inputs"]["filename_prefix"] = f"{folder}/{self.image_reviews.filename_prefix(workflow, job_id)}"
+            set_image_output(graph[output], folder, self.image_reviews.filename_prefix(workflow, job_id))
         prompts = trace.get("prompt_fields")
         prompts = {key: pairs for key, pairs in prompts.items() if isinstance(pairs, list)} if isinstance(prompts, dict) else {}
         saved_features = trace.get("image_task_features")
@@ -813,7 +825,7 @@ class ComfyService:
     @staticmethod
     def _replay_graph(source, output):
         target = source.get(output)
-        if not isinstance(target, dict) or target.get("class_type") not in {"SaveImage", "PreviewImage"}:
+        if not isinstance(target, dict) or target.get("class_type") not in IMAGE_OUTPUT_NODES:
             raise WorkflowError("原任务的图片输出节点不可复现。")
         graph = {}
         pending = [output]
@@ -1204,6 +1216,7 @@ class ComfyService:
                 {**portable[key], "created": created, "job_id": job.id, "index": index} if key in portable else None
                 for index, key in enumerate(output_nodes, 1)
             ],
+            preserve_infotext={index for index, key in enumerate(output_nodes, 1) if graph[key]["class_type"] == "Image Saver"},
             portable_limit=self.client.max_image_bytes,
             metadata={
                 "seed": job.seed, "preset": job.preset,

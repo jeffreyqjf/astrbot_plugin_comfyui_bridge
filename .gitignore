@@ -30,4 +30,5 @@ tests/*
 !tests/test_workbench_assets.py
 !tests/test_client.py
 !tests/test_reference_images.py
+!tests/test_krea2.py
 /astrbot_plugin_comfyui_bridge.zip

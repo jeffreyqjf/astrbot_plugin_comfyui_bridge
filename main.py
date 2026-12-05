@@ -52,6 +52,7 @@ from .bridge.workflows.workflow import (
     ANIMA_DETAILER_WORKFLOW,
     DETAILER_WORKFLOW,
     H3_WORKFLOWS,
+    KREA2_WORKFLOWS,
     LIGHTNING_WORKFLOW,
     REVERSE_WORKFLOW,
     SEGMENTED_VIDEO_WORKFLOWS,
@@ -473,6 +474,18 @@ class ComfyUIBridge(Star):
                 raise WorkflowError("MiniMax H3 的模型、采样和视频尺寸在工作台参数页设置。")
             data = await read_image(False)
             return h3_with_reference(workflow) if data is not None else workflow, data
+        if workflow.name in KREA2_WORKFLOWS:
+            if set(anima_options) - {"loras"}:
+                raise WorkflowError("Krea 2 的分支和采样可在工作台调整，指令支持 --lora。")
+            data = await read_image(False)
+            workflow = await asyncio.to_thread(workflow.for_reference, data)
+            if rows := anima_options.get("loras"):
+                family = await self.studio.lora_catalog_for(workflow.sweep_lora_family)
+                catalog = await asyncio.to_thread(family.lora_catalog)
+                workflow = workflow_loras(
+                    workflow, family.parse_loras(rows, catalog), catalog, await lora_loader_files(self.service.client),
+                )
+            return workflow, data
         if workflow.name == AIO_WORKFLOW:
             if set(anima_options) - {"denoise", "img2img"}:
                 raise WorkflowError("I2I AIO 的 LoRA 和增强分支在面板设置。单次指令可用 --denoise。")
@@ -767,7 +780,8 @@ class ComfyUIBridge(Star):
         anima = self._anima_settings(wf.name)
         family = wf.sweep_lora_family
         catalog = self.studio.lora_families.get(family)
-        if catalog is None and family and "loras" not in options:
+        use_catalog = wf.name not in KREA2_WORKFLOWS or family in await asyncio.to_thread(self.anima.directory_names)
+        if catalog is None and family and "loras" not in options and use_catalog:
             catalog = await self.studio.lora_catalog_for(family)
         reservation = self._lora_reservation(owner, wf, family)
         lock = catalog.submission_locks.setdefault(reservation, asyncio.Lock()) if catalog else nullcontext()
@@ -1102,7 +1116,8 @@ class ComfyUIBridge(Star):
             options["img2img"] = False
         bindings, sources, archive = await asyncio.to_thread(self.studio.prepare_controls, workflow.name, controlnets)
         workflow, _ = await self._generation_inputs(event, workflow, 1, options, state, [], controlnets=bindings)
-        seed = secrets.randbelow(2**63) if seed is None or seed == -1 else seed
+        seed_limit = min((workflow._seed_max(field) for field in workflow.seeds), default=2**63 - 1)
+        seed = secrets.randbelow(seed_limit + 1) if seed is None or seed == -1 else seed
         jobs = await self.service.start_preset_sweep(
             owner, workflow, presets, seed, timeout_seconds=self.service.qq_timeout_for(workflow),
             allow_nsfw=can_use_nsfw(event) if allow_nsfw is None else allow_nsfw,
@@ -1188,7 +1203,9 @@ class ComfyUIBridge(Star):
                 workflow_loras(workflow, [{"id": entry["id"], "strength": entry["default_strength"]}], catalog, files)
                 for entry in characters
             ]
-        seed = secrets.randbelow(2**63) if seed is None or seed == -1 else seed
+        seed_limit = min((candidate._seed_max(field) for candidate in workflows for field in candidate.seeds),
+                         default=2**63 - 1)
+        seed = secrets.randbelow(seed_limit + 1) if seed is None or seed == -1 else seed
         workflow_parameters = [qq_generation_parameters(candidate) for candidate in workflows]
         jobs = await self.service.start_lora_sweep(
             owner, workflows, prompts, seed, image_folder=image_folder,

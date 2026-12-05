@@ -1,0 +1,494 @@
+{
+  "11": {
+    "inputs": {
+      "batch_size": 1,
+      "width": [
+        "13",
+        0
+      ],
+      "height": [
+        "13",
+        1
+      ]
+    },
+    "class_type": "EmptyLatentImage",
+    "_meta": {
+      "title": "Empty Latent Image",
+      "category": "Main settings"
+    }
+  },
+  "60": {
+    "inputs": {
+      "seed": 1003949590422403
+    },
+    "class_type": "SeedNode",
+    "_meta": {
+      "title": "Seed",
+      "category": "Main sampler"
+    }
+  },
+  "138": {
+    "inputs": {
+      "id": 21,
+      "widget_name": "",
+      "return_all": true,
+      "node_title": "",
+      "allowed_float_decimals": 2
+    },
+    "class_type": "WidgetToString",
+    "_meta": {
+      "title": "Power LoRA loader",
+      "category": "CivitAI metadata"
+    }
+  },
+  "2": {
+    "inputs": {
+      "unet_name": "Moody-Krea-Mix-v8_00001__clean-int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model",
+      "category": "Models"
+    }
+  },
+  "6": {
+    "inputs": {
+      "clip_name": "qwen3-vl-4b-heretic_fp8_e4m3fn.safetensors",
+      "type": "krea2",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP",
+      "category": "Models"
+    }
+  },
+  "5": {
+    "inputs": {
+      "vae_name": "qwen_image_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE",
+      "category": "Models"
+    }
+  },
+  "13": {
+    "inputs": {
+      "mode": "Manual",
+      "latent_type": "latent_4x8",
+      "width": 1080,
+      "height": 1920,
+      "auto_detect": false,
+      "auto_detect_source": "backend",
+      "auto_detect_width": 0,
+      "auto_detect_height": 0,
+      "auto_fit_on_change": false,
+      "auto_resize_on_change": false,
+      "auto_snap_on_change": false,
+      "smart_fit": false,
+      "use_custom_calc": false,
+      "preserve_scaling_ratio": false,
+      "selected_category": "Social Media",
+      "snap_value": 64,
+      "upscale_value": 1,
+      "target_resolution": 1080,
+      "target_megapixels": 20,
+      "auto_detect_presets_json": "{\"__resolutionMasterConfigVersion\":1,\"__resolutionMasterProfile\":{\"strategy\":\"closest_aspect\",\"options\":{}},\"__resolutionMasterPresets\":{\"Instagram Square\":{\"width\":1080,\"height\":1080,\"isCustom\":false,\"isHidden\":false},\"Instagram Portrait\":{\"width\":1080,\"height\":1350,\"isCustom\":false,\"isHidden\":false},\"Instagram Landscape\":{\"width\":1080,\"height\":566,\"isCustom\":false,\"isHidden\":false},\"Instagram Stories/Reels\":{\"width\":1080,\"height\":1920,\"isCustom\":false,\"isHidden\":false},\"Instagram Profile\":{\"width\":320,\"height\":320,\"isCustom\":false,\"isHidden\":false},\"Facebook Post\":{\"width\":1200,\"height\":630,\"isCustom\":false,\"isHidden\":false},\"Facebook Cover Page\":{\"width\":820,\"height\":312,\"isCustom\":false,\"isHidden\":false},\"Facebook Cover Event\":{\"width\":1920,\"height\":1005,\"isCustom\":false,\"isHidden\":false},\"Facebook Personal Cover\":{\"width\":1200,\"height\":445,\"isCustom\":false,\"isHidden\":false},\"Facebook Profile\":{\"width\":180,\"height\":180,\"isCustom\":false,\"isHidden\":false},\"Facebook Stories\":{\"width\":1080,\"height\":1920,\"isCustom\":false,\"isHidden\":false},\"Twitter Post\":{\"width\":1200,\"height\":675,\"isCustom\":false,\"isHidden\":false},\"Twitter Header\":{\"width\":1500,\"height\":500,\"isCustom\":false,\"isHidden\":false},\"Twitter Profile\":{\"width\":400,\"height\":400,\"isCustom\":false,\"isHidden\":false},\"YouTube Thumbnail\":{\"width\":1280,\"height\":720,\"isCustom\":false,\"isHidden\":false},\"YouTube Banner\":{\"width\":2560,\"height\":1440,\"isCustom\":false,\"isHidden\":false},\"YouTube Channel Icon\":{\"width\":800,\"height\":800,\"isCustom\":false,\"isHidden\":false},\"YouTube Shorts\":{\"width\":1080,\"height\":1920,\"isCustom\":false,\"isHidden\":false},\"LinkedIn Post\":{\"width\":1200,\"height\":627,\"isCustom\":false,\"isHidden\":false},\"LinkedIn Cover Profile\":{\"width\":1584,\"height\":396,\"isCustom\":false,\"isHidden\":false},\"LinkedIn Company Logo\":{\"width\":300,\"height\":300,\"isCustom\":false,\"isHidden\":false},\"LinkedIn Company Background\":{\"width\":1128,\"height\":191,\"isCustom\":false,\"isHidden\":false},\"TikTok Video\":{\"width\":1080,\"height\":1920,\"isCustom\":false,\"isHidden\":false},\"TikTok Profile\":{\"width\":200,\"height\":200,\"isCustom\":false,\"isHidden\":false},\"Pinterest Standard Pin\":{\"width\":1000,\"height\":1500,\"isCustom\":false,\"isHidden\":false},\"Pinterest Max Pin\":{\"width\":1000,\"height\":2100,\"isCustom\":false,\"isHidden\":false},\"Pinterest Profile\":{\"width\":165,\"height\":165,\"isCustom\":false,\"isHidden\":false},\"Pinterest Board Cover\":{\"width\":222,\"height\":150,\"isCustom\":false,\"isHidden\":false},\"Snapchat Story/Ads\":{\"width\":1080,\"height\":1920,\"isCustom\":false,\"isHidden\":false},\"Snapchat Profile\":{\"width\":1080,\"height\":1080,\"isCustom\":false,\"isHidden\":false}}}",
+      "rescale_mode": "resolution",
+      "rescale_value": 1,
+      "batch_size": 1,
+      "preserve_scaling_snap": false
+    },
+    "class_type": "ResolutionMaster",
+    "_meta": {
+      "title": "Resolution Master",
+      "category": "Advanced image size"
+    }
+  },
+  "109:97": {
+    "inputs": {
+      "value": "ceil(a*8)",
+      "a": [
+        "109:98",
+        0
+      ]
+    },
+    "class_type": "easy simpleMath",
+    "_meta": {
+      "title": "easy simpleMath",
+      "category": "2nd pass"
+    }
+  },
+  "109:99": {
+    "inputs": {
+      "samples": [
+        "109:100",
+        1
+      ],
+      "vae": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode",
+      "category": "2nd pass"
+    }
+  },
+  "109:98": {
+    "inputs": {
+      "value": 0.2
+    },
+    "class_type": "easy float",
+    "_meta": {
+      "title": "DENOISE",
+      "category": "2nd pass"
+    }
+  },
+  "109:100": {
+    "inputs": {
+      "eta": 0.9,
+      "sampler_name": "exponential/res_2s",
+      "scheduler": "bong_tangent",
+      "steps": 8,
+      "cfg": 1,
+      "sampler_mode": "standard",
+      "bongmath": true,
+      "steps_to_run": [
+        "109:97",
+        0
+      ],
+      "denoise": [
+        "109:98",
+        0
+      ],
+      "seed": [
+        "60",
+        0
+      ],
+      "model": [
+        "21",
+        0
+      ],
+      "positive": [
+        "127:115",
+        0
+      ],
+      "negative": [
+        "127:114",
+        0
+      ],
+      "latent_image": [
+        "127:116",
+        0
+      ]
+    },
+    "class_type": "ClownsharKSampler_Beta",
+    "_meta": {
+      "title": "ClownsharKSampler",
+      "category": "2nd pass"
+    }
+  },
+  "21": {
+    "inputs": {
+      "model": [
+        "4",
+        0
+      ],
+      "lora_1": {
+        "on": false,
+        "lora": "Krea2\\KNPV3_1.safetensors",
+        "strength": 1
+      },
+      "clip": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "Power Lora Loader (rgthree)",
+    "_meta": {
+      "title": "Power Lora Loader (rgthree)",
+      "category": "Main settings"
+    }
+  },
+  "127:114": {
+    "inputs": {
+      "conditioning": [
+        "127:115",
+        0
+      ]
+    },
+    "class_type": "ConditioningZeroOut",
+    "_meta": {
+      "title": "Conditioning Zero Out",
+      "category": "Main sampler"
+    }
+  },
+  "127:115": {
+    "inputs": {
+      "text": [
+        "46",
+        0
+      ],
+      "clip": [
+        "21",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP Text Encode (Prompt)",
+      "category": "Main sampler"
+    }
+  },
+  "127:125": {
+    "inputs": {
+      "value": 1
+    },
+    "class_type": "easy float",
+    "_meta": {
+      "title": "cfg",
+      "category": "Main sampler"
+    }
+  },
+  "127:117": {
+    "inputs": {
+      "value": 8
+    },
+    "class_type": "easy int",
+    "_meta": {
+      "title": "steps",
+      "category": "Main sampler"
+    }
+  },
+  "127:116": {
+    "inputs": {
+      "eta": 0,
+      "sampler_name": "linear/euler",
+      "scheduler": "simple",
+      "steps_to_run": -1,
+      "sampler_mode": "standard",
+      "bongmath": true,
+      "steps": [
+        "127:117",
+        0
+      ],
+      "denoise": [
+        "127:126",
+        0
+      ],
+      "cfg": [
+        "127:125",
+        0
+      ],
+      "seed": [
+        "60",
+        0
+      ],
+      "model": [
+        "21",
+        0
+      ],
+      "positive": [
+        "127:115",
+        0
+      ],
+      "negative": [
+        "127:114",
+        0
+      ],
+      "latent_image": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "ClownsharKSampler_Beta",
+    "_meta": {
+      "title": "ClownsharKSampler",
+      "category": "Main sampler"
+    }
+  },
+  "127:126": {
+    "inputs": {
+      "value": 1
+    },
+    "class_type": "easy float",
+    "_meta": {
+      "title": "denoise",
+      "category": "Main sampler"
+    }
+  },
+  "46": {
+    "inputs": {
+      "value": "A rainy street reflected in the window of a quiet café."
+    },
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "POSITIVE PROMPT",
+      "category": "Prompt"
+    }
+  },
+  "156:132": {
+    "inputs": {
+      "regex_pattern": "<lora:[^>]+>",
+      "mode": "All Matches",
+      "case_insensitive": true,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1,
+      "string": [
+        "156:131",
+        0
+      ]
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text",
+      "category": "CivitAI metadata"
+    }
+  },
+  "156:139": {
+    "inputs": {
+      "anything": [
+        "156:132",
+        0
+      ]
+    },
+    "class_type": "easy showAnything",
+    "_meta": {
+      "title": "easy showAnything",
+      "category": "CivitAI metadata"
+    }
+  },
+  "156:131": {
+    "inputs": {
+      "regex_pattern": "lora_\\d+: \\{'on': True, 'lora': '([^']+?)\\.safetensors', 'strength': (\\d*\\.?\\d+)\\}",
+      "replace": "<lora:\\1:\\2>",
+      "case_insensitive": true,
+      "multiline": false,
+      "dotall": false,
+      "count": 0,
+      "string": [
+        "138",
+        0
+      ]
+    },
+    "class_type": "RegexReplace",
+    "_meta": {
+      "title": "Replace Text (Regex)",
+      "category": "CivitAI metadata"
+    }
+  },
+  "156:155": {
+    "inputs": {
+      "filename": "krea2_t2i_0001",
+      "path": "unevaluate/SFW",
+      "extension": "png",
+      "negative": "",
+      "lossless_webp": true,
+      "quality_jpeg_or_webp": 100,
+      "optimize_png": false,
+      "counter": 0,
+      "clip_skip": 0,
+      "time_format": "%Y-%m-%d-%H%M%S",
+      "save_workflow_as_json": false,
+      "embed_workflow": true,
+      "download_civitai_data": false,
+      "easy_remix": true,
+      "show_preview": true,
+      "custom": "",
+      "label": "",
+      "images": [
+        "109:99",
+        0
+      ],
+      "steps": [
+        "127:117",
+        0
+      ],
+      "cfg": [
+        "127:125",
+        0
+      ],
+      "modelname": "Moody-Krea-Mix-v8_00001__clean-int8_convrot.safetensors",
+      "sampler_name": "linear/euler",
+      "scheduler_name": "simple",
+      "positive": [
+        "156:133",
+        0
+      ],
+      "seed_value": [
+        "60",
+        0
+      ],
+      "width": [
+        "156:186",
+        0
+      ],
+      "height": [
+        "156:186",
+        1
+      ],
+      "denoise": [
+        "127:126",
+        0
+      ],
+      "additional_hashes": ""
+    },
+    "class_type": "Image Saver",
+    "_meta": {
+      "title": "Image Saver",
+      "category": "CivitAI metadata"
+    }
+  },
+  "156:133": {
+    "inputs": {
+      "delimiter": " ",
+      "string1": [
+        "46",
+        0
+      ],
+      "string2": [
+        "156:139",
+        0
+      ]
+    },
+    "class_type": "JoinStrings",
+    "_meta": {
+      "title": "Join Strings",
+      "category": "CivitAI metadata"
+    }
+  },
+  "156:186": {
+    "inputs": {
+      "image": [
+        "109:99",
+        0
+      ]
+    },
+    "class_type": "GetImageSize",
+    "_meta": {
+      "title": "Get Image Size",
+      "category": "CivitAI metadata"
+    }
+  },
+  "4": {
+    "inputs": {
+      "enabled": true,
+      "strength": 1.5,
+      "debug": false,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "ComfyUI-Krea2T-Enhancer",
+    "_meta": {
+      "title": "ComfyUI-Krea2T-Enhancer",
+      "category": "Models"
+    }
+  }
+}
