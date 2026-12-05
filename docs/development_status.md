@@ -1,5 +1,12 @@
 # 开发状态
 
+## v6.3.0 · 图片生成元数据与图集详情恢复
+
+- 基线为 `4457dfa`。插件归档 PNG、JPEG 和 WebP 时写入 Civitai 可读参数和独立的 AstrBot 详情，保留压缩的像素数据。主采样参数写入通用格式，多段采样、LoRA 模型和 CLIP 强度、预设、工作流配置及部分参考信息写入便携详情。可唯一定位的本机模型与 LoRA 文件附带哈希。
+- 将原图放回图集即可恢复详情及工作流、预设、LoRA 筛选。图片中的数据只用于展示和筛选，原图的 SHA-256 按当前文件重新计算。执行记录和参考素材继续由 AstrBot 保存。
+- Python 159 项中 157 项通过、2 项跳过，JavaScript 5 项与 Ruff 检查通过。Civitai 官方解析器验证 PNG、JPEG 和 WebP 的提示词、采样参数、模型及 LoRA。隔离 AstrBot 加载 19 条工作流和 108 个路由，验证新图归档、缓存元数据与详情读取。Chrome 从无索引的独立原图恢复详情。实际 GPU 出图和 QQ 投递本轮未验证。
+- 本机源码与源码目录内安装包已更新。Git Commit Message `feat(archive): embed Civitai metadata and restore gallery details from images`
+
 ## v6.2.0 · 待修复图集与次预设应用模式
 
 - 基线为 `b6f2626`。新增「待修复图集」，目录为 `repair/SFW` 和 `repair/NSFW`。接入单张与批量移动、参考图选择、筛选排序及原图 ZIP 导出，保留图片分级和生成记录。

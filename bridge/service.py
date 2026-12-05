@@ -21,8 +21,8 @@ from .image_archive import (
     ImageFavorites,
     ImageReviews,
     folder_name,
-    generation_prompts,
 )
+from .image_metadata import generation_prompts, image_metadata
 from .studio.reverse_history import ReverseHistory
 from .video_library import VideoLibrary, h3_clip_video_ref
 from .workflows.anima_aio import AIO_MAPPING, AIO_WORKFLOW
@@ -145,9 +145,12 @@ class ComfyService:
             number(config, "max_image_mb", 20, 1, 100),
             number(config, "max_video_mb", 100, 1, 1024),
         )
+        self.local_workspace = None
         local_output = None
         if urlsplit(self.client.url).hostname in {"127.0.0.1", "::1", "localhost"}:
-            local_output = Path(config.get("anima_workspace", r"G:\ComfyUI")) / "output"
+            workspace = Path(config.get("anima_workspace", r"G:\ComfyUI"))
+            self.local_workspace = workspace if workspace.is_absolute() else None
+            local_output = workspace / "output"
         self.favorites = ImageFavorites(
             self.data_dir, self.output_dir, local_output, str(config.get("favorites_directory") or ""),
         )
@@ -920,6 +923,7 @@ class ComfyService:
     ):
         acquired = False
         record = None
+        portable_task = None
         trace = {
             "id": job.id, "workflow": job.workflow, "kind": job.kind, "seed": job.seed,
             "preset": job.preset, "timeout_seconds": job.timeout_seconds, "started_at_unix": time.time(),
@@ -996,6 +1000,11 @@ class ComfyService:
                                                      outputs=list(dict.fromkeys([*targets, *(control_outputs or {}).values()])))
             job.submitted_at = time.monotonic()
             job.submission_done.set()
+            if not video:
+                portable_task = asyncio.create_task(asyncio.to_thread(
+                    self._portable_outputs, job, graph, outputs, trace["image_loras"],
+                    reference_info or (refinement or {}).get("source_info"), trace["prompt_fields"],
+                ))
             if job.workflow == VIDEO_DEPTH and any(node["class_type"] == "VHS_BatchManager" for node in graph.values()):
                 record = await self.client.wait_batch(job.prompt_id, job.id, lambda prompt_id: setattr(job, "prompt_id", prompt_id))
             else:
@@ -1059,8 +1068,9 @@ class ComfyService:
                         links = [*(job.configuration or {}).get("replay_control_links", ()), *links]
                     if links:
                         trace["controlnets"] = links
-                    await self._archive_images(job, refs, image_folder, directory, trace["image_loras"], links, refinement,
-                                               reference_info=reference_info, prompts=generation_prompts(graph, trace["prompt_fields"]))
+                    await self._archive_images(job, graph, refs, image_folder, directory, trace["image_loras"], links,
+                                               refinement, reference_info=reference_info, prompt_fields=trace["prompt_fields"],
+                                               portable=await portable_task)
             except (OSError, ValueError, ComfyError) as exc:
                 logger.warning("Could not archive media for %s: %s", job.short_id, exc)
                 if not video:
@@ -1080,6 +1090,8 @@ class ComfyService:
                 f"处理生图任务时出现异常（{type(exc).__name__}）。",
             )
         finally:
+            if portable_task and not portable_task.done():
+                portable_task.cancel()
             job.submission_done.set()
             job.finished = time.monotonic()
             try:
@@ -1136,7 +1148,8 @@ class ComfyService:
                 logger.warning("Could not archive control image for %s/%s: %s", job.short_id, branch, exc)
         return links
 
-    async def _archive_images(self, job, refs, image_folder, directory, loras, controlnets=(), refinement=None, *, reference_info=None, prompts=None):
+    async def _archive_images(self, job, graph, refs, image_folder, directory, loras, controlnets=(), refinement=None,
+                              *, reference_info=None, prompt_fields, portable):
         originals = await asyncio.to_thread(self.image_reviews.originals, image_folder, job.id, refs)
         caches = list(job.paths)
         for index in range(len(caches), len(refs)):
@@ -1147,21 +1160,49 @@ class ComfyService:
                 except (ComfyError, OSError) as exc:
                     logger.warning("Could not archive image %d for %s: %s", index + 1, job.short_id, exc)
             caches.append(cached)
-        await asyncio.to_thread(
+        config = (job.configuration or {}).get("workflow_config")
+        features = (job.configuration or {}).get("image_task_features", {})
+        prompts = generation_prompts(graph, prompt_fields)
+        output_nodes = [ref["output_node"] for ref in refs]
+        created = time.time()
+        skipped = await asyncio.to_thread(
             self.image_reviews.remember, job.id, job.owner, job.workflow, image_folder, caches, originals,
-            refinement=refinement,
+            refinement=refinement, portable=[
+                {**portable[key], "created": created, "job_id": job.id, "index": index} if key in portable else None
+                for index, key in enumerate(output_nodes, 1)
+            ],
+            portable_limit=self.client.max_image_bytes,
             metadata={
                 "seed": job.seed, "preset": job.preset,
-                "workflow_config": (job.configuration or {}).get("workflow_config"),
-                "loras": [loras[ref["output_node"]] for ref in refs],
-                "output_nodes": [ref["output_node"] for ref in refs],
+                "workflow_config": config,
+                "loras": [loras[key] for key in output_nodes],
+                "output_nodes": output_nodes,
                 **({"prompts": prompts} if prompts else {}),
-                **({"task_features": [features.get(ref["output_node"], []) for ref in refs]}
-                   if (features := (job.configuration or {}).get("image_task_features")) else {}),
+                **({"task_features": [features.get(key, []) for key in output_nodes]} if features else {}),
                 **({"reference_info": reference_info} if reference_info else {}),
                 **({"controlnets": [controlnets] * len(refs)} if controlnets else {}),
             },
         )
+        missing = [index for index, key in enumerate(output_nodes, 1) if key not in portable]
+        if missing or skipped:
+            logger.warning("Could not embed generation metadata for %s, image(s) %s", job.short_id, sorted(missing + (skipped or [])))
+            if not job.error:
+                job.error = "部分图片未能嵌入生成详情，原图及图集记录已保留。"
+
+    def _portable_outputs(self, job, graph, outputs, loras, reference_info, prompt_fields):
+        result, roots = {}, {}
+        config = (job.configuration or {}).get("workflow_config")
+        features = (job.configuration or {}).get("image_task_features", {})
+        for key in dict.fromkeys(outputs):
+            try:
+                result[key] = image_metadata(
+                    graph, key, workflow=job.workflow, seed=job.seed, loras=loras[key], preset=job.preset,
+                    config=config, features=features.get(key, ()), reference_info=reference_info,
+                    prompt_fields=prompt_fields, workspace=self.local_workspace, roots=roots,
+                )
+            except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+                logger.warning("Could not describe image output %s for %s: %s", key, job.short_id, exc)
+        return result
 
     def _prune_jobs(self):
         cutoff = time.monotonic() - JOB_RETENTION_SECONDS

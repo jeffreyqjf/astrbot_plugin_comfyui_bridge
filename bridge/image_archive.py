@@ -21,6 +21,7 @@ from PIL import Image, ImageOps
 
 from .client import image_suffix, output_refs, video_suffix
 from .controlnet_archive import ASSET_ID, CONTROL_TOKEN
+from .image_metadata import embed_image_metadata, generation_prompts, read_image_metadata
 from .video_layout import moved_video_path
 from .workflows.controlnet import CONTROL_BRANCHES
 from .workflows.regional import image_task_features
@@ -256,6 +257,7 @@ class ImageReviews:
         self.metadata_dir = data_dir / "generation_metadata"
         self.inheritance_dir = data_dir / "image_inheritance"
         self.legacy_metadata = OrderedDict()
+        self.embedded_metadata = OrderedDict()
         self.lock = Lock()
 
     @staticmethod
@@ -528,32 +530,55 @@ class ImageReviews:
             return record if names else None
         return updated
 
-    def remember(self, job_id, owner, workflow, folder, caches, originals, *, metadata=None, refinement=None):
+    def remember(self, job_id, owner, workflow, folder, caches, originals, *, metadata=None, refinement=None,
+                 portable=None, portable_limit=100 * 1024**2):
         directory = self.pending_folder(folder)
         prefix = self.filename_prefix(workflow, job_id)
         files = []
         digests = {}
         transfers = []
-        for index, (cache, original) in enumerate(zip(caches, originals, strict=True), 1):
-            source = cache or original
-            if source is None:
-                files.append(None)
-                continue
-            with source.open("rb") as handle:
-                suffix = image_suffix(handle.read(16))
-            digest = _file_digest(source)
-            use_original = original is not None and (original == source or _matches_digest(original, digest))
-            name = f"{prefix}_{index:04}{suffix}"
-            files.append(name)
-            digests[name] = digest
-            transfers.append((original if use_original else source, self._path(f"{directory}/{name}"), digest, use_original))
-        if not transfers:
-            return
-        record = {"id": job_id, "owner": owner, "workflow": workflow, "created": time.time(), "layout": "flat",
-                  "directory": directory.removeprefix("unevaluate/"), "files": files, "digests": digests}
-        if metadata is not None:
-            record["generation"] = metadata
+        skipped = []
         with self.lock:
+            for index, (cache, original) in enumerate(zip(caches, originals, strict=True), 1):
+                source = cache or original
+                if source is None:
+                    files.append(None)
+                    continue
+                with source.open("rb") as handle:
+                    suffix = image_suffix(handle.read(16))
+                digest = _file_digest(source)
+                use_original = original is not None and (original == source or _matches_digest(original, digest))
+                if portable and (snapshot := portable[index - 1]):
+                    try:
+                        with source.open("rb") as handle:
+                            data = handle.read(portable_limit + 1)
+                        if len(data) > portable_limit or hashlib.sha256(data).hexdigest() != digest:
+                            raise ValueError("Image exceeds the size limit or changed while archiving")
+                        enriched = embed_image_metadata(data, snapshot)
+                        if len(enriched) > portable_limit:
+                            raise ValueError("Embedded metadata would exceed the image size limit")
+                        if enriched != data:
+                            enriched_digest = hashlib.sha256(enriched).hexdigest()
+                            # Write the archived source first. A cache write failure must not lose the original.
+                            if use_original and original != source:
+                                atomic_write(original, enriched)
+                                digest = enriched_digest
+                            atomic_write(source, enriched)
+                            digest = enriched_digest
+                        elif suffix == ".gif":
+                            skipped.append(index)
+                    except (OSError, ValueError, TypeError, OverflowError, SyntaxError, Image.DecompressionBombError):
+                        skipped.append(index)
+                name = f"{prefix}_{index:04}{suffix}"
+                files.append(name)
+                digests[name] = digest
+                transfers.append((original if use_original else source, self._path(f"{directory}/{name}"), digest, use_original))
+            if not transfers:
+                return skipped
+            record = {"id": job_id, "owner": owner, "workflow": workflow, "created": time.time(), "layout": "flat",
+                      "directory": directory.removeprefix("unevaluate/"), "files": files, "digests": digests}
+            if metadata is not None:
+                record["generation"] = metadata
             if refinement:
                 image = refinement["image"]
                 suffix = image_suffix(image)
@@ -572,6 +597,7 @@ class ImageReviews:
                         _place_file(source, target, digest)
                     if move:
                         source.unlink()
+        return skipped
 
     def _refinement_path(self, identity, suffix):
         if not JOB_ID.fullmatch(identity or "") or suffix not in {*IMAGE_TYPES, ".thumb.webp"}:
@@ -1163,12 +1189,19 @@ class ImageReviews:
                     item["can_inherit"] = True
             with Image.open(path) as image:
                 item.update(width=image.width, height=image.height, format=image.format, size=path.stat().st_size)
+                portable = read_image_metadata(image)
                 try:
                     embedded = json.loads(image.info.get("astrbot", "{}"))
                     graph = json.loads(image.info.get("prompt", "{}"))
                 except (TypeError, ValueError, RecursionError):
                     embedded, graph = {}, {}
             item["sha256"] = record["digests"][path.name] if record else _file_digest(path)
+            if portable:
+                item["generation"] = {**portable["generation"], **item.get("generation", {})}
+                if portable["created"] is not None:
+                    item.setdefault("created", portable["created"])
+                if record is None and portable["original_task"]:
+                    item["original_task"] = portable["original_task"]
             if not item.get("generation") and isinstance(embedded, dict) and isinstance(embedded.get("workflow"), str):
                 item["generation"] = {"workflow": embedded["workflow"]}
                 if type(embedded.get("seed")) is int:
@@ -1186,7 +1219,7 @@ class ImageReviews:
                 if metadata is not None:
                     graph = metadata.get("prompt", graph)
                     embedded = metadata
-            if features is None and workflow and isinstance(graph, dict) and isinstance(embedded, dict):
+            if features is None and workflow and (record or not portable) and isinstance(graph, dict) and isinstance(embedded, dict):
                 outputs = embedded.get("image_loras")
                 if not isinstance(outputs, dict):
                     outputs = [key for key, node in graph.items()
@@ -1194,7 +1227,9 @@ class ImageReviews:
                 features = _shared_task_features(embedded, workflow, graph, outputs)
             if isinstance(features, list):
                 item["generation"]["task_features"] = features
-            if isinstance(snapshot, dict):
+            if portable:
+                item["prompts"] = portable["prompts"]
+            elif isinstance(snapshot, dict):
                 item["prompts"] = snapshot
             elif isinstance(graph, dict):
                 fields = embedded.get("prompt_fields", {}) if isinstance(embedded, dict) else {}
@@ -1286,6 +1321,30 @@ class ImageReviews:
             "index": 1, "rating": rating, "name": relative.name, "file_modified": stat.st_mtime,
         }
 
+    def _manual_generation(self, path, stat):
+        stamp = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+        if (cached := self.embedded_metadata.get(path)) and cached[0] == stamp:
+            self.embedded_metadata.move_to_end(path)
+            return cached[1]
+        summary = {}
+        try:
+            with Image.open(path) as image:
+                portable = read_image_metadata(image)
+            if portable:
+                generation = portable["generation"]
+                summary["generation"] = {key: generation[key] for key in (
+                    "workflow", "workflow_config", "preset", "seed", "loras", "inherited",
+                ) if key in generation}
+                if portable["created"] is not None:
+                    summary["created"] = portable["created"]
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            pass
+        self.embedded_metadata[path] = (stamp, summary)
+        self.embedded_metadata.move_to_end(path)
+        if len(self.embedded_metadata) > 2048:
+            self.embedded_metadata.popitem(last=False)
+        return summary
+
     def save_character_sheet(self, data, rating):
         if rating not in REVIEW_RATINGS:
             raise WorkflowError("请选择 SFW 或 NSFW。")
@@ -1306,7 +1365,7 @@ class ImageReviews:
             atomic_write(path, data)
             return self._manual_item(CHARACTER_SHEETS, Path(relative), path.stat())
 
-    def _manual_files(self, state, rating=None):
+    def _manual_files(self, state, rating=None, *, include_generation=False):
         root = self._path(state)
         records = {}
         for directory, subdirs, files in os.walk(root):
@@ -1334,7 +1393,9 @@ class ImageReviews:
                     continue
                 item = self._manual_item(state, relative, stat)
                 if not rating or item["rating"] == rating:
-                    yield stat.st_mtime, item, path
+                    if include_generation:
+                        item.update(self._manual_generation(path, stat))
+                    yield item.get("created", stat.st_mtime), item, path
 
     def _manual_lookup(self, image_id):
         match = MANUAL_ID.fullmatch(image_id)
@@ -1372,7 +1433,7 @@ class ImageReviews:
                     if not images:
                         continue
                 jobs.append((record["created"], record["id"], record, indices, images))
-            for created, item, _ in self._manual_files("unevaluate"):
+            for created, item, _ in self._manual_files("unevaluate", include_generation=True):
                 if not filters or self._matches_filters(item, filters, lora_match):
                     jobs.append((created, item["id"], None, (), [item]))
             jobs.sort(key=lambda row: (-row[0] if sort == "newest" else row[0], row[1]))
@@ -1381,7 +1442,7 @@ class ImageReviews:
             rows = []
             for _, identity, record, indices, images in jobs[start:end]:
                 if record is None:
-                    rows.append({"workflow": "手动添加", "images": images})
+                    rows.append({"workflow": images[0].get("generation", {}).get("workflow", "手动添加"), "images": images})
                     continue
                 if images is None:
                     legacy = self._legacy_metadata(record)
@@ -1406,7 +1467,7 @@ class ImageReviews:
                 if not filters or self._matches_filters(item, filters, lora_match):
                     entries.append((record["created"], item, record))
         entries.extend(
-            (created, item, None) for created, item, path in self._manual_files(state, rating)
+            (created, item, None) for created, item, path in self._manual_files(state, rating, include_generation=True)
             if (expose_sources or path.relative_to(root).as_posix() not in hidden)
             and (not filters or self._matches_filters(item, filters, lora_match))
         )
@@ -1983,28 +2044,6 @@ def _shared_task_features(metadata, workflow, graph, outputs):
     if isinstance(rows[0], list) and all(row == rows[0] for row in rows):
         return rows[0]
     return None
-
-
-def generation_prompts(graph, fields):
-    """Read the exact text from the prompt inputs mapped by the workflow."""
-    prompts = {}
-    for role in ("positive", "negative"):
-        pairs = fields.get(role) if isinstance(fields, dict) else None
-        if not isinstance(pairs, (list, tuple)):
-            continue
-        values = []
-        for pair in pairs:
-            if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not all(isinstance(part, str) for part in pair):
-                continue
-            node, key = pair
-            entry = graph.get(node)
-            inputs = entry.get("inputs") if isinstance(entry, dict) else None
-            value = inputs.get(key) if isinstance(inputs, dict) else None
-            if isinstance(value, str) and value.strip() and value not in values:
-                values.append(value)
-        if values:
-            prompts[role] = values
-    return prompts
 
 
 def _controlnet_links(slot):

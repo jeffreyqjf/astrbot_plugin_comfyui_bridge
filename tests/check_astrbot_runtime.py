@@ -221,6 +221,10 @@ async def check_qq_reply_timeout(instance, module):
         item = service.image_reviews.details(f"{job.id}:1", "unevaluate")
         assert item["prompts"]["positive"] == ["delayed sunset"]
         assert item["sha256"] and item["generation"]["workflow"] == workflow.name
+        assert item["generation"]["samplers"] and item["generation"]["models"]
+        with Image.open(cached) as image:
+            assert "Steps: " in image.info["parameters"]
+            assert json.loads(image.info["astrbot_generation"])["job_id"] == job.id
         service.image_reviews.delete(item["id"], "unevaluate")
     print("PASS: QQ reply timeout preserves generation, full image archive metadata and later delivery")
 

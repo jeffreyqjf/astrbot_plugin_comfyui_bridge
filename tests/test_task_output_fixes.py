@@ -1,3 +1,4 @@
+import io
 import json
 import tempfile
 import unittest
@@ -172,7 +173,12 @@ class OutputContractTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(output, submit.call_args.kwargs["outputs"])
                     items = service.image_reviews.pending(10)["jobs"]
                     self.assertEqual(items[0]["images"][0]["id"], f"{job.id}:1")
-                    self.assertEqual(service.image_reviews.read(f"{job.id}:1", True, 1024 * 1024)[1], original)
+                    saved = service.image_reviews.read(f"{job.id}:1", True, 1024 * 1024)[1]
+                    self.assertEqual(saved, cache.read_bytes())
+                    with Image.open(io.BytesIO(original)) as base, Image.open(io.BytesIO(saved)) as result:
+                        self.assertEqual(result.tobytes(), base.tobytes())
+                        self.assertIn("Steps: ", result.info["parameters"])
+                        self.assertIn("astrbot_generation", result.info)
                     self.assertEqual(service.image_reviews.refinement_input(f"{job.id}:1", True, 1024 * 1024)[1], input_image)
                     self.assertIn("refinement", items[0]["images"][0]["generation"])
                     with patch.object(service.client, "node_schemas", new=AsyncMock(return_value=schemas)), patch.object(

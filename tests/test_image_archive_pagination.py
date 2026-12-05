@@ -8,9 +8,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from bridge.image_archive import CHARACTER_SHEETS, VIDEO_RESOURCE_STATES, ImageReviews
+from bridge.image_metadata import embed_image_metadata, image_metadata, read_image_metadata
 from bridge.workflows.workflow import WorkflowError
 
 
@@ -206,6 +207,87 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.review.rate(identity, "favourite", source="repair")
         self.assertEqual(self.review.gallery("", 1, state="repair")["total"], 0)
         self.assertEqual(self.review.details(identity, "favourite")["rating"], "NSFW")
+
+    def test_saved_images_restore_gallery_details_from_the_file_alone(self):
+        original = self.review.root / "unevaluate" / "NSFW" / "original.png"
+        cache = self.review.root / "cache.png"
+        width, height = 12, 14
+        info = PngImagePlugin.PngInfo()
+        info.add_text("prompt", '{"native": true}')
+        info.add_text("workflow", '{"nodes": []}')
+        Image.new("RGBA", (width, height), (11, 22, 33, 44)).save(original, pnginfo=info)
+        cache.write_bytes(original.read_bytes())
+        models = self.review.root / "models"
+        for category, file in (("checkpoints", "demo.safetensors"), ("loras", "服装.safetensors")):
+            path = models / category / file
+            path.parent.mkdir(parents=True)
+            path.write_bytes(category.encode())
+        graph = {
+            "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "demo.safetensors"}},
+            "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "女孩在花园", "clip": ["1", 1]}},
+            "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "blur", "clip": ["1", 1]}},
+            "4": {"class_type": "Input Parameters (Image Saver)", "inputs": {
+                "seed": 2**54 + 1, "steps": 22, "cfg": 4.5, "sampler": "euler_ancestral", "scheduler": "normal", "denoise": .8,
+            }},
+            "5": {"class_type": "easy showAnything", "inputs": {"anything": ["4", 3]}},
+            "6": {"class_type": "KSampler", "inputs": {
+                "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "seed": ["4", 0], "steps": ["4", 1],
+                "cfg": ["4", 2], "sampler_name": ["5", 0], "scheduler": ["4", 4], "denoise": ["4", 5],
+            }},
+            "7": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "api_token": "never-copy"}},
+            "8": {"class_type": "CLIPTextEncode", "inputs": {"text": "other output"}},
+        }
+        seed = 2**54 + 1
+        loras = [{"name": "服装.safetensors", "model": .6, "clip": .7}]
+        portable = image_metadata(
+            graph, "7", workflow="demo", seed=seed, prompt_fields={"positive": [("2", "text"), ("8", "text")],
+            "negative": [("3", "text")]}, loras=loras, preset={"name": "人物", "account": "private"},
+            config="portrait", features=[{"title": "ControlNet", "control": {"strength": .5, "asset_id": "private"}}],
+            created=100, workspace=self.review.root,
+        )
+        self.assertEqual(portable["prompts"], {"positive": ["女孩在花园"], "negative": ["blur"]})
+        self.assertNotIn("private", json.dumps(portable))
+        self.assertNotIn("never-copy", json.dumps(portable))
+        identity = "c" * 32
+        self.assertEqual(self.review.remember(identity, "owner", "demo", "NSFW", [cache], [original],
+                                             metadata={"seed": seed, "loras": [loras]}, portable=[portable]), [])
+        self.assertFalse(original.exists())
+        path, = list((self.review.root / "unevaluate" / "NSFW").glob("demo__*"))
+        self.assertEqual(path.read_bytes(), cache.read_bytes())
+        with Image.open(path) as image:
+            self.assertEqual(image.getpixel((0, 0)), (11, 22, 33, 44))
+            self.assertEqual(image.info["workflow"], '{"nodes": []}')
+            self.assertIn("Steps: 22, Sampler: Euler a", image.info["parameters"])
+            self.assertIn("Seed: " + str(seed), image.info["parameters"])
+            self.assertIn(hashlib.sha256(b"loras").hexdigest()[:10], image.info["parameters"])
+        fresh = ImageReviews(self.review.index.parent / "fresh", self.review.root, None)
+        restored = fresh.gallery("NSFW", 1, state="unevaluate", filters={"workflow": {"demo"}})["images"]
+        self.assertEqual(len(restored), 1)
+        self.assertTrue(restored[0]["id"].startswith("manual:"))
+        self.assertEqual(restored[0]["created"], 100)
+        restored_detail = fresh.details(restored[0]["id"], "unevaluate")
+        self.assertEqual(restored_detail["generation"]["seed"], str(seed))
+        self.assertEqual(restored_detail["generation"]["samplers"][0]["denoise"], .8)
+        self.assertEqual(restored_detail["generation"]["loras"][0]["clip"], .7)
+        self.assertEqual(restored_detail["generation"]["task_features"][0]["control"]["strength"], .5)
+        self.assertEqual(restored_detail["prompts"], portable["prompts"])
+        self.assertEqual(restored_detail["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_jpeg_and_webp_keep_their_pixels_and_restore_generation(self):
+        generation = {"workflow": "demo", "models": [], "loras": [],
+                      "samplers": [{"steps": 8, "sampler": "euler", "seed": "19"}]}
+        portable = {"version": 1, "created": None, "generation": generation,
+                    "prompts": {"positive": ["海边"], "negative": ["blur"]}}
+        for kind, mode in (("JPEG", "RGB"), ("WEBP", "RGBA")):
+            with self.subTest(kind=kind):
+                buffer = io.BytesIO()
+                Image.new(mode, (11, 13), (17, 23, 88) if mode == "RGB" else (17, 23, 88, 32)).save(buffer, format=kind)
+                data = buffer.getvalue()
+                embedded = embed_image_metadata(data, portable)
+                with Image.open(io.BytesIO(data)) as original, Image.open(io.BytesIO(embedded)) as image:
+                    self.assertEqual(image.tobytes(), original.tobytes())
+                    self.assertEqual(read_image_metadata(image)["prompts"], portable["prompts"])
+                    self.assertEqual(image.format, kind)
 
     def test_reclassify_one_image_preserves_index_and_other_batch_images(self):
         one, two = f"{self.new_id}:1", f"{self.new_id}:2"

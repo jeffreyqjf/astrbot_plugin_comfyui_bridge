@@ -1899,6 +1899,36 @@ export function mountImageReviews({
     return section;
   }
 
+  function samplingDetails(info) {
+    if (!info?.samplers?.length && !info?.models?.length) return null;
+    const section = document.createElement("details");
+    section.className = "image-detail-section";
+    const title = document.createElement("summary");
+    title.textContent = "采样与模型";
+    section.append(title);
+    for (const [index, row] of (info.samplers ?? []).entries()) {
+      const group = document.createElement("div");
+      group.className = "image-task-control";
+      const heading = document.createElement("h3");
+      heading.textContent = [row.type || "采样", row.node ? "#" + row.node : "", (info.samplers.length > 1 ? "· 第 " + (index + 1) + " 阶段" : "")].filter(Boolean).join(" ");
+      const fields = document.createElement("dl");
+      fields.className = "image-generation-info";
+      appendFields(fields, [
+        ["种子", row.seed], ["步数", row.steps], ["采样器", row.sampler], ["调度器", row.scheduler],
+        ["CFG", row.cfg], ["降噪", row.denoise], ["起始步", row.start_at_step], ["结束步", row.end_at_step],
+      ]);
+      group.append(heading, fields);
+      section.append(group);
+    }
+    const labels = {checkpoints: "Checkpoint", diffusion_models: "扩散模型", text_encoders: "文本编码器",
+      vae: "VAE", controlnet: "ControlNet", upscale_models: "放大模型"};
+    const models = document.createElement("dl");
+    models.className = "image-generation-info";
+    appendFields(models, (info.models ?? []).map(row => [labels[row.kind] ?? "模型", row.name]));
+    if (models.childElementCount) section.append(models);
+    return section;
+  }
+
   function imageOperationLabel(item, list) {
     return list === controlList ? controlAssetTitle(item) : imageLabel(item);
   }
@@ -1966,10 +1996,12 @@ export function mountImageReviews({
       facts.className = "image-generation-info image-technical-info";
       appendFields(facts, [
         ["文件名", detail.name],
-        ["任务编号", detail.generation && !detail.id?.startsWith("manual:") ? detail.id : ""],
+        ["任务编号", detail.generation && !detail.id?.startsWith("manual:") ? detail.id : detail.original_task],
         ["SHA-256", detail.sha256],
       ]);
       appendPrompts(extra, detail.prompts);
+      const sampling = samplingDetails(detail.generation);
+      if (sampling) extra.append(sampling);
       const features = optionalFeatures(detail.generation?.task_features);
       if (features) extra.append(features);
       if (facts.childElementCount) {
