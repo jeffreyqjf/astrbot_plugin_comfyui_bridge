@@ -1,6 +1,6 @@
 # AstrBot × ComfyUI 工作流输出与 QQ 命令手册
 
-适用于 AstrBot ComfyUI Bridge **v6.4.0**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于回传缓存和远程归档。
+适用于 AstrBot ComfyUI Bridge **v6.5.0**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于短期回传缓存和远程归档。
 
 动作迁移成片保存到 `output/videos/minimax_h3_motion_transfer/`，默认将首段一采、二采输出作为临时预览。视频转深度保存到 `output/videos/video_depth/`，两种深度处理方式各有文件名前缀。
 
@@ -159,7 +159,7 @@ AstrBot 提交的 H3 双采用项目库中的正式成片作为任务结果，�
 - 普通 `SaveImage` 输出通常是 PNG。评价归档按文件头识别 PNG、JPEG、WebP 或 GIF，按原字节移动或复制，保留分辨率和画质。`0001` 等序号用于任务内识别，与 ComfyUI 保存时追加的计数独立。
 - `output/.astrbot-thumbnails/` 放网页列表用的 WebP 缩略图；大图下载取对应原图。插件数据目录的 `image_reviews/` 保存归档索引，`generation_metadata/` 保存生成记录，包括提交的工作流、种子等。
 - 普通参考图上传到 ComfyUI 的 `input/astrbot_bridge/`。预处理产生的 ControlNet 控制图进入 `input/my_input/unevaluated/`，可单独移到 `favourite` 或 `pass`，生成图的评价与之独立。
-- 本机配置单次最多回传 4 张图、1 个视频。工作流可生成更多结果，可在 `output/` 或工作台图集查看。回传失败时可先用 `/comfy job result <短ID>`；回传图片缓存位于插件数据目录 `outputs/`，默认保留 24 小时。插件会尽量复用本机可读取的视频源文件，临时视频和无法直接读取的结果可缓存到插件数据目录 `outputs/videos/`。
+- 本机配置单次最多回传 4 张图、1 个视频。工作流可生成更多结果，可在 `output/` 或工作台图集查看。本机图片回传按任务和图片序号定位已归档的原图。移动到收藏或高清图集后，仍可用 `/comfy job result <短ID>` 补发。归档失败或无法直接读取时使用 `outputs/` 的短期缓存，默认保留 24 小时。插件也会复用本机可读取的视频源文件。
 - 连接远程 ComfyUI 时，节点保存的原件仍在远程 ComfyUI 的输出目录。本机插件通过接口取回副本，评价归档落到插件数据目录的 `outputs/unevaluate/`、`outputs/favourite/`、`outputs/pass/`、`outputs/hd/`、`outputs/repair/` 或 `outputs/video_resources/`。旧版收藏默认落到 `outputs/Favorites/`。
 
 ## 5. 找不到文件时按这个顺序查

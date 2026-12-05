@@ -14,6 +14,7 @@ from PIL import Image, PngImagePlugin
 
 from bridge.image_archive import ImageReviews, _place_file
 from bridge.image_metadata import read_image_metadata
+from bridge.reference_images import ReferenceImages
 from bridge.studio.studio_settings import StudioSettings
 from bridge.workflows.workflow import WorkflowError
 
@@ -44,6 +45,49 @@ class RefinementPairsTests(unittest.TestCase):
         self.review.remember(identity, "owner", "Anima_Detailer_AstrBot", "SFW", [self.result], [None],
                              metadata={"loras": [[]]}, refinement=origin)
         return f"{identity}:1"
+
+    def test_shared_detailer_snapshot_survives_gallery_deletion_and_preview_can_be_hidden(self):
+        input_dir = self.root / "input"
+        input_dir.mkdir()
+        self.review.reference_images = ReferenceImages(input_dir)
+        output = self.remember_result()
+        source = f"{self.source_id}:1"
+        record = self.review._record(self.output_id)
+        reference = record["generation"]["refinement"]
+        snapshot = self.review.reference_images.path(reference["asset_sha256"], reference["suffix"])
+        self.assertEqual(snapshot.read_bytes(), self.review.delivery_path(source, 1000000).read_bytes())
+        self.assertFalse(self.review._refinement_path(self.output_id, ".png").exists())
+        self.assertFalse(self.review.refinement_info(output)["source_missing"])
+        self.review.delete(source, "favourite")
+        self.assertTrue(self.review.refinement_info(output)["source_missing"])
+        self.review.set_refinement_preview(output, "unevaluate", True)
+        self.assertTrue(self.review.details(output, "unevaluate")["generation"]["refinement"]["preview_hidden"])
+        self.assertEqual(self.review.refinement_input(output, True, 1000000)[1], self.source.read_bytes())
+        self.assertEqual(self.review.gallery("", 1, state="hd")["images"], [])
+        self.review.set_refinement_preview(output, "unevaluate", False)
+        self.assertNotIn("preview_hidden", self.review.details(output, "unevaluate")["generation"]["refinement"])
+
+    def test_legacy_snapshot_migration_uses_shared_upload_and_retains_history(self):
+        output = self.remember_result()
+        legacy = self.review._refinement_path(self.output_id, ".png")
+        input_dir = self.root / "input"
+        input_dir.mkdir()
+        self.review.reference_images = assets = ReferenceImages(input_dir)
+        assets.root.mkdir()
+        old = assets.root / ("astrbot_" + "f" * 32 + ".png")
+        old.write_bytes(legacy.read_bytes())
+        groups, aliases = assets.scan_uploads()
+        self.assertEqual(aliases, [])
+        planned = self.review.legacy_refinement_snapshots(1000000)
+        self.assertEqual(len(planned), 1)
+        result = self.review.migrate_refinement_snapshots(planned, groups, 1000000)
+        self.assertEqual(result["snapshots"], 1)
+        self.assertFalse(legacy.exists())
+        record = self.review._record(self.output_id)
+        relation = record["generation"]["refinement"]
+        self.assertEqual(old.read_bytes(), assets.path(relation["asset_sha256"], ".png").read_bytes())
+        self.assertEqual(self.review.refinement_input(output, True, 1000000)[1], old.read_bytes())
+        self.assertEqual(self.review.legacy_refinement_snapshots(1000000), [])
 
     def save_execution(self, identity, seed, prompt):
         record, _ = self.review._lookup(identity)

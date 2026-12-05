@@ -326,7 +326,7 @@ class ComfyUIBridge(Star):
             is_video = job.kind.endswith("video")
             try:
                 for index in range(job.sent_count, len(job.paths)):
-                    path = job.paths[index]
+                    path = await asyncio.to_thread(self.service.delivery_path, job, index)
                     component = Video if is_video and path.suffix.lower() != ".gif" else Image
                     chain = [component.fromFileSystem(str(path))]
                     if not is_video:

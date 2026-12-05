@@ -18,6 +18,7 @@ def build(target=None):
         "bridge/client.py",
         "bridge/controlnet_archive.py",
         "bridge/image_archive.py",
+        "bridge/reference_images.py",
         "bridge/image_metadata.py",
         "bridge/lora_settings.py",
         "bridge/qq/__init__.py",

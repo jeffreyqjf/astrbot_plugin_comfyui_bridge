@@ -654,12 +654,22 @@
                 <button type="button" id="image-gallery-thumbnails">生成缺失缩略图</button>
                 <details id="image-gallery-maintenance">
                   <summary>维护</summary>
-                  <button type="button" id="image-gallery-backfill">补写旧图元数据</button>
+                  <div class="image-maintenance-menu">
+                    <button type="button" id="image-gallery-backfill">补写旧图元数据</button>
+                    <button type="button" id="image-storage-scan">检查图片存储</button>
+                  </div>
                 </details>
               </div>
               <div data-image-batch-slot></div>
               <p id="image-gallery-thumbnail-status" role="status"></p>
               <p id="image-gallery-backfill-status" role="status" hidden></p>
+              <div id="image-storage-report" class="review-group" hidden>
+                <p id="image-storage-status" role="status"></p>
+                <div class="row-actions">
+                  <button type="button" id="image-storage-merge" hidden>归并重复文件</button>
+                  <button type="button" id="image-storage-cleanup" hidden>清理无引用素材</button>
+                </div>
+              </div>
               <small class="image-order-hint" hidden>拖动图片调整顺序，也可拖到上一页或下一页。</small>
               <div id="image-gallery-grid" class="review-grid"></div>
               <p id="image-gallery-empty" class="image-gallery-empty" hidden>暂无收藏图片。</p>

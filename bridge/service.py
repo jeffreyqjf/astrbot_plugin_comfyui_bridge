@@ -23,6 +23,7 @@ from .image_archive import (
     folder_name,
 )
 from .image_metadata import generation_prompts, image_metadata
+from .reference_images import ReferenceImages
 from .studio.reverse_history import ReverseHistory
 from .video_library import VideoLibrary, h3_clip_video_ref
 from .workflows.anima_aio import AIO_MAPPING, AIO_WORKFLOW
@@ -151,10 +152,13 @@ class ComfyService:
             workspace = Path(config.get("anima_workspace", r"G:\ComfyUI"))
             self.local_workspace = workspace if workspace.is_absolute() else None
             local_output = workspace / "output"
+        self.reference_images = (ReferenceImages(self.local_workspace / "input")
+                                 if self.local_workspace and (self.local_workspace / "input").is_dir() else None)
+        self.client.reference_images = self.reference_images
         self.favorites = ImageFavorites(
             self.data_dir, self.output_dir, local_output, str(config.get("favorites_directory") or ""),
         )
-        self.image_reviews = ImageReviews(self.data_dir, self.output_dir, local_output)
+        self.image_reviews = ImageReviews(self.data_dir, self.output_dir, local_output, self.reference_images)
         self.reverse_history = ReverseHistory(self.data_dir)
         self.video_library = VideoLibrary(self.output_dir, local_output)
         self.workflows, self.errors, self.selections, self.jobs = {}, {}, {}, {}
@@ -723,6 +727,7 @@ class ComfyService:
                     control_outputs=wf.controlnet_outputs, control_archive=control_archive,
                     input_images=wf.input_images,
                     refinement=refinement,
+                    **({"reference_origin": reference_origin["source"]} if reference_origin and reference_origin.get("source") else {}),
                     reference_info=reference_origin.get("source_info") if reference_origin and not wf.is_video else None,
                     **({"execution_outputs": wf.execution_outputs} if wf.execution_outputs else {}),
                 )
@@ -894,6 +899,8 @@ class ComfyService:
 
     async def read_replay_input(self, ref, key):
         try:
+            if self.reference_images:
+                await asyncio.to_thread(self.reference_images.touch_ref, ref)
             data = await self.client.image_bytes(ref)
             if not data:
                 raise ComfyError("图片文件为空。")
@@ -919,7 +926,7 @@ class ComfyService:
     async def _run(
         self, job, graph, outputs, image_data, image_fields, *, image_folder,
         control_sources=None, control_outputs=None, control_archive=None,
-        input_images=None, refinement=None, execution_outputs=None, reference_info=None,
+        input_images=None, refinement=None, execution_outputs=None, reference_info=None, reference_origin=None,
     ):
         acquired = False
         record = None
@@ -958,7 +965,9 @@ class ComfyService:
                     original = await self.client.image_bytes({"filename": filename, "subfolder": folder, "type": match[2] or "input"})
                 refinement = await asyncio.to_thread(self.image_reviews.capture_refinement, original, job.owner)
             if image_data:
-                filename = await self.client.upload_image(image_data)
+                origin = reference_origin or (refinement or {}).get("source")
+                source = await asyncio.to_thread(self.image_reviews.reference_file, origin) if origin and self.reference_images else None
+                filename = await self.client.upload_image(image_data, **({"source": source} if source else {}))
                 for target in image_fields:
                     graph[target.node]["inputs"][target.name] = filename
                     input_digests[target.node] = trace["reference_sha256"]
@@ -1027,18 +1036,28 @@ class ComfyService:
                 suffix = Path(previews[0]["filename"]).suffix.lower() if previews else ".mp4"
                 ref = h3_clip_video_ref(job.toolbox_result.get("50", {}).get("h3_clip_v2"), outputs[0], suffix)
                 delivery_record = {"outputs": {outputs[0]: {"videos": [ref]}}}
-            job.paths, job.image_count = await self.client.download_outputs(
-                delivery_record,
-                outputs,
-                directory,
-                number(self.config, "max_videos", 1, 1, 4)
-                if video
-                else number(self.config, "max_images", 4, 1, 16),
-                video=video,
-                existing_video=self.video_library.original if video else None,
-            )
+            refs = output_refs(delivery_record, outputs, video=video, include_node=not video)
+            limit = number(self.config, "max_videos", 1, 1, 4) if video else number(self.config, "max_images", 4, 1, 16)
+            local = []
+            if not video and image_folder and self.image_reviews.local_output is not None:
+                try:
+                    local = await asyncio.to_thread(self.image_reviews.originals, image_folder, job.id, refs[:limit])
+                except (OSError, WorkflowError):
+                    pass
+            if any(local):
+                job.image_count = len(refs)
+                for ref, original in zip(refs[:limit], local, strict=True):
+                    if original is None:
+                        original = await self.client.download_image(ref, directory)
+                    elif original.stat().st_size > self.client.max_image_bytes:
+                        raise ComfyError("图片超过回传大小限制，原图已保存。")
+                    job.paths.append(original)
+            else:
+                job.paths, job.image_count = await self.client.download_outputs(
+                    delivery_record, outputs, directory, limit, video=video,
+                    existing_video=self.video_library.original if video else None,
+                )
             try:
-                refs = output_refs(delivery_record, outputs, video=video, include_node=not video)
                 if video:
                     if job.workflow in {H3_MOTION, VIDEO_DEPTH}:
                         labels = {"6303": "播放成片", "8084": "首段一采", "6533": "首段二采",
@@ -1075,6 +1094,20 @@ class ComfyService:
                 logger.warning("Could not archive media for %s: %s", job.short_id, exc)
                 if not video:
                     job.error = "已生成图片，但未能写入待评价图集。可从任务结果取回图片，请检查 AstrBot 日志。"
+            if any(local):
+                for position, original in enumerate(local):
+                    if original is None:
+                        continue
+                    index = position + 1
+                    try:
+                        job.paths[position] = await asyncio.to_thread(
+                            self.image_reviews.delivery_path, f"{job.id}:{index}", self.client.max_image_bytes,
+                        )
+                    except (OSError, WorkflowError):
+                        try:
+                            job.paths[position] = await self.client.download_image(refs[position], directory)
+                        except (OSError, ComfyError) as exc:
+                            logger.warning("Could not cache unarchived image %d of %s: %s", index, job.short_id, exc)
             job.state = "completed"
         except asyncio.CancelledError:
             job.state = "cancelled"
@@ -1188,6 +1221,14 @@ class ComfyService:
             logger.warning("Could not embed generation metadata for %s, image(s) %s", job.short_id, sorted(missing + (skipped or [])))
             if not job.error:
                 job.error = "部分图片未能嵌入生成详情，原图及图集记录已保留。"
+
+    def delivery_path(self, job, index):
+        if not job.kind.endswith("video") and self.image_reviews.local_output is not None:
+            try:
+                return self.image_reviews.delivery_path(f"{job.id}:{index + 1}", self.client.max_image_bytes)
+            except (OSError, WorkflowError):
+                pass
+        return job.paths[index]
 
     def _portable_outputs(self, job, graph, outputs, loras, reference_info, prompt_fields):
         result, roots = {}, {}

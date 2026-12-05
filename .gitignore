@@ -29,4 +29,5 @@ tests/*
 !tests/test_prompt_presets.py
 !tests/test_workbench_assets.py
 !tests/test_client.py
+!tests/test_reference_images.py
 /astrbot_plugin_comfyui_bridge.zip

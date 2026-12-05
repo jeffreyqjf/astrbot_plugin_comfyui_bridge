@@ -35,6 +35,7 @@ from ..image_archive import (
     REVIEW_STATES,
 )
 from ..lora_settings import LORA_SETTINGS_LIMIT, LoraSettings
+from ..reference_images import ASSET_NAME
 from ..service import (
     ANIMA_WORKFLOW,
     GENERATION_TIMEOUT_MIN,
@@ -591,6 +592,9 @@ class StudioSettings:
         self.anima = anima
         self.metadata_backfill = None
         self.metadata_backfill_task = None
+        self.image_storage_task = None
+        self.image_storage_report = {}
+        self.image_storage_plan = None
         self.metadata_backfill_stop = Event()
         from .model_links import ModelLinks
         self.model_links = ModelLinks(service, anima)
@@ -2690,6 +2694,84 @@ class StudioSettings:
         self.metadata_backfill_stop.set()
         if self.metadata_backfill_task is not None:
             await self.metadata_backfill_task
+        if self.image_storage_task is not None:
+            await self.image_storage_task
+
+    async def image_storage(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        if not self.service.reference_images:
+            return error_response("请连接使用本地输入目录的 ComfyUI。", status_code=400)
+        try:
+            if request.method == "POST":
+                body = await request.body()
+                if len(body) > 1024:
+                    raise WorkflowError("图片存储请求过大。")
+                data = json.loads(body)
+                action = data.get("action") if isinstance(data, dict) else None
+                if action not in ("scan", "merge", "cleanup"):
+                    raise WorkflowError("请选择有效的图片存储操作。")
+                await self.service.initialize()
+                if self.image_storage_task and not self.image_storage_task.done():
+                    raise WorkflowError("图片存储维护正在进行。")
+                if action != "scan" and (
+                    not self.image_storage_plan or data.get("scan_id") != self.image_storage_report.get("scan_id")
+                ):
+                    raise WorkflowError("请先扫描并确认当前预览。")
+                self.image_storage_task = asyncio.create_task(self._run_image_storage(action))
+        except (OSError, ValueError) as exc:
+            return error_response(str(exc), status_code=400)
+        running = self.image_storage_task is not None and not self.image_storage_task.done()
+        return json_response({**self.image_storage_report, "running": running}, headers={"Cache-Control": "no-store"})
+
+    async def _unused_reference_images(self):
+        queue = await self.service.client.request("GET", "/queue")
+        if not isinstance(queue, dict) or not all(isinstance(queue.get(key), list) for key in ("queue_running", "queue_pending")):
+            raise WorkflowError("暂时无法核对 ComfyUI 队列，未清理素材。")
+        accepted = [(job.configuration or {}).get("graph", {}) for job in self.service.jobs.values()
+                    if job.task and not job.task.done()]
+        return await asyncio.to_thread(
+            self.service.reference_images.unused, self.service.data_dir, self.service.local_workspace,
+            self.service.image_reviews.root, REVIEW_STATES, blobs=(json.dumps(queue).encode(), json.dumps(accepted).encode()),
+        )
+
+    async def _run_image_storage(self, action):
+        assets = self.service.reference_images
+        reviews = self.service.image_reviews
+        limit = self.service.client.max_image_bytes
+        plan = self.image_storage_plan
+        self.image_storage_report = {"action": action}
+        self.image_storage_plan = None
+        try:
+            if action == "scan":
+                groups, aliases = await asyncio.to_thread(assets.scan_uploads, reviews.root, REVIEW_STATES)
+                snapshots = await asyncio.to_thread(reviews.legacy_refinement_snapshots, limit)
+                try:
+                    unused = await self._unused_reference_images()
+                except (OSError, ValueError, ComfyError) as exc:
+                    unused = []
+                    self.image_storage_report["cleanup_error"] = str(exc)
+                self.image_storage_plan = groups, aliases, snapshots, unused
+                self.image_storage_report.update({
+                    "scan_id": uuid.uuid4().hex,
+                    "duplicates": sum(len(paths) for _, _, paths in aliases),
+                    "duplicate_bytes": sum(paths[0][1].st_size for _, _, paths in aliases),
+                    "unindexed": sum(not any(ASSET_NAME.fullmatch(path.name) for path, _ in group) for group in groups.values()),
+                    "snapshots": len(snapshots), "snapshot_bytes": sum(row[2] for row in snapshots),
+                    "unused": len(unused), "unused_bytes": sum(info.st_size for _, info in unused),
+                })
+            elif action == "merge":
+                groups, aliases, snapshots, _ = plan
+                self.image_storage_report.update(await asyncio.to_thread(assets.merge_uploads, aliases))
+                self.image_storage_report.update(await asyncio.to_thread(assets.index_uploads, groups))
+                self.image_storage_report.update(await asyncio.to_thread(
+                    reviews.migrate_refinement_snapshots, snapshots, groups, limit,
+                ))
+            else:
+                current = await self._unused_reference_images()
+                self.image_storage_report.update(await asyncio.to_thread(assets.clear_unused, plan[3], current))
+        except (OSError, ValueError, ComfyError, KeyError) as exc:
+            self.image_storage_report["error"] = str(exc)
 
     def _gallery_zip(self, kind, state):
         source = self.service.image_reviews if kind == "images" else self._control_archive()
@@ -2740,7 +2822,12 @@ class StudioSettings:
             data = json.loads(body)
             if not isinstance(data, dict) or not all(isinstance(data.get(key), str) for key in ("id", "state")):
                 raise WorkflowError("解除关联格式无效。")
-            await asyncio.to_thread(self.service.image_reviews.detach_refinement, data["id"], data["state"])
+            if "preview_hidden" in data:
+                await asyncio.to_thread(
+                    self.service.image_reviews.set_refinement_preview, data["id"], data["state"], data["preview_hidden"],
+                )
+            else:
+                await asyncio.to_thread(self.service.image_reviews.detach_refinement, data["id"], data["state"])
             return json_response({})
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)

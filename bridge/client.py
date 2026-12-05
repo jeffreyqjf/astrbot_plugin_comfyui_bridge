@@ -51,6 +51,7 @@ class ComfyClient:
         self.schema_cache = {}
         self.schema_requests = {}
         self.schema_slots = asyncio.Semaphore(8)
+        self.reference_images = None
 
     async def close(self):
         pending = self.schema_requests.copy()
@@ -167,12 +168,22 @@ class ComfyClient:
         finally:
             self.schema_requests.pop(name, None)
 
-    async def upload_image(self, data):
+    async def upload_image(self, data, *, source=None):
         if not data or len(data) > self.max_image_bytes:
             raise ComfyError("参考图为空或超过单张图片大小上限。")
         suffix = image_suffix(data)
+        digest = await asyncio.to_thread(lambda: hashlib.sha256(data).hexdigest())
+        if self.reference_images:
+            try:
+                target = await asyncio.to_thread(self.reference_images.put, data, digest, suffix, source=source)
+            except OSError:
+                pass  # A local input directory may be unavailable to the plugin.
+            except ValueError as exc:
+                raise ComfyError(str(exc)) from exc
+            else:
+                return f"{target.parent.name}/{target.name}"
         return await self._upload_input(
-            data, "astrbot_" + uuid.uuid4().hex + suffix,
+            data, f"astrbot_sha256_{digest}{suffix}",
             {
                 ".png": "image/png",
                 ".jpg": "image/jpeg",

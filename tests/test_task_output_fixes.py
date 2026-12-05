@@ -54,6 +54,57 @@ class FinalInputsTests(unittest.TestCase):
 
 
 class OutputContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_local_save_image_reuses_original_and_resolves_after_moves(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            service = ComfyService({"anima_workspace": directory}, root / "data", ROOT / "workflows")
+            self.addAsyncCleanup(service.close)
+            await service.initialize()
+            workflow = service.workflows["SDXL_Turbo_T2I_AstrBot"]
+            output = workflow.outputs[0]
+
+            history = {}
+
+            async def submit(graph, **kwargs):
+                prefix = graph[output]["inputs"]["filename_prefix"]
+                path = root / "output" / f"{prefix}_00001_.png"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                Image.new("RGB", (16, 12), "green").save(path)
+                ref = {"filename": path.name, "subfolder": path.parent.relative_to(root / "output").as_posix(), "type": "output"}
+                history["outputs"] = {output: {"images": [ref]}}
+                return "fixture"
+
+            with (
+                patch.object(service.client, "submit", new=AsyncMock(side_effect=submit)),
+                patch.object(service.client, "wait", new=AsyncMock(return_value=history)),
+                patch.object(service.client, "download_outputs", new_callable=AsyncMock) as download,
+                patch.object(service.client, "download_image", new_callable=AsyncMock) as fallback,
+            ):
+                job = await service.start("owner", "test", workflow)
+                await job.task
+                self.assertEqual(job.state, "completed", job.error)
+                self.assertFalse(job.error)
+                download.assert_not_awaited()
+                fallback.assert_not_awaited()
+                pending = service.delivery_path(job, 0)
+                self.assertEqual(job.paths, [pending])
+                self.assertIn("unevaluate", pending.parts)
+                self.assertEqual(list(service.output_dir.rglob("*.png")), [])
+                service.image_reviews.rate(f"{job.id}:1", "favourite")
+                favourite = service.delivery_path(job, 0)
+                self.assertIn("favourite", favourite.parts)
+                service.image_reviews.rate(f"{job.id}:1", "hd", source="favourite")
+                self.assertIn("hd", service.delivery_path(job, 0).parts)
+                backup = service.output_dir / "backup.png"
+                backup.write_bytes(service.delivery_path(job, 0).read_bytes())
+                fallback.return_value = backup
+                with patch.object(service.image_reviews, "remember", side_effect=OSError("archive unavailable")):
+                    unarchived = await service.start("owner", "test", workflow)
+                    await unarchived.task
+                self.assertEqual(unarchived.state, "completed", unarchived.error)
+                self.assertEqual(service.delivery_path(unarchived, 0), backup)
+                fallback.assert_awaited_once()
+
     async def test_background_wait_retries_connection_timeouts(self):
         client = ComfyClient("http://localhost:18188")
         record = {"status": {"completed": True}}

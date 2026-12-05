@@ -1713,7 +1713,33 @@ export function mountImageReviews({
     const status = document.createElement("p"); status.setAttribute("role", "status"); status.textContent = "正在读取细化原图…";
     const metadata = document.createElement("dl"); metadata.className = "image-generation-info";
     frame.append(heading, media, status, metadata); container.append(frame);
+    const hidden = Boolean(item.generation.refinement.preview_hidden);
+    media.hidden = hidden;
     if (!openedImage?.readOnly) {
+      const visibility = document.createElement("button"); visibility.type = "button";
+      visibility.textContent = hidden ? "显示参考图" : "仅隐藏预览";
+      visibility.onclick = async () => {
+        const preview = openedImage;
+        if (!isCurrent() || preview?.reviewing || !container.contains(frame)) return;
+        preview.reviewing = true;
+        visibility.disabled = true;
+        renderOriginalControls();
+        try {
+          await bridge.apiPost("studio/images/refinement/detach", {id: item.id, state: preview.state, preview_hidden: !hidden});
+          item.generation.refinement.preview_hidden = !hidden;
+          if (isCurrent()) {
+            frame.remove();
+            await showRefinementInput(item, container, isCurrent);
+          }
+        } catch (error) {
+          if (isCurrent()) status.textContent = error.message;
+        } finally {
+          preview.reviewing = false;
+          visibility.disabled = false;
+          if (openedImage === preview) renderOriginalControls();
+        }
+      };
+      frame.append(visibility);
       const detach = document.createElement("button"); detach.type = "button"; detach.textContent = "解除关联";
       detach.onclick = async () => {
         const preview = openedImage;
@@ -1738,6 +1764,10 @@ export function mountImageReviews({
       };
       frame.append(detach);
     }
+    if (hidden) {
+      status.textContent = "参考图预览已隐藏";
+      return;
+    }
     try {
       const {src, image: sourceInfo} = await bridge.apiGet("studio/images/refinement", {id: item.id, original: "1"});
       if (!isCurrent() || !container.contains(frame)) return;
@@ -1745,7 +1775,7 @@ export function mountImageReviews({
       protectPreview(media, source);
       image.onclick = () => magnify(image.src, {...source, state: "hd"});
       image.src = src; image.hidden = download.hidden = false;
-      status.textContent = "与本次修复结果关联保存";
+      status.textContent = sourceInfo?.source_missing ? "原图已删除，可查看历史参考" : "与本次修复结果关联保存";
       for (const [label, value] of generationFields(sourceInfo || {})) {
         const name = document.createElement("dt"); name.textContent = label;
         const text = document.createElement("dd"); text.textContent = value; metadata.append(name, text);
@@ -2492,6 +2522,53 @@ export function mountImageReviews({
   backfillButton.addEventListener("click", () => {
     if (confirm("为全部图片图集的旧原图补写元数据？")) void checkMetadataBackfill(true);
   });
+  const storageReport = get("image-storage-report");
+  const storageStatus = get("image-storage-status");
+  const storageScan = get("image-storage-scan");
+  const storageMerge = get("image-storage-merge");
+  const storageCleanup = get("image-storage-cleanup");
+  let storageScanId;
+  const storageSize = bytes => `${(bytes / 1048576).toFixed(1)} MiB`;
+  async function updateImageStorage(action) {
+    storageReport.hidden = false;
+    storageMerge.hidden = storageCleanup.hidden = true;
+    storageScan.disabled = true;
+    storageStatus.textContent = action === "scan" ? "正在检查参考图及引用记录…" : "正在维护图片存储…";
+    try {
+      let report = await bridge.apiPost("studio/images/storage", {action, scan_id: storageScanId});
+      while (report.running) {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        report = await bridge.apiGet("studio/images/storage");
+      }
+      storageScanId = report.scan_id;
+      if (report.error) throw new Error(report.error);
+      if (action === "scan") {
+        storageMerge.hidden = !(report.duplicates || report.snapshots || report.unindexed);
+        storageCleanup.hidden = !report.unused;
+        storageStatus.textContent = [
+          `重复上传 ${report.duplicates} 个，预计释放 ${storageSize(report.duplicate_bytes)}`,
+          `旧快照 ${report.snapshots} 个，原占用 ${storageSize(report.snapshot_bytes)}`,
+          report.cleanup_error || `无引用素材 ${report.unused} 个，占用 ${storageSize(report.unused_bytes)}`,
+        ].join(" · ");
+      } else if (action === "merge") {
+        const failures = report.failed + report.index_failed + report.snapshot_failed;
+        storageStatus.textContent = `已归并 ${report.merged} 个旧文件，释放 ${storageSize(report.released)}。迁移 ${report.snapshots} 个快照，旧目录减少 ${storageSize(report.snapshot_bytes)}。${failures ? ` 失败 ${failures} 项。` : ""}`;
+      } else {
+        storageStatus.textContent = `已清理 ${report.removed} 个无引用素材，释放 ${storageSize(report.released)}。${report.failed ? ` 失败 ${report.failed} 项。` : ""}`;
+      }
+    } catch (error) {
+      storageStatus.textContent = error.message;
+    } finally {
+      storageScan.disabled = false;
+    }
+  }
+  storageScan.onclick = () => updateImageStorage("scan");
+  storageMerge.onclick = () => {
+    if (confirm("归并重复上传并迁移旧参考图快照？旧任务的文件名会保留。")) void updateImageStorage("merge");
+  };
+  storageCleanup.onclick = () => {
+    if (confirm("清理本次扫描中已确认无引用的素材？")) void updateImageStorage("cleanup");
+  };
   for (const list of [galleryList, pendingList]) {
     list.sortInput.addEventListener("change", async () => {
       const {state, sortInput} = list;

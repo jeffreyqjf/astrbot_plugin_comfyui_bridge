@@ -29,6 +29,7 @@ from .image_metadata import (
     portable_inheritance,
     read_image_metadata,
 )
+from .reference_images import file_digest as _file_digest
 from .video_layout import moved_video_path
 from .workflows.controlnet import CONTROL_BRANCHES
 from .workflows.regional import image_task_features
@@ -255,11 +256,12 @@ IMAGE_METADATA_ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeErro
 
 
 class ImageReviews:
-    def __init__(self, data_dir, output_dir, local_output):
+    def __init__(self, data_dir, output_dir, local_output, reference_images=None):
         self.local_output = local_output if (
             local_output is not None and local_output.is_absolute() and local_output.parent.is_dir()
         ) else None
         self.root = (self.local_output or output_dir).resolve()
+        self.reference_images = reference_images
         self.index = data_dir / "image_reviews"
         self.order_dir = data_dir / "gallery_orders"
         self.order_cache = {}
@@ -592,13 +594,23 @@ class ImageReviews:
             if refinement:
                 image = refinement["image"]
                 suffix = image_suffix(image)
-                target = self._refinement_path(job_id, suffix)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write(target, image)
-                record.setdefault("generation", {"loras": [[] for _ in files]})["refinement"] = {
+                relation = {
                     "input_id": job_id, "suffix": suffix, "source": refinement.get("source"),
                     "source_info": deepcopy(refinement.get("source_info") or self._source_info(refinement.get("source"))),
                 }
+                if self.reference_images:
+                    digest = hashlib.sha256(image).hexdigest()
+                    try:
+                        self.reference_images.put(image, digest, suffix, source=self._reference_file(relation.get("source")))
+                    except OSError:
+                        pass
+                    else:
+                        relation["asset_sha256"] = digest
+                if "asset_sha256" not in relation:
+                    target = self._refinement_path(job_id, suffix)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    atomic_write(target, image)
+                record.setdefault("generation", {"loras": [[] for _ in files]})["refinement"] = relation
             self._write_record(job_id, record)
             for source, target, digest, move in transfers:
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -616,6 +628,80 @@ class ImageReviews:
         if root.resolve() != root:
             raise WorkflowError("细化原图目录不能是链接。")
         return ImageFavorites._contained_file(root, f"detailer_inputs/{identity}{suffix}")
+
+    def _refinement_file(self, record, relation):
+        if self.reference_images and (digest := relation.get("asset_sha256")):
+            asset = self.reference_images.path(digest, relation["suffix"])
+            if _matches_digest(asset, digest):
+                return asset
+            raise WorkflowError("历史参考素材已丢失或内容校验失败。")
+        return self._refinement_path(record["id"], relation["suffix"])
+
+    def _reference_file(self, source, *, allow_rewrite=False):
+        if not source:
+            return None
+        relative = self._refinement_relative({}, {"source": source})
+        matches = self._matches_reference if allow_rewrite else _matches_digest
+        for state in REVIEW_STATES:
+            path = self._path(f"{state}/{relative}")
+            if matches(path, source["digest"]):
+                return path
+        return None
+
+    def reference_file(self, source):
+        with self.lock:
+            return self._reference_file(source)
+
+    def legacy_refinement_snapshots(self, limit):
+        snapshots = []
+        for entry in self.index.glob("*/*.json"):
+            if not JOB_ID.fullmatch(entry.stem) or entry.resolve() != entry.absolute():
+                continue
+            with self.lock:
+                record = self._record(entry.stem)
+                relation = (record or {}).get("generation", {}).get("refinement")
+                if not relation:
+                    continue
+                path = self._refinement_path(entry.stem, relation["suffix"])
+                if not path.is_file():
+                    continue
+                size = path.stat().st_size
+                if size > limit:
+                    continue
+                digest = _file_digest(path)
+                recorded = relation.get("asset_sha256") or (relation.get("source") or {}).get("digest")
+                if not recorded or recorded == digest:
+                    snapshots.append((entry.stem, digest, size))
+        return snapshots
+
+    def migrate_refinement_snapshots(self, snapshots, uploads, limit):
+        count = freed = failed = 0
+        for job_id, digest, size in snapshots:
+            try:
+                with self.lock:
+                    record = self._record(job_id)
+                    relation = (record or {}).get("generation", {}).get("refinement")
+                    if not relation:
+                        continue
+                    path = self._refinement_path(job_id, relation["suffix"])
+                    if not path.is_file():
+                        continue
+                    with path.open("rb") as stream:
+                        raw = stream.read(limit + 1)
+                    if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
+                        raise WorkflowError("原图快照在扫描后已变更。")
+                    source = (uploads[digest][0][0] if digest in uploads else self._reference_file(relation.get("source")))
+                    self.reference_images.put(raw, digest, relation["suffix"], source=source)
+                    if relation.get("asset_sha256") != digest:
+                        relation["asset_sha256"] = digest
+                        self._write_record(job_id, record)
+                    links = path.stat().st_nlink
+                    path.unlink()
+                    count += 1
+                    freed += size if links == 1 else 0
+            except (OSError, ValueError):
+                failed += 1
+        return {"snapshots": count, "snapshot_bytes": freed, "snapshot_failed": failed}
 
     def verify_reference_origin(self, image, origin, *, limit=None):
         if (not isinstance(origin, dict) or not {"id", "state"} <= origin.keys() <= {"id", "state", "sha256"}
@@ -696,6 +782,7 @@ class ImageReviews:
                 rating = self._refinement_relative(record, relation).split("/", 1)[0].upper()
                 if rating in REVIEW_RATINGS:
                     info["rating"] = rating
+                info["source_missing"] = self._reference_file(relation["source"], allow_rewrite=True) is None
             return info
 
     @staticmethod
@@ -910,7 +997,7 @@ class ImageReviews:
             relation = self._refinement(record, index)
             if not relation:
                 raise WorkflowError("该图片没有细化原图记录。")
-            path = self._refinement_path(record["id"], relation["suffix"])
+            path = self._refinement_file(record, relation)
             if not original:
                 path = self._make_thumbnail(self._refinement_path(record["id"], ".thumb.webp"), path)[0]
             if path is None:
@@ -970,7 +1057,7 @@ class ImageReviews:
             if not relation:
                 return
             origin = relation.get("source")
-            snapshot = self._refinement_path(record["id"], relation["suffix"])
+            snapshot = self._refinement_file(record, relation)
             digest = _file_digest(snapshot)
             if origin and digest != origin["digest"]:
                 raise WorkflowError("细化原图快照已变更，未解除关联。")
@@ -991,6 +1078,23 @@ class ImageReviews:
                     target.unlink(missing_ok=True)
                 raise
 
+    def set_refinement_preview(self, image_id, state, hidden):
+        if state not in REVIEW_STATES or type(hidden) is not bool:
+            raise WorkflowError("请选择有效的图集和预览状态。")
+        with self.lock:
+            record, index = self._lookup(image_id)
+            self._verified_image_path(record, index, state)
+            relation = self._refinement(record, index)
+            if not relation:
+                raise WorkflowError("该图片没有细化原图记录。")
+            slots = set(relation.get("hidden_previews", []))
+            if hidden:
+                slots.add(index)
+            else:
+                slots.discard(index)
+            relation["hidden_previews"] = sorted(slots)
+            self._write_record(record["id"], record)
+
     def _hd_source_paths(self):
         hidden = set()
         for record in self._records("hd"):
@@ -1003,8 +1107,8 @@ class ImageReviews:
                 digest = source["digest"]
             else:
                 try:
-                    digest = _file_digest(self._refinement_path(record["id"], relation["suffix"]))
-                except OSError:
+                    digest = _file_digest(self._refinement_file(record, relation))
+                except (OSError, ValueError):
                     continue
             if any(self._refinement(record, index) for index, _ in self._files(record, "hd")) and self._matches_reference(
                 self._path(f"hd/{relative}"), digest,
@@ -1063,6 +1167,8 @@ class ImageReviews:
             relation = ImageReviews._refinement(record, index)
             if relation:
                 info["refinement"] = {"input_id": relation["input_id"], "linked": bool(relation.get("source"))}
+                if index in relation.get("hidden_previews", []):
+                    info["refinement"]["preview_hidden"] = True
             origin = generation.get("reference_info") or (relation or {}).get("source_info")
             saved_chain = ImageReviews._inheritance_summary(record, index)
             if saved_chain:
@@ -1140,6 +1246,14 @@ class ImageReviews:
             if _matches_digest(candidate, record["digests"][name]):
                 return candidate
         raise WorkflowError("原图已变更或移走，请刷新图集。")
+
+    def delivery_path(self, image_id, limit):
+        with self.lock:
+            record, index = self._lookup(image_id)
+            path = self._verified_image_path(record, index, None)
+            if path.stat().st_size > limit:
+                raise WorkflowError("图片超过插件设置的单张大小上限。")
+            return path
 
     def replay_source(self, image_id, state, *, stage=None):
         if image_id.startswith("manual:"):
@@ -1724,7 +1838,7 @@ class ImageReviews:
         relation = record.get("generation", {}).get("refinement", {})
         origin = relation.get("source")
         if not origin:
-            snapshot = self._refinement_path(record["id"], relation["suffix"])
+            snapshot = self._refinement_file(record, relation)
             digest = _file_digest(snapshot)
             target = self._path(f"hd/{self._refinement_relative(record, relation)}")
             created = not target.exists()
@@ -2196,7 +2310,7 @@ class ImageReviews:
                 for record in self._records(state):
                     relation = record.get("generation", {}).get("refinement")
                     if relation and any(self._refinement(record, index) for index, _ in self._files(record, state)):
-                        inputs.append((self._refinement_path(record["id"], relation["suffix"]),
+                        inputs.append((self._refinement_file(record, relation),
                                        f"{self._job_directory(record)}/input/original{relation['suffix']}"))
         root = self._path(state)
         for path in sorted(paths):
@@ -2320,14 +2434,6 @@ def _output_relative_path(ref):
     ):
         return None
     return path.as_posix()
-
-
-def _file_digest(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _matches_digest(path, digest):

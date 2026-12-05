@@ -469,6 +469,12 @@ async def check_refinement_pairs(instance, root):
     assert len(json.loads(lineage.body)["edges"]) == 1
     assert (await call("POST", route, payload=payload, username=None)).status_code == 401
     assert (await call("POST", route, payload={"id": "../invalid", "state": "hd"})).status_code == 400
+    hidden = await call("POST", route, payload={**payload, "preview_hidden": True})
+    assert hidden.status_code == 200, hidden.body
+    assert review.details(payload["id"], "hd")["generation"]["refinement"]["preview_hidden"]
+    assert len(review.gallery("", 1, state="hd")["images"]) == 1
+    shown = await call("POST", route, payload={**payload, "preview_hidden": False})
+    assert shown.status_code == 200, shown.body
     response = await call("POST", route, payload=payload)
     assert response.status_code == 200, response.body
     assert len(review.gallery("", 1, state="hd")["images"]) == 2
@@ -528,7 +534,38 @@ async def check_refinement_pairs(instance, root):
     # Keep later isolated gallery assertions independent.
     review.rate(f"{source_id}:1", "pass", source="hd")
     review.delete(f"{source_id}:1", "pass")
+
+    assets_module = importlib.import_module(f"data.plugins.{PLUGIN}.bridge.reference_images")
+    input_dir = root / "storage-fixture" / "input"
+    input_dir.mkdir(parents=True)
+    assets = assets_module.ReferenceImages(input_dir)
+    assets.root.mkdir()
+    aliases = [assets.root / f"astrbot_{letter * 32}.png" for letter in "ab"]
+    for path in aliases:
+        path.write_bytes(original.read_bytes())
+    storage = "studio/images/storage"
+    with (
+        patch.object(instance.service, "reference_images", assets),
+        patch.object(review, "reference_images", assets),
+        patch.object(instance.service.client, "request", new=AsyncMock(return_value={"queue_running": [], "queue_pending": []})),
+    ):
+        assert (await call("GET", storage, username=None)).status_code == 401
+        assert (await call("POST", storage, payload={"action": "merge"})).status_code == 400
+        scanned = await call("POST", storage, payload={"action": "scan"})
+        assert scanned.status_code == 200, scanned.body
+        await asyncio.wait_for(asyncio.shield(instance.studio.image_storage_task), timeout=20)
+        preview = json.loads((await call("GET", storage)).body)
+        assert not preview["running"] and preview["duplicates"] == 1 and preview["snapshots"] == 1, preview
+        assert preview["duplicate_bytes"] == aliases[0].stat().st_size, preview
+        assert (await call("POST", storage, payload={"action": "merge", "scan_id": "stale"})).status_code == 400
+        applied = await call("POST", storage, payload={"action": "merge", "scan_id": preview["scan_id"]})
+        assert applied.status_code == 200, applied.body
+        await asyncio.wait_for(asyncio.shield(instance.studio.image_storage_task), timeout=20)
+        outcome = json.loads((await call("GET", storage)).body)
+        assert not outcome["running"] and outcome["snapshots"] == 1 and "error" not in outcome, outcome
+        assert all(path.read_bytes() == original.read_bytes() for path in aliases)
     print("PASS: Detailer paired HD gallery, independent delete and inherited first-pass replay after removal")
+    print("PASS: image storage scan, preview token, old upload paths, and snapshot migration")
 
 
 async def check_model_catalog(instance):
