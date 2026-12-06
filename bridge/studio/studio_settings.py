@@ -96,6 +96,7 @@ from ..workflows.krea2 import (
     krea_fields,
     krea_options,
     krea_sync_fields,
+    krea_task_branches,
     krea_workflow,
     save_power_loras,
 )
@@ -2145,9 +2146,7 @@ class StudioSettings:
                 negative = None
             if isinstance(workflow, KreaWorkflow):
                 changes = data.get("krea2")
-                if changes is not None and (not isinstance(changes, dict) or changes.keys() - {
-                    row["branch"] for row in krea_features(workflow)
-                }):
+                if changes is not None and (not isinstance(changes, dict) or changes.keys() - krea_task_branches(workflow)):
                     raise WorkflowError("Krea 2 本次任务分支无效。")
                 if changes:
                     workflow = krea_workflow(
@@ -3113,6 +3112,8 @@ class StudioSettings:
         if name == LIGHTNING_WORKFLOW:
             add_lightning_output_nodes(graph)
         workflow = workflow_from_profile(name, data, self.service.workflow_mappings().get(name))
+        if isinstance(workflow, KreaWorkflow):
+            graph = workflow.profile_graph
         return path, workflow_revision(raw), graph, settings, workflow, workflow.mapping
 
     def aio_caption_threshold(self):
@@ -3584,7 +3585,7 @@ class StudioSettings:
                     sync_video_output_widgets(graph, schemas, changes)
                 if name in KREA2_WORKFLOWS:
                     branches = payload.get("branches", {})
-                    if not isinstance(branches, dict) or branches.keys() - {row["branch"] for row in krea_features(workflow)}:
+                    if not isinstance(branches, dict) or branches.keys() - krea_task_branches(workflow):
                         raise WorkflowError("Krea 2 工作流分支无效。")
                     settings["krea2"] = krea_options(name, settings, branches)
                     krea_sync_fields(graph, changes, schemas)

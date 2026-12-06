@@ -17,9 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = {KREA2_WORKFLOW: "Krea2v1.json", MOODY_KREA2_WORKFLOW: "Moody Krea2 4K HD Workflow - V2.json"}
 COLOR = "LayerColor: Brightness & Contrast"
 KREA_KEEP = set("""
-    2 4 5 6 8 9 11 13 21 36 44 46 60 78 82 90 91 138 158
-    34 56 109 110 127 156
+    2 4 5 6 8 9 11 13 21 36 44 46 60 78 82 90 91 158
+    34 56 109 110 127
 """.split())
+KREA_CIVITAI_CANVAS_NODES = {128, 130, 134, 137, 138, 140, 142, 144, 146, 148, 149, 151, 154, 156, 157, 170, 181}
 MOODY_SKIP = {
     "Fast Bypasser (rgthree)", "Fast Groups Bypasser (rgthree)", "Image Comparer (rgthree)", "MaskPreview",
     "MaskPreview+", "Reroute", "SetNode", "GetNode", "Note", "MarkdownNote", "Label (rgthree)",
@@ -32,6 +33,15 @@ def canvases(source, name):
     canvas["extra"].pop("vision_assistant", None)
     canvas["extra"]["astrbot"] = {"name": name}
     top = {node["id"]: node for node in canvas["nodes"]}
+    if name == KREA2_WORKFLOW:
+        remove_civitai_canvas(canvas, top[156]["type"])
+        note = top[162]
+        section = "\n\n---\n\n## 6. CivitAI Metadata"
+        instructions = note["widgets_values"][0].split(section, 1)[0]
+        instructions += "\n\n---\n\n## Saving images\n\nSave Image writes the final PNG to `output/unevaluate/SFW/`."
+        note["widgets_values"][0] = instructions
+        if "widgets_values_named" in note:
+            note["widgets_values_named"]["text"] = instructions
     for group in (canvas, *canvas.get("definitions", {}).get("subgraphs", [])):
         for node in group["nodes"]:
             if node["type"] in {"Image Comparer (rgthree)", "easy showAnything", "easy imageSize"}:
@@ -43,21 +53,26 @@ def canvases(source, name):
                 node.setdefault("properties", {})["Node name for S&R"] = COLOR
             if node["type"] == "CLIPTextEncode":
                 node["widgets_values"] = [""]
-            if node["type"] == "Image Saver":
-                node["widgets_values"][0] = "krea2_%seed"
-                node["widgets_values"][23] = False
     if name == KREA2_WORKFLOW:
         top[44]["widgets_values"] = ["", "image"]
         top[44]["title"] = "参考图 · 图像转提示词"
         top[46]["widgets_values"] = [""]
         top[158]["widgets_values"] = ["unevaluate/SFW/krea2_t2i"]
-        top[156]["widgets_values"][3] = "unevaluate/SFW"
+        top[158]["mode"] = 0
     else:
         top[868]["widgets_values"][0] = ""
         top[732]["widgets_values"] = ["unevaluate/SFW/krea2_moody_4k_hd"]
         top[739]["widgets_values"] = ["natural skin texture, preserve facial identity and lighting"]
         top[730]["widgets_values"] = ["restore fine detail inside the mask, preserve the original lighting"]
     return canvas
+
+
+def remove_civitai_canvas(canvas, saver_type):
+    remove = KREA_CIVITAI_CANVAS_NODES
+    canvas["nodes"] = [node for node in canvas["nodes"] if node["id"] not in remove]
+    canvas["groups"] = [group for group in canvas["groups"] if group["title"] != "CivitAI metadata"]
+    canvas["links"] = [link for link in canvas["links"] if link[1] not in remove and link[3] not in remove]
+    canvas["definitions"]["subgraphs"] = [graph for graph in canvas["definitions"]["subgraphs"] if graph["id"] != saver_type]
 
 
 def export(source, name, schemas):
@@ -78,17 +93,11 @@ def export(source, name, schemas):
         graph["127:113"]["inputs"]["vae"] = ["5", 0]
         graph["127:115"]["inputs"]["clip"] = ["21", 1]
         graph["11"]["inputs"].update(width=["13", 0], height=["13", 1])
-        graph["156:155"]["inputs"].update(
-            cfg=["127:125", 0], denoise=["127:126", 0], seed_value=["60", 0],
-            additional_hashes="", download_civitai_data=False, negative="",
-        )
         graph["astrbot_base_preview"] = {"class_type": "PreviewImage", "inputs": {"images": ["127:113", 0]}}
-        for key in ("8", "9", "56:48", "56:49", "56:50", "56:54", "156:135", "156:152",
-                    "156:141", "156:143", "156:145", "156:147", "156:150", "127:118", "127:119"):
+        for key in ("8", "9", "56:48", "56:49", "56:50", "56:54", "127:118", "127:119"):
             graph.pop(key, None)
         graph["127:115"]["inputs"]["text"] = ["46", 0]
-        graph["156:155"]["inputs"].update(modelname=graph["2"]["inputs"]["unet_name"],
-                                          sampler_name="linear/euler", scheduler_name="simple", positive=["46", 0])
+        graph["158"]["inputs"]["images"] = ["109:99", 0]
     else:
         graph = {key: node for key, node in graph.items() if node["class_type"] not in MOODY_SKIP}
         graph["868"] = {"class_type": "LoadImage", "inputs": {"image": ""}}

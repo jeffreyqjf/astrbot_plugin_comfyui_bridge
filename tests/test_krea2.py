@@ -25,7 +25,7 @@ def reference(alpha):
 class Krea2WorkflowTests(unittest.TestCase):
     def test_native_writer_and_reference_caption_are_selected_independently(self):
         workflow = workflow_from_profile(WORKFLOW_ALIASES["krea2"], profile(KREA2_WORKFLOW))
-        self.assertEqual(workflow.outputs, ["156:155"])
+        self.assertEqual(workflow.outputs, ["158"])
         self.assertNotIn("44", workflow.active)
         selected = workflow.for_reference(reference(255))
         graph, seed = selected.prepare(
@@ -35,8 +35,7 @@ class Krea2WorkflowTests(unittest.TestCase):
         self.assertEqual(graph["44"]["inputs"]["image"], "astrbot_bridge/input.png")
         self.assertEqual(graph["56:55"]["inputs"]["image"], ["36", 0])
         self.assertEqual(graph["127:115"]["inputs"]["text"], ["56:55", 0])
-        self.assertEqual(graph["156:155"]["inputs"]["path"], "unevaluate/NSFW")
-        self.assertTrue(graph["156:155"]["inputs"]["filename"].endswith("_0001"))
+        self.assertEqual(graph["158"]["inputs"]["filename_prefix"], "unevaluate/NSFW/krea2_t2i__" + "a" * 32)
         self.assertEqual((graph["60"]["inputs"]["seed"], seed), (13, 13))
 
     def test_size_switch_uses_widget_index_and_postprocessing_order(self):
@@ -45,7 +44,7 @@ class Krea2WorkflowTests(unittest.TestCase):
         graph["34:30"]["inputs"]["choice"] = "4k"
         selected = krea_workflow(KREA2_WORKFLOW, graph, settings, changes={
             "simple_size": True, "color": True, "grain": True, "sharpen": True,
-            "seedvr2": True, "civitai": False, "second_pass": False,
+            "seedvr2": True, "second_pass": False,
         })
         self.assertEqual(selected.graph["34:30"]["inputs"]["index"], 5)
         self.assertEqual(selected.graph["110:107"]["inputs"]["index"], 3)
@@ -72,6 +71,24 @@ class Krea2WorkflowTests(unittest.TestCase):
         self.assertEqual(generated.outputs, ["732", "650"])
         self.assertEqual(generated.graph["734"]["inputs"]["image"], ["789", 0])
         self.assertEqual(generated.graph["703"]["inputs"]["image"], ["734", 0])
+
+    def test_legacy_saved_profile_drops_canvas_only_output_and_keeps_parameters(self):
+        data = profile(KREA2_WORKFLOW)
+        data["astrbot"]["krea2"] = {"civitai": True, "remote_hashes": True, "second_pass": False}
+        data["prompt"]["138"] = {"class_type": "WidgetToString", "inputs": {"id": 21}}
+        data["prompt"]["156:155"] = {"class_type": "Image Saver", "inputs": {"positive": ["138", 0]}}
+        data["prompt"]["127:116"]["inputs"]["sampler_name"] = "euler"
+
+        workflow = workflow_from_profile(KREA2_WORKFLOW, data)
+        graph, _ = workflow.prepare("A rainy street", seed=13)
+
+        self.assertEqual(workflow.outputs, ["158"])
+        self.assertNotIn("civitai", workflow.options)
+        self.assertNotIn("remote_hashes", workflow.options)
+        self.assertNotIn("138", workflow.profile_graph)
+        self.assertNotIn("156:155", graph)
+        self.assertEqual(graph["158"]["inputs"]["images"], ["127:113", 0])
+        self.assertEqual(graph["127:116"]["inputs"]["sampler_name"], "euler")
 
     def test_bundled_default_and_all_disabled_branches_have_valid_links(self):
         for name, branches in BRANCHES.items():

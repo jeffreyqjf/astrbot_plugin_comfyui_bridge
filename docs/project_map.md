@@ -28,7 +28,7 @@
 ## Krea 2
 
 - `templates/Krea2_T2I_AstrBot.json` 和 `templates/Krea2_Moody_4K_HD_AstrBot.json` 保存 AstrBot 画布。`scripts/export_krea2.py` 根据原画布与本机节点定义导出 `comfyui/workflows/api/` 的单独运行版及 `workflows/` 的可配版本。
-- `bridge/workflows/krea2.py` 负责参考图、蒙版、采样、修复、放大和保存分支。`bridge/studio/studio_settings.py` 复用工作台图集上传，并用节点定义生成各阶段参数。`bridge/image_archive.py` 识别 CivitAI 图片保存节点并保留其生成信息。
+- `bridge/workflows/krea2.py` 负责参考图、蒙版、采样、修复和放大。`bridge/studio/studio_settings.py` 复用工作台图集上传，并用节点定义生成各阶段参数。标准 PNG 保存后的便携生成详情由 `bridge/image_archive.py` 写入。
 - `user docs/KREA2.md` 说明新建任务、配置与所需模型。
 
 ## Anima Detailer

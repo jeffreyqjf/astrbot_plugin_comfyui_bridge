@@ -1929,7 +1929,7 @@ async def check_krea2_tasks(instance, root):
         with patch.object(instance.service, "_run", new_callable=AsyncMock) as run:
             response = await queue({
                 "workflow": "Krea2_T2I_AstrBot", "reference_id": gallery_id, "positive": "",
-                "krea2": {"second_pass": False, "grain": True, "civitai": False},
+                "krea2": {"second_pass": False, "grain": True, "civitai": True},
             })
             assert response.status_code == 200, response.body
             identity = json.loads(response.body)["jobs"][0]["id"]
@@ -1938,6 +1938,7 @@ async def check_krea2_tasks(instance, root):
             graph = job.configuration["graph"]
             assert graph["56:55"]["inputs"]["image"] == ["36", 0] and "109:100" not in graph
             assert graph["158"]["inputs"]["images"] == ["82", 0]
+            assert "156:155" not in graph and "138" not in graph
             assert run.call_args.kwargs["reference_origin"]["id"] == gallery_id
             response = await queue({
                 "workflow": "Krea2_Moody_4K_HD_AstrBot", "image": base64.b64encode(source.read_bytes()).decode(),

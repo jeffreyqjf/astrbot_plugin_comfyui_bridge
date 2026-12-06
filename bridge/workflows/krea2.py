@@ -20,7 +20,6 @@ BRANCHES = {
         "grain": ("胶片颗粒", False, "82"),
         "sharpen": ("锐化", False, "91"),
         "seedvr2": ("SeedVR2 放大", False, "110:108"),
-        "civitai": ("CivitAI 图片保存", True, "156:155"),
         "preview": ("返回一采预览图", False, "astrbot_base_preview"),
     },
     MOODY_KREA2_WORKFLOW: {
@@ -35,7 +34,6 @@ BRANCHES = {
 SETTINGS = {
     KREA2_WORKFLOW: {
         "sync_seeds": ("二采沿用主种子", True, ()),
-        "remote_hashes": ("使用 CivitAI 哈希查询节点", False, ()),
     },
     MOODY_KREA2_WORKFLOW: {
         "manual_base": ("手动重绘底图", "reference", ("reference", "generated")),
@@ -44,11 +42,8 @@ SETTINGS = {
 POSITIVE = {KREA2_WORKFLOW: ("46", "value"), MOODY_KREA2_WORKFLOW: ("627", "text")}
 REF_NODE = {KREA2_WORKFLOW: "44", MOODY_KREA2_WORKFLOW: "868"}
 FINAL_NODE = {KREA2_WORKFLOW: "158", MOODY_KREA2_WORKFLOW: "732"}
-LAYOUT_ONLY = {
-    ("156:155", "path"), ("156:155", "filename"), ("156:155", "show_preview"),
-    ("158", "filename_prefix"), ("732", "filename_prefix"), ("868", "channel"),
-}
-FORMAT_CHOICES = ["png", "jpeg", "jpg", "webp"]
+LAYOUT_ONLY = {("158", "filename_prefix"), ("732", "filename_prefix"), ("868", "channel")}
+RETIRED_KREA2_BRANCH = {"civitai"}
 COMBO_CHOICES = {
     "34:30": ["360p", "480p", "720p", "1080p", "1440p", "4k"],
     "34:31": ["Portrait", "Landscape"],
@@ -76,9 +71,10 @@ def krea_options(name, settings, changes=None):
     defaults = {key: (row[1], ()) for key, row in BRANCHES[name].items()}
     defaults.update({key: row[1:] for key, row in SETTINGS[name].items()})
     saved = settings.get("krea2", {})
-    if not isinstance(saved, dict) or saved.keys() - defaults.keys():
+    retired = RETIRED_KREA2_BRANCH | {"remote_hashes"} if name == KREA2_WORKFLOW else set()
+    if not isinstance(saved, dict) or saved.keys() - defaults.keys() - retired:
         raise WorkflowError("Krea 2 工作流设置无效。")
-    if changes is not None and (not isinstance(changes, dict) or changes.keys() - defaults.keys()):
+    if changes is not None and (not isinstance(changes, dict) or changes.keys() - defaults.keys() - retired):
         raise WorkflowError("Krea 2 任务设置无效。")
     options = {key: (changes or {}).get(key, saved.get(key, default)) for key, (default, _) in defaults.items()}
     for key, (default, choices) in defaults.items():
@@ -86,6 +82,11 @@ def krea_options(name, settings, changes=None):
         if (choices and value not in choices) or (not choices and type(value) is not type(default)):
             raise WorkflowError(f"Krea 2 参数 {key} 无效。")
     return options
+
+
+def krea_task_branches(workflow):
+    retired = RETIRED_KREA2_BRANCH if workflow.name == KREA2_WORKFLOW else set()
+    return BRANCHES[workflow.name].keys() | retired
 
 
 def _krea_stages(graph, options, with_reference):
@@ -116,22 +117,7 @@ def _krea_stages(graph, options, with_reference):
         for key in ("110:103", "110:108"):
             graph[key]["inputs"]["image"] = current
         current = ["110:108", 0]
-    if options["civitai"]:
-        key = "156:155"
-        saver = graph[key]["inputs"]
-        sampler = graph["127:116"]["inputs"]
-        if saver.get("extension") not in FORMAT_CHOICES:
-            raise WorkflowError("图集保存格式可选 PNG、JPEG 或 WebP。")
-        saver.update(images=current, positive=["156:133", 0], sampler_name=sampler["sampler_name"],
-                     scheduler_name=sampler["scheduler"], modelname=graph["2"]["inputs"]["unet_name"])
-        graph["156:133"]["inputs"]["string1"] = text
-        graph["156:186"]["inputs"]["image"] = current
-        if options["remote_hashes"]:
-            saver["additional_hashes"] = ["156:153", 0]
-        graph.pop("158")
-    else:
-        graph["158"]["inputs"]["images"] = current
-        graph.pop("156:155")
+    graph["158"]["inputs"]["images"] = current
     if not options["preview"]:
         graph.pop("astrbot_base_preview")
 
@@ -169,6 +155,9 @@ def _moody_stages(graph, options, with_reference):
 
 def krea_workflow(name, graph, settings, mapping=None, *, changes=None, with_reference=None):
     options = krea_options(name, settings, changes)
+    if name == KREA2_WORKFLOW:
+        # v7.0.0 profiles may still contain the canvas-only Image Saver branch.
+        graph = {key: node for key, node in graph.items() if key != "138" and not key.startswith("156:")}
     active = deepcopy(graph)
     compose = _krea_stages if name == KREA2_WORKFLOW else _moody_stages
     compose(active, options, with_reference)
@@ -182,8 +171,7 @@ def krea_workflow(name, graph, settings, mapping=None, *, changes=None, with_ref
     workflow = KreaWorkflow(name, {"prompt": active, "astrbot": {**settings, "node_mapping": bindings}},
                             mapping)
     workflow.graph = {key: value for key, value in workflow.graph.items() if key in workflow.active}
-    final = "156:155" if name == KREA2_WORKFLOW and options["civitai"] else FINAL_NODE[name]
-    workflow.outputs.sort(key=lambda key: key != final)
+    workflow.outputs.sort(key=lambda key: key != FINAL_NODE[name])
     workflow.profile_graph, workflow.profile_settings = graph, settings
     workflow.options = options
     workflow.task_branch_nodes = {key: (row[2],) for key, row in BRANCHES[name].items()}
@@ -230,9 +218,7 @@ def krea_fields(workflow, graph, schemas):
             continue
         field.update(category=graph[node].get("_meta", {}).get("category", "图像参数"),
                      active=node in workflow.active)
-        if identifier == "156:155.extension":
-            field["choices"] = FORMAT_CHOICES
-        elif name == "choice" and node in COMBO_CHOICES:
+        if name == "choice" and node in COMBO_CHOICES:
             field.update(kind="select", choices=COMBO_CHOICES[node])
     for key, (title, _, choices) in SETTINGS[workflow.name].items():
         fields[f"krea2.{key}"] = {

@@ -1,5 +1,12 @@
 # 开发状态
 
+## v7.0.1 · Krea 2 保存兼容性
+
+- 基线为 `7deb3e1`。移除 Krea 2 文生图与图像反推的 CivitAI 保存分支，标准 `SaveImage` 节点输出 PNG。工作台、AstrBot 画布和示例 API 同步移除该分支。已有配置中的保存和远程哈希选项自动跳过。
+- 5 项 Krea 单测、512 种 Krea 2 和 256 种 Moody API 图组合校验通过。使用本机已安装的 v7.0.0 配置验证升级兼容性。测试 PNG 可回读提示词、种子、采样器、模型和 LoRA。
+- 实际 GPU 生成和 QQ 投递未执行。安装包已在源码目录生成，运行实例仍为 v7.0.0。
+- Git Commit Message `fix(krea2): remove canvas-dependent CivitAI save branch`
+
 ## v7.0.0 · Krea 2 与 Moody 4K 高清
 
 - 基线为 `e798cf9`。新增 `Krea2_T2I_AstrBot` 和 `Krea2_Moody_4K_HD_AstrBot`，保留原始 ComfyUI 画布，随安装包交付 AstrBot 画布、示例 API 和可配置工作流。新建任务沿用图集、本地选图、预览和遮罩编辑。

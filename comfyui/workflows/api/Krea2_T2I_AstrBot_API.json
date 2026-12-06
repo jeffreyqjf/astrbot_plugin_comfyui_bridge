@@ -27,18 +27,18 @@
       "category": "Main sampler"
     }
   },
-  "138": {
+  "158": {
     "inputs": {
-      "id": 21,
-      "widget_name": "",
-      "return_all": true,
-      "node_title": "",
-      "allowed_float_decimals": 2
+      "filename_prefix": "unevaluate/SFW/krea2_t2i",
+      "images": [
+        "109:99",
+        0
+      ]
     },
-    "class_type": "WidgetToString",
+    "class_type": "SaveImage",
     "_meta": {
-      "title": "Power LoRA loader",
-      "category": "CivitAI metadata"
+      "title": "Save Image",
+      "category": "图像参数"
     }
   },
   "2": {
@@ -329,150 +329,6 @@
     "_meta": {
       "title": "POSITIVE PROMPT",
       "category": "Prompt"
-    }
-  },
-  "156:132": {
-    "inputs": {
-      "regex_pattern": "<lora:[^>]+>",
-      "mode": "All Matches",
-      "case_insensitive": true,
-      "multiline": false,
-      "dotall": false,
-      "group_index": 1,
-      "string": [
-        "156:131",
-        0
-      ]
-    },
-    "class_type": "RegexExtract",
-    "_meta": {
-      "title": "Extract Text",
-      "category": "CivitAI metadata"
-    }
-  },
-  "156:139": {
-    "inputs": {
-      "anything": [
-        "156:132",
-        0
-      ]
-    },
-    "class_type": "easy showAnything",
-    "_meta": {
-      "title": "easy showAnything",
-      "category": "CivitAI metadata"
-    }
-  },
-  "156:131": {
-    "inputs": {
-      "regex_pattern": "lora_\\d+: \\{'on': True, 'lora': '([^']+?)\\.safetensors', 'strength': (\\d*\\.?\\d+)\\}",
-      "replace": "<lora:\\1:\\2>",
-      "case_insensitive": true,
-      "multiline": false,
-      "dotall": false,
-      "count": 0,
-      "string": [
-        "138",
-        0
-      ]
-    },
-    "class_type": "RegexReplace",
-    "_meta": {
-      "title": "Replace Text (Regex)",
-      "category": "CivitAI metadata"
-    }
-  },
-  "156:155": {
-    "inputs": {
-      "filename": "krea2_t2i_0001",
-      "path": "unevaluate/SFW",
-      "extension": "png",
-      "negative": "",
-      "lossless_webp": true,
-      "quality_jpeg_or_webp": 100,
-      "optimize_png": false,
-      "counter": 0,
-      "clip_skip": 0,
-      "time_format": "%Y-%m-%d-%H%M%S",
-      "save_workflow_as_json": false,
-      "embed_workflow": true,
-      "download_civitai_data": false,
-      "easy_remix": true,
-      "show_preview": true,
-      "custom": "",
-      "label": "",
-      "images": [
-        "109:99",
-        0
-      ],
-      "steps": [
-        "127:117",
-        0
-      ],
-      "cfg": [
-        "127:125",
-        0
-      ],
-      "modelname": "Moody-Krea-Mix-v8_00001__clean-int8_convrot.safetensors",
-      "sampler_name": "linear/euler",
-      "scheduler_name": "simple",
-      "positive": [
-        "156:133",
-        0
-      ],
-      "seed_value": [
-        "60",
-        0
-      ],
-      "width": [
-        "156:186",
-        0
-      ],
-      "height": [
-        "156:186",
-        1
-      ],
-      "denoise": [
-        "127:126",
-        0
-      ],
-      "additional_hashes": ""
-    },
-    "class_type": "Image Saver",
-    "_meta": {
-      "title": "Image Saver",
-      "category": "CivitAI metadata"
-    }
-  },
-  "156:133": {
-    "inputs": {
-      "delimiter": " ",
-      "string1": [
-        "46",
-        0
-      ],
-      "string2": [
-        "156:139",
-        0
-      ]
-    },
-    "class_type": "JoinStrings",
-    "_meta": {
-      "title": "Join Strings",
-      "category": "CivitAI metadata"
-    }
-  },
-  "156:186": {
-    "inputs": {
-      "image": [
-        "109:99",
-        0
-      ]
-    },
-    "class_type": "GetImageSize",
-    "_meta": {
-      "title": "Get Image Size",
-      "category": "CivitAI metadata"
     }
   },
   "4": {
