@@ -11,7 +11,7 @@ import { inPresetGroup, mountJobDetails, mountPresetRecommendations, mountPreset
 import { mountImageTaskCopy } from "./image_task_copy.js";
 import { mountReverseHistory } from "./reverse_history.js";
 import { mountModelCatalog } from "./model_catalog.js";
-import { initializePageMemory } from "./page_memory.js";
+import { initializePageMemory, readGallerySelection, saveGallerySelection } from "./page_memory.js";
 import { createTaskMemory } from "./task_memory.js";
 
 const remote = !window.AstrBotPluginView;
@@ -1031,6 +1031,19 @@ const galleryResourceCurrent = get("gallery-resource-current");
 const galleryEntry = get("open-galleries");
 const narrowGallery = matchMedia("(max-width: 1000px)");
 galleryMenu.open = !narrowGallery.matches;
+const managementToggle = get("management-toggle");
+const managementBackdrop = get("management-backdrop");
+function showManagement(open) {
+  get("workspace").classList.toggle("management-open", open);
+  managementToggle.setAttribute("aria-expanded", String(open));
+  managementBackdrop.hidden = !open;
+  if (open) get("management-list").querySelector("button:not([disabled])")?.focus();
+}
+managementToggle.onclick = () => showManagement(managementToggle.getAttribute("aria-expanded") !== "true");
+managementBackdrop.onclick = () => { showManagement(false); managementToggle.focus(); };
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !document.querySelector("dialog[open]") && !managementBackdrop.hidden) managementBackdrop.click();
+});
 
 galleryEntry.addEventListener("click", () => {
   const current = galleryMenu.querySelector('[aria-current="true"]:not(:disabled)');
@@ -1039,19 +1052,22 @@ galleryEntry.addEventListener("click", () => {
 
 function showPanel(id, tab) {
   if (id !== "create-task" && !get("create-task").hidden) saveTaskDraft();
-  const gallery = galleryMenu.contains(tab);
-  activate(gallery ? galleryEntry : tab);
+  const gallery = galleryMenu.contains(tab) || id === "image-review";
+  showManagement(false);
+  activate(galleryMenu.contains(tab) ? galleryEntry : tab);
   galleryWorkspace.hidden = !gallery;
+  galleryWorkspace.classList.toggle("review-only", id === "image-review");
   for (const panel of ["settings", "archive", "persona", "lora-order", "presets", "queue", "create-task", "image-task-copy", "exports", "image-review", "image-gallery", "control-gallery", "controlnet-profiles", "videos", "reverse-history", "model-catalog", "collage"]) get(panel).hidden = panel !== id;
-  if (gallery) {
+  if (galleryMenu.contains(tab)) {
     galleryMenu.querySelector("[aria-current]")?.removeAttribute("aria-current");
     tab.setAttribute("aria-current", "true");
     const label = tab.textContent.trim();
     const resourceGroup = tab.closest(".gallery-resource-group");
     if (resourceGroup) resourceGroup.open = true;
-    galleryResourceCurrent.textContent = resourceGroup ? label : "";
-    galleryResourceCurrent.hidden = !resourceGroup;
-    galleryCurrent.textContent = resourceGroup ? `${galleryResourceLabel.textContent} · ${label}` : label;
+    const groupLabel = resourceGroup?.querySelector("summary span")?.textContent;
+    galleryResourceCurrent.textContent = groupLabel === galleryResourceLabel.textContent ? label : "";
+    galleryResourceCurrent.hidden = !galleryResourceCurrent.textContent;
+    galleryCurrent.textContent = groupLabel ? `${groupLabel} · ${label}` : label;
     galleryCurrent.hidden = false;
     if (narrowGallery.matches && galleryMenu.open) {
       const moveFocus = galleryMenu.contains(document.activeElement);
@@ -1059,7 +1075,7 @@ function showPanel(id, tab) {
       if (moveFocus) galleryMenuSummary.focus();
     }
   }
-  if (remote) get("remote-workflow").value = id === "settings" ? selected.name : "";
+  get("remote-workflow").value = id === "settings" ? selected?.name ?? "" : "";
 }
 
 const imageReviews = mountImageReviews({
@@ -1927,6 +1943,7 @@ presetPageSelect.addEventListener("change", () => flipPresetPage(Number(presetPa
 get("preset-page-prev").addEventListener("click", () => flipPresetPage(presetPage - 1));
 get("preset-page-next").addEventListener("click", () => flipPresetPage(presetPage + 1));
 presetFilter.addEventListener("change", () => {
+  saveGallerySelection(`preset-group/manage/${presets.account}`, presetFilter.value);
   const indices = matchingPresetIndices();
   if (!indices.includes(presetIndex)) presetIndex = indices[0] ?? -1;
   presetPage = 1;
@@ -1978,8 +1995,9 @@ async function movePreset(from, to) {
   }
 }
 
-function renderPresets(data, index, pageIndex = index) {
-  presetGroupFilter(presetFilter, data.groups, data.account === presets?.account ? presetFilter.value : "");
+function renderPresets(data, index, pageIndex = index, reveal = false) {
+  const savedGroup = readGallerySelection(`preset-group/manage/${data.account}`);
+  presetGroupFilter(presetFilter, data.groups, savedGroup ?? "");
   presets = data;
   const accounts = get("preset-account");
   if (![...accounts.options].some((option) => option.value === data.account)) {
@@ -1993,7 +2011,10 @@ function renderPresets(data, index, pageIndex = index) {
   presetVariants.setRows(data.variants);
   get("preset-path").textContent = `本地文件 · ${data.path}`;
   presetIndex = index;
-  if (pageIndex >= 0 && !inPresetGroup(data.presets[pageIndex], presetFilter.value)) presetFilter.value = "";
+  if (pageIndex >= 0 && !inPresetGroup(data.presets[pageIndex], presetFilter.value)) {
+    if (reveal) presetFilter.value = "";
+    else presetIndex = pageIndex = matchingPresetIndices()[0] ?? -1;
+  }
   presetPage = Math.floor(Math.max(0, matchingPresetIndices().indexOf(pageIndex)) / presetPageSize) + 1;
   fillPreset();
 }
@@ -2020,7 +2041,7 @@ async function openPresetAccount(account, reload = false, identity) {
     const name = account === presets?.account ? presets.presets[presetIndex]?.name : "";
     const index = identity ? data.presets.findIndex((row) => row.id === identity)
       : name ? data.presets.findIndex((row) => row.name === name) : 0;
-    renderPresets(data, data.presets.length ? index : -1);
+    renderPresets(data, data.presets.length ? index : -1, undefined, Boolean(identity));
     if (identity && index < 0) message("这条预设已删除。", true);
     else if (reload) completed("已重新读取提示词预设文件。");
     else message("");
@@ -2119,6 +2140,7 @@ async function savePresetGroup(remove) {
   try {
     const data = await bridge.apiPost("studio/presets", {account, revision, presets: rows, groups: updatedGroups});
     const filter = !previous || presetGroupDefault() === previous ? (name ? `group:${name}` : "ungrouped") : presetFilter.value;
+    saveGallerySelection(`preset-group/manage/${account}`, filter);
     presetGroupFilter(presetFilter, data.groups, filter);
     const index = inPresetGroup(data.presets[presetIndex], filter) ? presetIndex : data.presets.findIndex(row => inPresetGroup(row, filter));
     renderPresets(data, index);
@@ -2340,8 +2362,10 @@ mountModelCatalog({get, bridge, showPanel, workflowTitle, orderWorkflows: orderB
   canOpen: () => studio && !loading && !get("save").disabled});
 
 const queueStates = { queued: "等待中", running: "处理中", completed: "已完成", failed: "失败", cancelled: "已取消" };
+const queuePresetGroupScope = () => `preset-group/task/${get("queue-preset-account").value}`;
 const taskPresets = mountTaskPresets({bridge, select: get("queue-preset"), button: get("queue-preset-picker"),
-  onSelect: showQueuePresetRecommendations});
+  onSelect: showQueuePresetRecommendations, readGroup: () => readGallerySelection(queuePresetGroupScope()),
+  saveGroup: value => saveGallerySelection(queuePresetGroupScope(), value)});
 const queuePresetVariants = mountTaskPresetVariants({
   container: get("queue-preset-variant-field"), modeControl: get("queue-preset-variant-mode"),
   select: get("queue-preset-variant"), positive: get("queue-positive"), negative: get("queue-negative"),
@@ -2452,12 +2476,33 @@ function renderQueueJobs(id, jobs, empty) {
 }
 
 const activeQueueJob = job => job.state === "queued" || job.state === "running";
+const activeQueuePageSize = 6;
+let activeQueuePage = 1;
+
+function renderActiveQueue() {
+  const jobs = queueJobs.filter(activeQueueJob);
+  const pages = Math.max(1, Math.ceil(jobs.length / activeQueuePageSize));
+  activeQueuePage = Math.min(pages, Math.max(1, activeQueuePage));
+  const start = (activeQueuePage - 1) * activeQueuePageSize;
+  renderQueueJobs("queue-active", jobs.slice(start, start + activeQueuePageSize), "当前没有等待或处理中的任务。");
+  get("queue-active-pages").hidden = pages === 1;
+  get("queue-active-page").textContent = `第 ${activeQueuePage} / ${pages} 页`;
+  get("queue-active-prev").disabled = activeQueuePage === 1;
+  get("queue-active-next").disabled = activeQueuePage === pages;
+}
+get("queue-active-prev").onclick = () => { activeQueuePage--; renderActiveQueue(); };
+get("queue-active-next").onclick = () => { activeQueuePage++; renderActiveQueue(); };
+function renderRecentQueue() {
+  if (!get("queue-recent-disclosure").open) return;
+  renderQueueJobs("queue-recent", queueJobs.filter(job => !activeQueueJob(job)).reverse().slice(0, 30), "暂无最近任务。");
+}
+get("queue-recent-disclosure").addEventListener("toggle", renderRecentQueue);
 
 function updateQueueJobs(jobs) {
   queueJobs = jobs;
   get("queue-cancel-all").disabled = !jobs.some(activeQueueJob);
-  renderQueueJobs("queue-active", jobs.filter(activeQueueJob), "当前没有等待或处理中的任务。");
-  renderQueueJobs("queue-recent", jobs.filter(job => !activeQueueJob(job)).reverse().slice(0, 30), "暂无最近任务。");
+  renderActiveQueue();
+  renderRecentQueue();
 }
 
 function showAcceptedJobs(rows) {
@@ -3706,6 +3751,10 @@ function openCreateTask() {
 function openQueue() {
   if (!studio || loading || get("save").disabled || !get("queue").hidden) return;
   showPanel("queue", get("open-queue"));
+  if (matchMedia("(max-width: 710px)").matches) {
+    get("queue-top").scrollIntoView({block: "start", behavior: "instant"});
+    get("queue-open-create").focus({preventScroll: true});
+  }
   message("");
   queueMessage("");
   const qqWorkflows = get("queue-qq-workflow");
@@ -3836,17 +3885,15 @@ get("queue-form").addEventListener("submit", async (event) => {
 setInterval(() => { if (!document.hidden) void refreshQueue(); }, 2500);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) void refreshQueue(); });
 
-if (remote) {
-  get("remote-workflow").hidden = false;
-  get("remote-logout").hidden = false;
-  get("remote-workflow").addEventListener("change", async (event) => {
-    const select = event.target;
-    const workflow = studio.workflows.find((item) => item.name === select.value);
-    const tab = [...get("workflow-list").children].find((item) => item.dataset.name === select.value);
-    if (workflow && tab) await openWorkflow(workflow, tab);
-    select.value = get("settings").hidden ? "" : selected?.name ?? "";
-  });
-}
+get("remote-workflow").hidden = false;
+get("remote-logout").hidden = !remote;
+get("remote-workflow").addEventListener("change", async (event) => {
+  const select = event.target;
+  const workflow = studio?.workflows.find((item) => item.name === select.value);
+  const tab = [...get("workflow-list").children].find((item) => item.dataset.name === select.value);
+  if (workflow && tab) await openWorkflow(workflow, tab);
+  select.value = get("settings").hidden ? "" : selected?.name ?? "";
+});
 
 function encodeReference(file) {
   if (!file?.size) return "";
@@ -3935,7 +3982,6 @@ function syncWorkflowLists() {
     select.append(...orderByWorkflowTabs(select.options, (option) => option.value));
     select.value = value;
   }
-  if (!remote) return;
   const select = get("remote-workflow");
   const value = select.value;
   select.replaceChildren(new Option("选择工作流参数", ""));
@@ -4081,9 +4127,10 @@ window.addEventListener("scroll", fitWorkflowNav, { passive: true });
 window.addEventListener("resize", fitWorkflowNav);
 
 function renderWorkflowTabs() {
-  const controlGallery = get("open-control-gallery");
-  controlGallery.disabled = !studio.input_available;
-  controlGallery.title = studio.input_available ? "" : "当前无法访问 ComfyUI input。";
+  for (const controlGallery of get("gallery-list").querySelectorAll("[data-control-gallery]")) {
+    controlGallery.disabled = !studio.input_available;
+    controlGallery.title = studio.input_available ? "" : "当前无法访问 ComfyUI input。";
+  }
   const list = get("workflow-list");
   list.replaceChildren();
   for (const workflow of studio.workflows) {

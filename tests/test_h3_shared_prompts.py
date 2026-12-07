@@ -65,7 +65,7 @@ class SharedH3Tests(unittest.IsolatedAsyncioTestCase):
     def test_existing_installs_convert_only_the_old_defaults(self):
         cases = {
             "MiniMax_H3_Dual_Continuation_AstrBot": ("46", ("vedio/H3_二采", "最终版万物皆可接续/2采/2采"), "videos/h3_dual/pass_2/h3_dual_pass_2"),
-            "PH3_Image_Edit_AstrBot": ("62", ("PH3", "鸣潮画风测试/wuwa_style", "images/ph3/ph3"), "unevaluate/SFW/ph3_image_edit"),
+            "PH3_Image_Edit_AstrBot": ("62", ("PH3", "鸣潮画风测试/wuwa_style", "images/ph3/ph3"), "animes/unevaluate/SFW/ph3_image_edit"),
         }
         for name, (node, previous, current) in cases.items():
             profile = json.loads((ROOT / "workflows" / f"{name}.json").read_bytes())

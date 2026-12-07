@@ -38,7 +38,7 @@ def canvases(source, name):
         note = top[162]
         section = "\n\n---\n\n## 6. CivitAI Metadata"
         instructions = note["widgets_values"][0].split(section, 1)[0]
-        instructions += "\n\n---\n\n## Saving images\n\nSave Image writes the final PNG to `output/unevaluate/SFW/`."
+        instructions += "\n\n---\n\n## Saving images\n\nSave Image writes the final PNG to `output/real/unevaluate/SFW/`."
         note["widgets_values"][0] = instructions
         if "widgets_values_named" in note:
             note["widgets_values_named"]["text"] = instructions
@@ -57,11 +57,11 @@ def canvases(source, name):
         top[44]["widgets_values"] = ["", "image"]
         top[44]["title"] = "参考图 · 图像转提示词"
         top[46]["widgets_values"] = [""]
-        top[158]["widgets_values"] = ["unevaluate/SFW/krea2_t2i"]
+        top[158]["widgets_values"] = ["real/unevaluate/SFW/krea2_t2i"]
         top[158]["mode"] = 0
     else:
         top[868]["widgets_values"][0] = ""
-        top[732]["widgets_values"] = ["unevaluate/SFW/krea2_moody_4k_hd"]
+        top[732]["widgets_values"] = ["real/unevaluate/SFW/krea2_moody_4k_hd"]
         top[739]["widgets_values"] = ["natural skin texture, preserve facial identity and lighting"]
         top[730]["widgets_values"] = ["restore fine detail inside the mask, preserve the original lighting"]
     return canvas
@@ -143,7 +143,7 @@ def main():
         canvas, profile, workflow = export(json.loads((args.source / filename).read_bytes()), name, schemas)
         seed_field = workflow.seeds[0]
         graph, _ = workflow.prepare(
-            "A rainy street reflected in the window of a quiet café.", image_folder="unevaluate/SFW",
+            "A rainy street reflected in the window of a quiet café.", image_folder="real/unevaluate/SFW",
             image_prefix=workflow_slug(name),
             seed=workflow.graph[seed_field.node]["inputs"][seed_field.name],
         )

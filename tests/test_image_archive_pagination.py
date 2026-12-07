@@ -29,7 +29,7 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.review.initialize()
         source = root / "original.png"
         Image.new("RGB", (1, 1)).save(source)
-        manual = self.review.root / "unevaluate" / "SFW" / "manual.png"
+        manual = self.review.root / "animes/unevaluate" / "SFW" / "manual.png"
         manual.write_bytes(source.read_bytes())
         os.utime(manual, (300, 300))
 
@@ -62,8 +62,33 @@ class ImageReviewPaginationTests(unittest.TestCase):
             "lora_name": lora["name"], "strength_model": lora["model"], "strength_clip": lora["clip"], **links,
         }}
 
+    def test_gallery_upgrade_preserves_manual_identity_and_routes_real_images(self):
+        root = self.review.root.parent / "previous-layout"
+        previous = root / "favourite" / "SFW" / "old.png"
+        previous.parent.mkdir(parents=True)
+        Image.new("RGB", (2, 3), "red").save(previous)
+        reviews = ImageReviews(root.parent / "previous-index", root, None)
+        identity = reviews.gallery("", 1)["images"][0]["id"]
+        self.assertEqual(reviews.initialize(), [])
+        self.assertTrue((root / "animes/favourite/SFW/old.png").is_file())
+        self.assertFalse(previous.exists())
+        self.assertEqual(reviews.gallery("", 1)["images"][0]["id"], identity)
+        reviews.rate(identity, "real/unevaluate", source="favourite")
+        source = root.parent / "original.png"
+        reviews.remember(self.new_id, "owner", "Krea2_T2I_AstrBot", "NSFW", [source], [None])
+        reviews.remember(self.legacy_id, "owner", "Anima_T2I_AstrBot", "SFW", [source], [None])
+        controls = [{"asset_id": "c" * 64, "created": 0, "state": "unevaluated"}]
+        rows = reviews.review_queue(controls, "", 1)["images"]
+        self.assertEqual(rows[0]["family"], "control")
+        self.assertEqual({row["family"] for row in rows}, {"control", "animes", "real"})
+        result = reviews.review_queue(controls, "", 1, family="real")
+        self.assertEqual(result["total"], 2)
+        self.assertEqual(reviews.pending_folder("NSFW", "Krea2_T2I_AstrBot"), "real/unevaluate/NSFW")
+        reviews.rate(f"{self.new_id}:1", "real/favourite", source="real/unevaluate")
+        self.assertEqual(reviews.delivery_path(f"{self.new_id}:1", 8192).parent, root / "real/favourite/NSFW")
+
     def test_png_thumbnails_preserve_transparency_and_rebuild_legacy_color_key(self):
-        folder = self.review.root / "pass" / "SFW"
+        folder = self.review.root / "animes/pass" / "SFW"
         folder.mkdir(parents=True, exist_ok=True)
         transparent = Image.new("RGBA", (600, 200), "white")
         transparent.paste((0, 0, 0, 0), (0, 0, 300, 200))
@@ -181,7 +206,7 @@ class ImageReviewPaginationTests(unittest.TestCase):
         record = self.review._record(self.new_id)
         relative = f"SFW/{record['files'][0]}"
         self.review.rate(identity, characters)
-        self.assertFalse((self.review.root / "unevaluate" / relative).exists())
+        self.assertFalse((self.review.root / "animes/unevaluate" / relative).exists())
         self.assertTrue((self.review.root / characters / relative).is_file())
         result = self.review.gallery("SFW", 1, state=characters)["images"]
         self.assertEqual([row["id"] for row in result], [identity])
@@ -189,7 +214,7 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.assertFalse((self.review.root / characters / relative).exists())
         self.assertEqual(self.review.gallery("SFW", 1, state=environments)["images"][0]["id"], identity)
         self.review.rate(identity, "favourite", source=environments)
-        self.assertTrue((self.review.root / "favourite" / relative).is_file())
+        self.assertTrue((self.review.root / "animes/favourite" / relative).is_file())
         manual = next(job["images"][0] for job in self.review.pending(10)["jobs"] if job["workflow"] == "手动添加")
         self.review.rate(manual["id"], other)
         item = self.review.gallery("SFW", 1, state=other)["images"][0]
@@ -209,7 +234,7 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.assertEqual(self.review.details(identity, "favourite")["rating"], "NSFW")
 
     def test_saved_images_restore_gallery_details_from_the_file_alone(self):
-        original = self.review.root / "unevaluate" / "NSFW" / "original.png"
+        original = self.review.root / "animes/unevaluate" / "NSFW" / "original.png"
         cache = self.review.root / "cache.png"
         width, height = 12, 14
         info = PngImagePlugin.PngInfo()
@@ -252,7 +277,7 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.assertEqual(self.review.remember(identity, "owner", "demo", "NSFW", [cache], [original],
                                              metadata={"seed": seed, "loras": [loras]}, portable=[portable]), [])
         self.assertFalse(original.exists())
-        path, = list((self.review.root / "unevaluate" / "NSFW").glob("demo__*"))
+        path, = list((self.review.root / "animes/unevaluate" / "NSFW").glob("demo__*"))
         self.assertEqual(path.read_bytes(), cache.read_bytes())
         with Image.open(path) as image:
             self.assertEqual(image.getpixel((0, 0)), (11, 22, 33, 44))
@@ -305,7 +330,7 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.assertEqual(self.review.details(one, "favourite"), before)
         manual = next(job["images"][0] for job in self.review.pending(10)["jobs"] if job["workflow"] == "手动添加")
         self.review.reclassify(manual["id"], "unevaluate", "NSFW")
-        self.assertTrue((self.review.root / "unevaluate/NSFW/manual.png").is_file())
+        self.assertTrue((self.review.root / "animes/unevaluate/NSFW/manual.png").is_file())
 
     def test_replay_legacy_output_resolves_image_slot_and_rejects_ambiguous_history(self):
         graph = {key: {"class_type": "SaveImage", "inputs": {}} for key in ("a", "b")}
@@ -323,14 +348,14 @@ class ImageReviewPaginationTests(unittest.TestCase):
         identity = "e" * 32
         workflow = "Advanced_Gemma_V40_AstrBot"
         prefix = self.review.filename_prefix(workflow, identity)
-        folder = self.review.root / "unevaluate/SFW"
+        folder = self.review.root / "animes/unevaluate/SFW"
         source = folder / f"{prefix}_00001_.png"
         content = (folder / "manual.png").read_bytes()
         source.write_bytes(content)
         os.utime(source, (800, 800))
         unfinished = folder / f"{prefix}_00002_.png"
         unfinished.write_bytes(content[:30])
-        other_folder = self.review.root / "unevaluate/NSFW" / source.name
+        other_folder = self.review.root / "animes/unevaluate/NSFW" / source.name
         other_folder.write_bytes(content)
         trace = self.review.metadata_dir / f"{identity}.json"
         data = {
@@ -370,7 +395,7 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.assertTrue(other_folder.is_file())
 
     def test_image_details_sort_and_inherited_filters_keep_separate_generation(self):
-        source = self.review.root / "unevaluate/SFW/manual.png"
+        source = self.review.root / "animes/unevaluate/SFW/manual.png"
         identity = "d" * 32
         ref = self.review._source_info({"id": f"{self.new_id}:1"})
         ref["generation"]["preset"] = {"name": "Base preset"}
@@ -403,7 +428,7 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.assertEqual(self.review.gallery("", 1)["total"], 0)
 
     def test_preset_filter_matches_same_name_across_ids_and_history(self):
-        source = self.review.root / "unevaluate/SFW/manual.png"
+        source = self.review.root / "animes/unevaluate/SFW/manual.png"
         shared = "Shared preset"
         for key, preset in (("d", {"name": shared, "account": "one", "id": "123"}),
                             ("e", {"name": shared, "account": "two", "id": "456"}),
@@ -418,10 +443,10 @@ class ImageReviewPaginationTests(unittest.TestCase):
     def test_old_task_folders_migrate_across_states_without_changing_image_ids(self):
         job = "c" * 32
         old_dir = f"NSFW/scene/{job}"
-        pixels = (self.review.root / "unevaluate" / "SFW" / "manual.png").read_bytes()
+        pixels = (self.review.root / "animes/unevaluate" / "SFW" / "manual.png").read_bytes()
         digest = hashlib.sha256(pixels).hexdigest()
         for state, name in (("favourite", "0001.png"), ("unevaluate", "0002.png")):
-            folder = self.review.root / state / old_dir
+            folder = self.review._path(state) / old_dir
             folder.mkdir(parents=True)
             (folder / name).write_bytes(pixels)
         self.review._write_record(job, {
@@ -430,7 +455,7 @@ class ImageReviewPaginationTests(unittest.TestCase):
             "owner": "owner", "workflow": "Anima_T2I_AstrBot", "created": 20,
             "generation": {"seed": 42, "loras": [[self.lora_a], []]},
         })
-        orphan = self.review.root / "pass" / "SFW" / ("d" * 32) / "incomplete.png"
+        orphan = self.review.root / "animes/pass" / "SFW" / ("d" * 32) / "incomplete.png"
         orphan.parent.mkdir()
         orphan.write_bytes(pixels)
         self.assertEqual(self.review.migrate_legacy_layout(), [])
@@ -438,8 +463,8 @@ class ImageReviewPaginationTests(unittest.TestCase):
         self.assertFalse(orphan.exists())
         self.assertEqual([p.read_bytes() for p in orphan.parent.parent.glob("legacy_*.png")], [pixels])
         for state, index in (("favourite", 1), ("unevaluate", 2)):
-            self.assertFalse((self.review.root / state / old_dir).exists())
-            path = self.review.root / state / "NSFW" / "scene" / f"anima_t2i__{job}_{index:04}.png"
+            self.assertFalse((self.review._path(state) / old_dir).exists())
+            path = self.review._path(state) / "NSFW" / "scene" / f"anima_t2i__{job}_{index:04}.png"
             self.assertEqual(path.read_bytes(), pixels)
             self.assertEqual(self.review.read(f"{job}:{index}", True, 4096, state=state)[1], pixels)
         row = self.review.gallery("NSFW", 1)["images"][0]
@@ -448,14 +473,14 @@ class ImageReviewPaginationTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkflowError, "管理员私聊"):
             self.review.favorite_qq(job[:8], 2, "owner", False, False)
         self.review.rate(f"{job}:2", "pass")
-        self.assertTrue((self.review.root / "pass" / "NSFW" / "scene" / f"anima_t2i__{job}_0002.png").is_file())
+        self.assertTrue((self.review.root / "animes/pass" / "NSFW" / "scene" / f"anima_t2i__{job}_0002.png").is_file())
 
     def test_migration_conflict_keeps_entire_legacy_task_and_retries(self):
         job = "e" * 32
-        root = self.review.root / "favourite" / "SFW"
+        root = self.review.root / "animes/favourite" / "SFW"
         original = root / job
         original.mkdir()
-        pixels = (self.review.root / "unevaluate" / "SFW" / "manual.png").read_bytes()
+        pixels = (self.review.root / "animes/unevaluate" / "SFW" / "manual.png").read_bytes()
         digest = hashlib.sha256(pixels).hexdigest()
         names = ["0001.png", "0002.png"]
         for name in names:

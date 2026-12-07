@@ -30,6 +30,10 @@ class GalleryPageTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await call(selection, method="POST")).status_code, 200)
             other = {"key": "comfy-gallery-selection:lora-preview", "selection": "images/hd"}
             self.assertEqual((await call(other, method="POST")).status_code, 200)
+            group = {"key": "comfy-gallery-selection:preset-group/task/bot:1", "selection": "group:fix"}
+            self.assertEqual((await call(group, method="POST")).status_code, 200)
+            self.assertEqual(json.loads((await call()).body)["selections"][group["key"]], "group:fix")
+            self.assertEqual((await call({**group, "selection": ""}, method="POST")).status_code, 200)
             order = {"key": "comfy-gallery-selection:image-sort/video_resources/characters", "selection": "custom"}
             self.assertEqual((await call(order, method="POST")).status_code, 200)
             self.assertEqual((await call({**order, "selection": "other"}, method="POST")).status_code, 400)
@@ -43,4 +47,4 @@ class GalleryPageTests(unittest.IsolatedAsyncioTestCase):
             studio.service = SimpleNamespace(data_dir=Path(folder), state_lock=asyncio.Lock())
             saved = json.loads((await call()).body)
             self.assertEqual(saved["pages"], {key: 3})
-            self.assertEqual(saved["selections"], {item["key"]: item["selection"] for item in (selection, other, order)})
+            self.assertEqual(saved["selections"], {item["key"]: item["selection"] for item in (selection, other, order, {**group, "selection": ""})})

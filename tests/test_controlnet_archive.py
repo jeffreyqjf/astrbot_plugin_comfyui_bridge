@@ -43,6 +43,18 @@ class ControlNetArchiveTests(unittest.TestCase):
             source_sha256="b" * 64, preprocessor={"name": "DepthAnything", "resolution": 640},
         )
 
+    def test_moves_legacy_artifacts_to_output_without_changing_ids(self):
+        asset = self.record()
+        identity = asset["asset_id"]
+        output = self.root / "output"
+        archive = ControlNetArchive(self.input_root, self.data_root, output_root=output)
+        self.assertFalse((self.input_root / "my_input").exists())
+        self.assertTrue((output / "controlnet/unevaluated" / f"{identity}.png").is_file())
+        self.assertEqual(archive.pending_assets()[0]["asset_id"], identity)
+        self.assertEqual(archive.read(identity, original=True)[1], self.data)
+        archive.rate(identity, "favourite")
+        self.assertTrue((output / "controlnet/favourite" / f"{identity}.png").is_file())
+
     def test_rename_rate_delete_keep_id_and_protect_files(self):
         asset = self.record()
         key = asset["asset_id"]

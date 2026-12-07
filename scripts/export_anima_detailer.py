@@ -29,8 +29,8 @@ def build(source, schemas):
     output.update(
         type="SaveImage",
         title="Save Image · AstrBot",
-        widgets_values=["unevaluate/SFW/anima_detailer"],
-        widgets_values_named={"filename_prefix": "unevaluate/SFW/anima_detailer"},
+        widgets_values=["animes/unevaluate/SFW/anima_detailer"],
+        widgets_values_named={"filename_prefix": "animes/unevaluate/SFW/anima_detailer"},
         outputs=[],
         properties={"Node name for S&R": "SaveImage"},
     )

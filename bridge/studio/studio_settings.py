@@ -31,6 +31,7 @@ from ..image_archive import (
     GALLERY_STATES,
     IMAGE_FILTERS,
     MANUAL_ID,
+    PENDING_STATES,
     REVIEW_RATINGS,
     REVIEW_STATES,
 )
@@ -562,6 +563,8 @@ class StudioSettings:
                     choices = images
                 elif scope.startswith("image-sort/") and scope.removeprefix("image-sort/") in REVIEW_STATES:
                     choices = ("oldest", "newest", "custom")
+                elif scope.startswith(("preset-group/manage/", "preset-group/task/")):
+                    choices = ("", "ungrouped", value) if isinstance(value, str) and value.startswith("group:") and 6 < len(value) <= 70 else ("", "ungrouped")
                 else:
                     choices = ()
                 if value not in choices or "page" in data:
@@ -1051,7 +1054,7 @@ class StudioSettings:
     def _workflow_summary(self, workflow, *, profile=None):
         return {
             **workflow.describe(),
-            "output_location": workflow.output_location(self.service.image_reviews.pending_folder(self.service.archive.default_folder)),
+            "output_location": workflow.output_location(self.service.image_reviews.pending_folder(self.service.archive.default_folder, workflow.name)),
             "task_inputs": self.task_inputs(workflow, profile=profile),
             **({"supports_reference": "5" in workflow.active} if workflow.name in H3_WORKFLOWS else {}),
             "sweep_lora_family": workflow.sweep_lora_family,
@@ -1715,7 +1718,8 @@ class StudioSettings:
         return video_tool_workflow(workflow.name, graph, settings, mapping, media=selected, depth_method=method)
 
     def _control_archive(self):
-        return ControlNetArchive(self.input_library.root(), self.service.data_dir, self.service.client.max_image_bytes)
+        return ControlNetArchive(self.input_library.root(), self.service.data_dir, self.service.client.max_image_bytes,
+                                 output_root=self.service.image_reviews.root)
 
     def _read_controlnet_profiles(self):
         path = self.controlnet_profiles_path
@@ -2485,11 +2489,21 @@ class StudioSettings:
             include_sources = request.query.get("include_sources") == "1"
             group_sources = request.query.get("group_sources") == "1"
             sort = request.query.get("sort")
-            if (state not in REVIEW_STATES or rating not in ("", *REVIEW_RATINGS)
+            family = request.query.get("family", "")
+            if (state not in (*REVIEW_STATES, "review") or rating not in ("", *REVIEW_RATINGS)
+                    or family not in ("", "animes", "real", "control")
                     or lora_match not in ("any", "all") or sort not in (None, *GALLERY_SORT_MODES)):
                 raise WorkflowError("图片列表参数无效。")
             if request.query.get("facets") == "1":
-                facets = await asyncio.to_thread(review.filter_options, state, rating, include_sources=include_sources and not group_sources)
+                if state == "review":
+                    facets = {key: {} for key in IMAGE_FILTERS}
+                    for source, label in zip(PENDING_STATES, ("animes", "real"), strict=True):
+                        if not family or family == label:
+                            options = await asyncio.to_thread(review.filter_options, source, rating)
+                            for key in facets:
+                                facets[key].update(options[key])
+                else:
+                    facets = await asyncio.to_thread(review.filter_options, state, rating, include_sources=include_sources and not group_sources)
                 missing = {"preset": "未使用预设 / 无记录", "workflow": "未记录工作流",
                            "config": "未使用工作流配置 / 无记录", "lora": "未使用 LoRA / 无记录"}
                 return json_response({"facets": {
@@ -2503,7 +2517,19 @@ class StudioSettings:
             if page is not None and not re.fullmatch(r"[1-9][0-9]{0,6}", page):
                 raise WorkflowError("图片列表参数无效。")
             page = int(page) if page is not None else None
-            if state == "unevaluate" and sort != "custom":
+            if state == "review":
+                def combined():
+                    controls = []
+                    if not filters and not rating and family in ("", "control"):
+                        try:
+                            controls = self._control_archive().pending_assets()
+                        except InputUnavailable:
+                            pass
+                    return review.review_queue(controls, rating, page or 1, family=family, filters=filters,
+                                               lora_match=lora_match, sort=sort)
+
+                result = await asyncio.to_thread(combined)
+            elif state == "unevaluate" and sort != "custom" and request.query.get("flat") != "1":
                 limit = number(self.service.config, "review_task_limit", 5, 1, 50)
                 result = await asyncio.to_thread(review.pending, limit, filters=filters, page=page, lora_match=lora_match, sort=sort)
             else:
@@ -2765,7 +2791,8 @@ class StudioSettings:
                     if job.task and not job.task.done()]
         return await asyncio.to_thread(
             self.service.reference_images.unused, self.service.data_dir, self.service.local_workspace,
-            self.service.image_reviews.root, REVIEW_STATES, blobs=(json.dumps(queue).encode(), json.dumps(accepted).encode()),
+            self.service.image_reviews.root, self.service.image_reviews.physical_states(),
+            blobs=(json.dumps(queue).encode(), json.dumps(accepted).encode()),
         )
 
     async def _run_image_storage(self, action):
@@ -2777,7 +2804,7 @@ class StudioSettings:
         self.image_storage_plan = None
         try:
             if action == "scan":
-                groups, aliases = await asyncio.to_thread(assets.scan_uploads, reviews.root, REVIEW_STATES)
+                groups, aliases = await asyncio.to_thread(assets.scan_uploads, reviews.root, reviews.physical_states())
                 snapshots = await asyncio.to_thread(reviews.legacy_refinement_snapshots, limit)
                 try:
                     unused = await self._unused_reference_images()
@@ -3463,7 +3490,7 @@ class StudioSettings:
             "revision": revision,
             "parameter_layout": read_parameter_layout(settings),
             "workflow": workflow.name,
-            "output_location": workflow.output_location(self.service.image_reviews.pending_folder(self.service.archive.default_folder)),
+            "output_location": workflow.output_location(self.service.image_reviews.pending_folder(self.service.archive.default_folder, workflow.name)),
             "short_name": self.service.workflow_short_name(workflow.name),
             "kind": "auto_image" if workflow.name == AIO_WORKFLOW else workflow.kind,
             "branches": self._workflow_branches(settings, workflow, raw_graph),

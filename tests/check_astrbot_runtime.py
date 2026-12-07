@@ -385,7 +385,7 @@ async def check_h3_toolbox(instance):
                 assert graph["21"]["inputs"]["seconds"] == values.get("settings", {}).get("seconds", 6)
             else:
                 assert graph["24"]["inputs"]["value"] == positive
-                assert graph["62"]["inputs"]["filename_prefix"] == f"unevaluate/SFW/ph3_image_edit__{job.id}"
+                assert graph["62"]["inputs"]["filename_prefix"] == f"animes/unevaluate/SFW/ph3_image_edit__{job.id}"
                 assert json.loads(graph["65"]["inputs"]["media_files"])[0]["filename"] == "fixture.png"
         assert service.workflows[dual].graph["21"]["inputs"]["seconds"] == 6
         assert service.workflows[ph3].graph["65"]["inputs"]["media_files"] == "[]"
@@ -1008,7 +1008,7 @@ async def check_gallery_export(instance, root):
     for control_type in ("canny", "depth"):
         page = control_archive.list("unevaluated", 1, 1, control_type=control_type)
         assert page["total"] == 1 and page["assets"][0]["type"] == control_type
-    (reviews.root / "pass" / "NSFW" / "自定义" / "原图.png").unlink()
+    (reviews.root / "animes/pass" / "NSFW" / "自定义" / "原图.png").unlink()
     assert (await export("images", "pass")).status_code == 400
 
     async def batch(data, username="test"):

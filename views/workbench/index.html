@@ -26,6 +26,8 @@
       </form>
     </section>
     <div class="workspace" id="workspace">
+      <button type="button" id="management-toggle" class="mobile-management-toggle" aria-controls="management-list" aria-expanded="false">☰ 管理</button>
+      <button type="button" id="management-backdrop" aria-label="关闭管理菜单" hidden></button>
       <aside class="workflow-nav" aria-label="工作流导航">
         <p class="nav-label">工作流</p>
         <select id="remote-workflow" aria-label="选择工作流" hidden></select>
@@ -42,6 +44,7 @@
           <button type="button" id="open-reverse-history" class="workflow-tab" aria-controls="reverse-history">反推记录</button>
           <button type="button" id="open-model-catalog" class="workflow-tab" aria-controls="model-catalog">模型配置指南</button>
           <button type="button" id="open-galleries" class="workflow-tab" aria-controls="gallery-workspace">图集</button>
+          <button type="button" id="open-pending-reviews" class="workflow-tab" aria-controls="image-review">待评价图片</button>
           <button type="button" id="open-collage" class="workflow-tab" aria-controls="collage">拼图</button>
           <button type="button" id="open-controlnet-profiles" class="workflow-tab" aria-controls="controlnet-profiles">ControlNet 配置</button>
           <button type="button" id="open-create-task" class="workflow-tab" aria-controls="create-task">新建任务</button>
@@ -515,16 +518,24 @@
             <h2>图集</h2>
             <label class="field">要导出的图集
               <select id="export-gallery-selection">
-                <optgroup label="生成图">
-                  <option value="images/favourite">收藏图集</option>
-                  <option value="images/pass">Pass 图集</option>
-                  <option value="images/hd">高清图集</option>
+                <optgroup label="Animes">
+                  <option value="images/unevaluate">Animes · 待评价</option>
+                  <option value="images/favourite">Animes · 收藏</option>
+                  <option value="images/pass">Animes · Pass</option>
+                  <option value="images/hd">Animes · 高清</option>
+                </optgroup>
+                <optgroup label="Real">
+                  <option value="images/real/unevaluate">Real · 待评价</option>
+                  <option value="images/real/favourite">Real · 收藏</option>
+                  <option value="images/real/pass">Real · Pass</option>
+                  <option value="images/real/hd">Real · 高清</option>
+                </optgroup>
+                <optgroup label="其他图集">
                   <option value="images/repair">待修复图集</option>
                   <option value="images/video_resources/characters">视频资源 · 人物</option>
                   <option value="images/video_resources/character_sheets">人物四视图</option>
                   <option value="images/video_resources/environments">视频资源 · 环境</option>
                   <option value="images/video_resources/other">视频资源 · 其他</option>
-                  <option value="images/unevaluate">待评价图片</option>
                 </optgroup>
                 <optgroup label="控制图">
                   <option value="controls/favourite">收藏控制图</option>
@@ -546,12 +557,33 @@
               <div class="gallery-group" role="group" aria-labelledby="gallery-images-label">
                 <p id="gallery-images-label" class="gallery-group-label">图片</p>
                 <div class="gallery-image-options">
-                  <button type="button" id="open-image-review" aria-controls="image-review">待评价图片</button>
-                  <button type="button" id="open-image-gallery" aria-controls="image-gallery">收藏图集</button>
-                  <button type="button" id="open-pass-gallery" aria-controls="image-gallery">Pass 图集</button>
-                  <button type="button" id="open-hd-gallery" aria-controls="image-gallery">高清图集</button>
+                  <details class="gallery-resource-group" open>
+                    <summary><span>Animes</span></summary>
+                    <div class="gallery-resource-options">
+                      <button type="button" id="open-image-review" data-image-gallery="unevaluate">待评价</button>
+                      <button type="button" id="open-image-gallery" data-image-gallery="favourite">收藏</button>
+                      <button type="button" id="open-pass-gallery" data-image-gallery="pass">Pass</button>
+                      <button type="button" id="open-hd-gallery" data-image-gallery="hd">高清</button>
+                    </div>
+                  </details>
+                  <details class="gallery-resource-group">
+                    <summary><span>Real</span></summary>
+                    <div class="gallery-resource-options">
+                      <button type="button" data-image-gallery="real/unevaluate">待评价</button>
+                      <button type="button" data-image-gallery="real/favourite">收藏</button>
+                      <button type="button" data-image-gallery="real/pass">Pass</button>
+                      <button type="button" data-image-gallery="real/hd">高清</button>
+                    </div>
+                  </details>
                   <button type="button" id="open-repair-gallery" aria-controls="image-gallery">待修复图集</button>
-                  <button type="button" id="open-control-gallery" aria-controls="control-gallery">控制图集</button>
+                  <details class="gallery-resource-group">
+                    <summary><span>控制图集</span></summary>
+                    <div class="gallery-resource-options">
+                      <button type="button" id="open-control-gallery" data-control-gallery="unevaluated">待评价</button>
+                      <button type="button" data-control-gallery="favourite">收藏</button>
+                      <button type="button" data-control-gallery="pass">Pass</button>
+                    </div>
+                  </details>
                 </div>
               </div>
               <div class="gallery-group" role="group" aria-labelledby="gallery-videos-label">
@@ -576,7 +608,9 @@
             <div id="image-review" hidden>
               <div class="panel-heading image-gallery-heading">
                 <div><h2>待评价图片</h2><small id="image-review-count"></small></div>
-                <label class="field">排序<select id="image-review-sort"><option value="oldest">最早优先</option><option value="newest">最新优先</option><option value="custom">自定义排序</option></select></label>
+                <label class="field">来源<select id="image-review-family"><option value="">全部</option><option value="animes">Animes</option><option value="real">Real</option><option value="control">控制图</option></select></label>
+                <label class="field">排序<select id="image-review-sort"><option value="oldest">最早优先</option><option value="newest">最新优先</option></select></label>
+                <button type="button" id="observe-image-review">观赏</button>
                 <button type="button" class="nsfw-global-toggle">显示全部 NSFW</button>
                 <button type="button" id="image-review-refresh">刷新</button>
               </div>
@@ -649,6 +683,7 @@
                 </label>
               </div>
               <div class="row-actions image-gallery-toolbar">
+                <button type="button" id="observe-image-gallery">观赏</button>
                 <div id="image-gallery-filter-slot"></div>
                 <label class="field">排序<select id="image-gallery-sort"><option value="newest">最新优先</option><option value="oldest">最早优先</option><option value="custom">自定义排序</option></select></label>
                 <button type="button" id="image-gallery-thumbnails">生成缺失缩略图</button>
@@ -678,6 +713,7 @@
             <div id="control-gallery" hidden>
               <div class="panel-heading">
                 <h2>控制图集</h2>
+                <button type="button" id="observe-control-gallery">观赏</button>
                 <button type="button" id="control-gallery-refresh">刷新</button>
               </div>
               <label class="field queue-mode">状态
@@ -692,6 +728,20 @@
             </div>
           </div>
         </section>
+        <dialog id="gallery-viewer" aria-label="图集观赏">
+          <div id="gallery-viewer-media"><img id="gallery-viewer-image" alt="" draggable="false" hidden></div>
+          <div class="gallery-viewer-toolbar">
+            <button type="button" id="gallery-viewer-out" aria-label="缩小">−</button>
+            <button type="button" id="gallery-viewer-reset" aria-label="恢复适屏">适屏</button>
+            <button type="button" id="gallery-viewer-in" aria-label="放大">＋</button>
+            <button type="button" id="gallery-viewer-rotate" aria-pressed="false">横屏</button>
+            <button type="button" id="gallery-viewer-close" aria-label="关闭观赏" autofocus>×</button>
+          </div>
+          <button type="button" id="gallery-viewer-prev" class="gallery-viewer-edge" aria-label="上一张">‹</button>
+          <button type="button" id="gallery-viewer-next" class="gallery-viewer-edge" aria-label="下一张">›</button>
+          <output id="gallery-viewer-position" aria-live="polite"></output>
+          <p id="gallery-viewer-status" role="status"></p>
+        </dialog>
         <template id="image-page-controls">
           <button type="button" data-page-step="-1" disabled>上一页</button>
           <div class="image-page-numbers" data-page-numbers></div>
@@ -1075,7 +1125,7 @@
           </section>
         </div>
         <div id="queue" hidden>
-          <div class="panel-heading">
+          <div class="panel-heading queue-top" id="queue-top">
             <h2>任务队列</h2>
             <div class="row-actions">
               <button type="button" id="queue-open-create" class="primary">新建任务</button>
@@ -1084,10 +1134,11 @@
             </div>
           </div>
           <p id="queue-status" role="status" aria-live="polite"></p>
-          <section>
-            <h2 id="queue-summary" aria-live="polite">当前队列</h2>
+          <details class="compact-disclosure" open>
+            <summary><strong id="queue-summary" aria-live="polite">当前队列</strong></summary>
             <div id="queue-active"></div>
-          </section>
+            <nav id="queue-active-pages" class="image-pages" aria-label="当前队列分页" hidden><button type="button" id="queue-active-prev">上一页</button><span id="queue-active-page"></span><button type="button" id="queue-active-next">下一页</button></nav>
+          </details>
           <details class="compact-disclosure">
             <summary><strong>QQ 任务等待提醒</strong></summary>
             <p class="section-note">从 ComfyUI 接收任务后计时。到时发送 QQ 提醒，完成后自动回传。</p>
@@ -1103,10 +1154,10 @@
               <footer><button type="submit" class="primary" id="queue-qq-timeout-save" disabled>保存提醒时间</button></footer>
             </form>
           </details>
-          <section>
-            <h2>最近任务</h2>
+          <details id="queue-recent-disclosure" class="compact-disclosure">
+            <summary><strong>最近任务</strong></summary>
             <div id="queue-recent"></div>
-          </section>
+          </details>
           </div>
           <section id="collage" hidden aria-labelledby="collage-title">
             <div class="panel-heading">
@@ -1202,16 +1253,24 @@
             <div class="task-resource-toolbar">
               <label class="field" id="task-resource-gallery-field" hidden>图集
                 <select id="task-resource-gallery">
-                  <optgroup label="生成图">
-                    <option value="images/favourite">收藏图集</option>
-                    <option value="images/pass">Pass 图集</option>
-                    <option value="images/hd">高清图集</option>
+                  <optgroup label="Animes">
+                    <option value="images/unevaluate">Animes · 待评价</option>
+                    <option value="images/favourite">Animes · 收藏</option>
+                    <option value="images/pass">Animes · Pass</option>
+                    <option value="images/hd">Animes · 高清</option>
+                  </optgroup>
+                  <optgroup label="Real">
+                    <option value="images/real/unevaluate">Real · 待评价</option>
+                    <option value="images/real/favourite">Real · 收藏</option>
+                    <option value="images/real/pass">Real · Pass</option>
+                    <option value="images/real/hd">Real · 高清</option>
+                  </optgroup>
+                  <optgroup label="其他图集">
                     <option value="images/repair">待修复图集</option>
                     <option value="images/video_resources/characters">视频资源 · 人物</option>
-                  <option value="images/video_resources/character_sheets">人物四视图</option>
+                    <option value="images/video_resources/character_sheets">人物四视图</option>
                     <option value="images/video_resources/environments">视频资源 · 环境</option>
                     <option value="images/video_resources/other">视频资源 · 其他</option>
-                    <option value="images/unevaluate">待评价图片</option>
                   </optgroup>
                   <optgroup label="控制图 · 直接使用" id="task-resource-control-galleries">
                     <option value="controls/favourite">收藏控制图</option>

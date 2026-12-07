@@ -272,7 +272,7 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
         for node in ("0", "33", "34", "44", "121", "123", "163", "165", "171", "172", "178"):
             self.assertEqual(client.prompt[node], original[node])
         prefix = client.prompt["501"]["inputs"]["filename_prefix"]
-        self.assertTrue(prefix.startswith("unevaluate/SFW/"))
+        self.assertTrue(prefix.startswith("animes/unevaluate/SFW/"))
         self.assertIn(job_id, prefix)
         copied = service.image_reviews._record(job_id)["generation"]
         self.assertEqual(copied["seed"], trace["seed"])

@@ -1,6 +1,6 @@
 # AstrBot ComfyUI Bridge 配置说明
 
-适用插件 v7.0.1。表中的工作流节点和参数以随包 API 图为基准。插件面板的全局配置、工作台里的工作流参数、QQ 会话设置是不同层级。在本机保存后以实际值为准。
+适用插件 v7.1.0。表中的工作流节点和参数以随包 API 图为基准。插件面板的全局配置、工作台里的工作流参数、QQ 会话设置是不同层级。在本机保存后以实际值为准。
 
 Krea 2 的分支、模型、蒙版、分辨率与保存设置见 [Krea 2 使用说明](KREA2.md)。
 
@@ -32,7 +32,7 @@ Krea 2 的分支、模型、蒙版、分辨率与保存设置见 [Krea 2 使用�
 | 认证令牌 | `api_token` | 空 | 填写后通过 `Authorization: Bearer …` 发给 ComfyUI 或其反向代理。普通本机服务可留空。 |
 | 默认工作流名称 | `default_workflow` | `Anima_T2I_AstrBot` | 没有显式指定、且当前用户在当前会话没有有效选择时使用。默认 Anima 无图走 T2I，有附图或引用图走 I2I AIO。名称使用 JSON 文件名主体。源码在配置键完全缺失时会回退到 `SDXL_Turbo_T2I_AstrBot`。 |
 | Anima 画布所在的 ComfyUI 目录 | `anima_workspace` | `G:\ComfyUI` | AstrBot 所在机器可访问的 ComfyUI 目录。用于读取 Anima 画布并调用该目录的 Python 导出分支，也用于扫描 Anima LoRA、检查本地反推和增强模型。此路径与上面的 API 地址分别配置。 |
-| ComfyUI input 目录 | `comfyui_input_directory` | 留空 | 同机 ComfyUI 默认使用工作目录下的 `input`。若启动时覆盖了输入目录，填写实际绝对路径。工作台用它浏览原目录、预览图片和保存 `my_input` 控制图。 |
+| ComfyUI input 目录 | `comfyui_input_directory` | 留空 | 同机 ComfyUI 默认使用工作目录下的 `input`。若启动时覆盖了输入目录，填写实际绝对路径。工作台用它浏览输入素材、预览图片和定位升级前的控制图。 |
 | 旧版归档与视频收藏文件夹路径 | `favorites_directory` | 空 | 留空使用本机 ComfyUI 的 `output/Favorites/`，本机输出目录不可用时使用插件数据目录下的 `outputs/Favorites/`。填写 AstrBot 所在电脑的完整路径可覆盖默认值，重载后生效。 |
 | 文生视频默认工作流 | `default_t2v_workflow` | `WAN22_T2V_AstrBot` | `/comfy gen --wf t2v` 没有指定工作流，且当前选择不是文生视频时使用。 |
 | 图生视频默认工作流 | `default_i2v_workflow` | `WAN22_I2V_AstrBot` | `/comfy gen --wf i2v` 没有指定工作流，且当前选择不是图生视频时使用。随包工作流需要当前消息或引用消息的图片。 |
@@ -95,7 +95,7 @@ Krea 2 的分支、模型、蒙版、分辨率与保存设置见 [Krea 2 使用�
 
 H3 双采接续与 PH3 图像编辑使用 ComfyUI 已安装的 Toolbox，工作台中的素材项目和片段状态来自该实例。使用步骤见 [H3 双采与 PH3](H3_TOOLBOX.md)。
 
-AstrBot 画布和随包 API 使用相同的默认保存前缀。普通图片默认放在 `output/unevaluate/SFW/`，普通视频放在 `output/videos/<工作流>/`。ComfyUI 画布直接运行时由保存节点添加序号，插件提交的图片任务还会在文件名中加入任务 ID，并按本次设置选择归档分类。Advanced Gemma V40 由 #501 保存最终图，启用后置放大时保存放大结果。
+AstrBot 画布和随包 API 使用相同的默认保存前缀。普通图片默认放在 `output/animes/unevaluate/SFW/`，Krea 2 放在 `output/real/unevaluate/SFW/`，普通视频放在 `output/videos/<工作流>/`。ComfyUI 画布直接运行时由保存节点添加序号，插件提交的图片任务还会在文件名中加入任务 ID，并按本次设置选择归档分类。Advanced Gemma V40 由 #501 保存最终图，启用后置放大时保存放大结果。
 
 下表的 `#数字` 是 ComfyUI API 节点 ID，可在工作台按编号搜索。正向词、参考图和种子等入口由插件在提交时按映射填写。
 

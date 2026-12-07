@@ -362,7 +362,7 @@
   },
   "510": {
     "inputs": {
-      "filename_prefix": "unevaluate/SFW/anima_t2i",
+      "filename_prefix": "animes/unevaluate/SFW/anima_t2i",
       "images": [
         "497",
         0

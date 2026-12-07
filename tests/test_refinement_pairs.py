@@ -155,7 +155,7 @@ class RefinementPairsTests(unittest.TestCase):
 
         fresh = ImageReviews(self.root / "fresh", self.root / "restored", None)
         fresh.initialize()
-        imported = fresh.root / "favourite" / "SFW" / "imported.png"
+        imported = fresh.root / "animes/favourite" / "SFW" / "imported.png"
         imported.write_bytes(restarted.read(result, True, 1000000, state="pass")[1])
         entry = fresh.gallery("", 1, filters={"workflow": {"generator"}})["images"][0]
         details = fresh.details(entry["id"], "favourite")
@@ -279,7 +279,7 @@ class RefinementPairsTests(unittest.TestCase):
         self.assertEqual(self.review.gallery("", 1, state="hd")["images"][0]["id"], f"{self.source_id}:1")
 
     def test_manual_original_and_multiple_refinements_share_original(self):
-        manual = self.review.root / "pass" / "SFW" / "pose.png"
+        manual = self.review.root / "animes/pass" / "SFW" / "pose.png"
         manual.write_bytes(self.source.read_bytes())
         identity = self.review.gallery("", 1, state="pass")["images"][0]["id"]
         origin = self.review.verify_reference_origin(manual.read_bytes(), {"id": identity, "state": "pass"})
@@ -296,7 +296,7 @@ class RefinementPairsTests(unittest.TestCase):
     def test_migrated_original_is_still_linked_by_its_stable_image_id(self):
         record = self.review._record(self.source_id)
         name = record["files"][0]
-        directory = self.review.root / "favourite" / "SFW" / self.source_id
+        directory = self.review.root / "animes/favourite" / "SFW" / self.source_id
         directory.mkdir()
         (directory.parent / name).rename(directory / "0001.png")
         record.pop("layout")
@@ -324,20 +324,20 @@ class RefinementPairsTests(unittest.TestCase):
         self.review.rate(output, "hd")
         self.assertEqual(self.review.gallery("", 1)["total"], 1)
         second = self.remember_result(identity="c" * 32)
-        (self.review.root / "favourite" / "SFW" / f"generator__{self.source_id}_0001.png").unlink()
+        (self.review.root / "animes/favourite" / "SFW" / f"generator__{self.source_id}_0001.png").unlink()
         self.review.rate(second, "hd")
         self.assertEqual(self.review.refinement_input(second, True, 1000000)[1], self.source.read_bytes())
 
     def test_changed_source_or_collision_never_moves_either_file(self):
         output = self.remember_result()
-        original = self.review.root / "favourite" / "SFW" / f"generator__{self.source_id}_0001.png"
+        original = self.review.root / "animes/favourite" / "SFW" / f"generator__{self.source_id}_0001.png"
         # Replace rather than mutate the source hardlink shared with the fixture.
         original.unlink()
         original.write_bytes(self.result.read_bytes())
         with self.assertRaisesRegex(WorkflowError, "已变更"):
             self.review.rate(output, "hd")
         original.write_bytes(self.source.read_bytes())
-        target = self.review.root / "hd" / "SFW" / f"generator__{self.source_id}_0001.png"
+        target = self.review.root / "animes/hd" / "SFW" / f"generator__{self.source_id}_0001.png"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(self.result.read_bytes())
         with self.assertRaisesRegex(WorkflowError, "同名"):
@@ -347,7 +347,7 @@ class RefinementPairsTests(unittest.TestCase):
 
     def test_copy_failure_and_unlink_failure_roll_back_pair(self):
         output = self.remember_result()
-        original = self.review.root / "favourite" / "SFW" / f"generator__{self.source_id}_0001.png"
+        original = self.review.root / "animes/favourite" / "SFW" / f"generator__{self.source_id}_0001.png"
         def fail_second(source, target, digest):
             if self.source_id in str(target):
                 raise WorkflowError("copy failed")
@@ -493,7 +493,7 @@ class RefinementPairsTests(unittest.TestCase):
                 output = self.remember_result({"image": self.source.read_bytes(), "source": None} if external else None,
                                               "c" * 32 if external else self.output_id)
                 if not external:
-                    source = self.review.root / "favourite" / "SFW" / f"generator__{self.source_id}_0001.png"
+                    source = self.review.root / "animes/favourite" / "SFW" / f"generator__{self.source_id}_0001.png"
                     source.unlink()
                 self.review.rate(output, "hd")
                 if external:
@@ -518,7 +518,7 @@ class RefinementPairsTests(unittest.TestCase):
             self.review.detach_refinement(output, "unevaluate")
         self.assertEqual(self.review.gallery("", 1, state="hd")["total"], 0)
         self.assertEqual(self.review.refinement_input(output, True, 1000000)[1], self.source.read_bytes())
-        target = self.review.root / "hd" / "SFW" / "detailer_inputs" / f"{self.output_id}.png"
+        target = self.review.root / "animes/hd" / "SFW" / "detailer_inputs" / f"{self.output_id}.png"
         target.write_bytes(self.result.read_bytes())
         with self.assertRaisesRegex(WorkflowError, "不同内容"):
             self.review.detach_refinement(output, "unevaluate")
@@ -568,7 +568,7 @@ class RefinementPairsTests(unittest.TestCase):
         record["generation"]["refinement"].pop("source_info")
         self.review._write_record(self.output_id, record)
         self.assertEqual(self.review.refinement_info(output)["generation"]["workflow"], "generator")
-        manual = self.review.root / "pass/SFW/import.png"
+        manual = self.review.root / "animes/pass/SFW/import.png"
         manual.write_bytes(self.source.read_bytes())
         identity = self.review.gallery("", 1, state="pass")["images"][0]["id"]
         origin = self.review.verify_reference_origin(manual.read_bytes(), {"id": identity, "state": "pass"})

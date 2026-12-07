@@ -165,7 +165,7 @@ class ControlNetArchive:
 
     lock = Lock()
 
-    def __init__(self, input_root, data_dir, max_image_bytes=20 * 1024 * 1024):
+    def __init__(self, input_root, data_dir, max_image_bytes=20 * 1024 * 1024, *, output_root=None):
         self.input_root = Path(input_root).absolute()
         self.index = Path(data_dir).absolute() / "controlnet_assets"
         if ".." in self.input_root.parts or ".." in self.index.parts:
@@ -173,6 +173,22 @@ class ControlNetArchive:
         if type(max_image_bytes) is not int or max_image_bytes < 1:
             raise ValueError("max_image_bytes must be a positive integer")
         self.limit = max_image_bytes
+        self.gallery_root = self.input_root / "my_input"
+        if output_root is not None:
+            target = Path(output_root).absolute() / "controlnet"
+            with self.lock:
+                if not self.gallery_root.exists():
+                    self.gallery_root = target
+                elif not target.exists():
+                    try:
+                        _ensure_directory(target.parent)
+                        if stat.S_ISDIR(_direct_stat(self.gallery_root).st_mode):
+                            self.gallery_root.rename(target)
+                            self.gallery_root = target
+                    except (OSError, WorkflowError):
+                        pass  # Keep the original archive readable when the volume is unavailable.
+                for state in STATES:
+                    _ensure_directory(self.gallery_root / state)
 
     def _index_path(self, asset_id):
         return self.index / f"{asset_id}.json"
@@ -185,7 +201,7 @@ class ControlNetArchive:
                 or Path(name).suffix.lower() != suffix
                 or name.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *{f"COM{i}" for i in range(10)}, *{f"LPT{i}" for i in range(10)}}):
             raise WorkflowError("控制图文件名无效。")
-        return self.input_root / "my_input" / (state or row["state"]) / name
+        return self.gallery_root / (state or row["state"]) / name
 
     def _record(self, asset_id):
         if not isinstance(asset_id, str) or not ASSET_ID.fullmatch(asset_id):
@@ -328,6 +344,10 @@ class ControlNetArchive:
                     yield row
             except (OSError, WorkflowError):
                 continue
+
+    def pending_assets(self):
+        with self.lock:
+            return [_public(row) for row in self._gallery_rows("unevaluated")]
 
     def write_gallery_zip(self, state, archive):
         if state not in STATES:

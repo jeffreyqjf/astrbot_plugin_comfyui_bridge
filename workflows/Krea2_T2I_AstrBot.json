@@ -103,7 +103,7 @@
     },
     "158": {
       "inputs": {
-        "filename_prefix": "unevaluate/SFW/krea2_t2i",
+        "filename_prefix": "real/unevaluate/SFW/krea2_t2i",
         "images": [
           "109:99",
           0

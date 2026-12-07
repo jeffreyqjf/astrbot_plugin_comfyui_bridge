@@ -47,7 +47,7 @@ VIDEO_TOOLS = {H3_MOTION, VIDEO_DEPTH}
 TOOLBOX_WORKFLOWS = {H3_DUAL, PH3_IMAGE}
 TOOLBOX_OUTPUT_PREFIXES = {
     H3_DUAL: {"45": "videos/h3_dual/pass_1/h3_dual_pass_1", "46": "videos/h3_dual/pass_2/h3_dual_pass_2"},
-    PH3_IMAGE: {"62": "unevaluate/SFW/ph3_image_edit"},
+    PH3_IMAGE: {"62": "animes/unevaluate/SFW/ph3_image_edit"},
 }
 VIDEO_OUTPUT_SUFFIXES = {
     H3_SEED_HUNTER: {"15": "_candidate_01", "35": "_candidate_02", "55": "_candidate_03"},

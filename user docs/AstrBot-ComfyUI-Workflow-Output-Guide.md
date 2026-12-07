@@ -1,6 +1,6 @@
 # AstrBot × ComfyUI 工作流输出与 QQ 命令手册
 
-适用于 AstrBot ComfyUI Bridge **v7.0.1**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于短期回传缓存和远程归档。
+适用于 AstrBot ComfyUI Bridge **v7.1.0**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于短期回传缓存和远程归档。
 
 动作迁移成片保存到 `output/videos/minimax_h3_motion_transfer/`，默认将首段一采、二采输出作为临时预览。视频转深度保存到 `output/videos/video_depth/`，两种深度处理方式各有文件名前缀。
 
@@ -12,7 +12,9 @@ H3 双采的正式成片仍进入接续项目库，`h3_long/` 继续存放拼接
 
 | 想找什么 | 目录 |
 | --- | --- |
-| 普通生成图、重绘图、细化图 | `output/unevaluate/SFW/` 或 `output/unevaluate/NSFW/`，移出后按去向查 `favourite`、`pass`、`hd` 或 `repair`（待修复） |
+| 普通生成图、重绘图、细化图 | 默认进入 `output/animes/unevaluate/{SFW,NSFW}/`。同级有 `favourite`、`pass` 和 `hd`。待修复图在 `output/repair/` |
+| Krea 2 两条工作流的生成图 | `output/real/unevaluate/{SFW,NSFW}/`。同级有 `favourite`、`pass` 和 `hd` |
+| 控制图 | `output/controlnet/unevaluated/`、`favourite/` 或 `pass/` |
 | PH3 生成图和编辑结果 | 与普通图片共用待评价目录，文件名以 `ph3_image_edit__` 开头 |
 | 已整理的视频参考图片 | `output/video_resources/characters/`、`environments/` 或 `other/`，各分类下有 `SFW/` 和 `NSFW/` |
 | 人物四视图拼图 | `output/video_resources/character_sheets/SFW/` 或同级 `NSFW/`，本机输出不可用时使用插件的 `outputs/` 根目录 |
@@ -158,7 +160,9 @@ AstrBot 提交的 H3 双采用项目库中的正式成片作为任务结果，�
 
 - 普通 `SaveImage` 输出通常是 PNG。评价归档按文件头识别 PNG、JPEG、WebP 或 GIF，按原字节移动或复制，保留分辨率和画质。`0001` 等序号用于任务内识别，与 ComfyUI 保存时追加的计数独立。
 - `output/.astrbot-thumbnails/` 放网页列表用的 WebP 缩略图；大图下载取对应原图。插件数据目录的 `image_reviews/` 保存归档索引，`generation_metadata/` 保存生成记录，包括提交的工作流、种子等。
-- 普通参考图上传到 ComfyUI 的 `input/astrbot_bridge/`。预处理产生的 ControlNet 控制图进入 `input/my_input/unevaluated/`，可单独移到 `favourite` 或 `pass`，生成图的评价与之独立。
+- 普通参考图上传到 ComfyUI 的 `input/astrbot_bridge/`。预处理产生的 ControlNet 控制图进入 `output/controlnet/unevaluated/`，可单独移到 `favourite` 或 `pass`。
+- 升级后第一次启动会把原有待评价、收藏、Pass、高清目录迁入 `output/animes/`，保留文件名、排序和历史图片 ID。首次读取控制图集时会迁移旧的 `input/my_input/`。遇到非空目标目录或卷不可用时，插件保留并继续读取原目录。
+- 工作台「待评价图片」合并 Animes、Real 和控制图，可按来源筛选。图集内点「观赏」可从当前页开始，沿筛选和排序跨页浏览。
 - 本机配置单次最多回传 4 张图、1 个视频。工作流可生成更多结果，可在 `output/` 或工作台图集查看。本机图片回传按任务和图片序号定位已归档的原图。移动到收藏或高清图集后，仍可用 `/comfy job result <短ID>` 补发。归档失败或无法直接读取时使用 `outputs/` 的短期缓存，默认保留 24 小时。插件也会复用本机可读取的视频源文件。
 - 连接远程 ComfyUI 时，节点保存的原件仍在远程 ComfyUI 的输出目录。本机插件通过接口取回副本，评价归档落到插件数据目录的 `outputs/unevaluate/`、`outputs/favourite/`、`outputs/pass/`、`outputs/hd/`、`outputs/repair/` 或 `outputs/video_resources/`。旧版收藏默认落到 `outputs/Favorites/`。
 

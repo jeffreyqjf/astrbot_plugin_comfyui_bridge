@@ -237,7 +237,7 @@ export function mountTaskPresetVariants({container, select, modeControl, positiv
   };
 }
 
-export function mountTaskPresets({bridge, select, button, onSelect}) {
+export function mountTaskPresets({bridge, select, button, onSelect, readGroup, saveGroup}) {
   const dialog = document.createElement("dialog");
   dialog.className = "task-info-dialog preset-picker-dialog";
   dialog.setAttribute("aria-labelledby", "task-preset-title");
@@ -349,20 +349,18 @@ export function mountTaskPresets({bridge, select, button, onSelect}) {
   }
   select.addEventListener("change", updateButton);
   button.addEventListener("click", () => {
-    const selected = rows.find(row => row.name === select.value);
-    if (selected && !inPresetGroup(selected, group.value)) group.value = "";
     const index = entries().findIndex(row => row.value === select.value);
     page = Math.floor(Math.max(index, 0) / 12) + 1;
     render(); dialog.showModal(); button.setAttribute("aria-expanded", "true");
   });
   dialog.querySelector("[data-close]").onclick = () => dialog.close();
-  group.addEventListener("change", () => { page = 1; render(); });
+  group.addEventListener("change", () => { saveGroup(group.value); page = 1; render(); });
   dialog.querySelector("[data-prev]").onclick = () => { page--; render(); };
   dialog.querySelector("[data-next]").onclick = () => { page++; render(); };
   dialog.addEventListener("close", () => { stopPress(); hidePreview(); button.setAttribute("aria-expanded", "false"); });
   return {updateButton, setRows(values, groups = []) {
     rows = values;
-    presetGroupFilter(group, groups);
+    presetGroupFilter(group, groups, readGroup() ?? "");
     group.closest("label").hidden = !groups.length;
     stopPress(); hidePreview(); updateButton(); if (dialog.open) render();
   }};

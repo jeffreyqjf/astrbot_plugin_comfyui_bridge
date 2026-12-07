@@ -244,8 +244,12 @@ CHARACTER_SHEET_MAX_SIDE = 16_384
 VIDEO_RESOURCE_STATES = (
     "video_resources/characters", "video_resources/environments", "video_resources/other", CHARACTER_SHEETS,
 )
-GALLERY_STATES = ("favourite", "pass", "hd", "repair", *VIDEO_RESOURCE_STATES)
-REVIEW_STATES = ("unevaluate", *GALLERY_STATES)
+ANIME_STATES = ("unevaluate", "favourite", "pass", "hd")
+REAL_STATES = tuple(f"real/{state}" for state in ANIME_STATES)
+PENDING_STATES = ("unevaluate", "real/unevaluate")
+HD_STATES = ("hd", "real/hd")
+GALLERY_STATES = (*PENDING_STATES, *ANIME_STATES[1:], *REAL_STATES[1:], "repair", *VIDEO_RESOURCE_STATES)
+REVIEW_STATES = GALLERY_STATES
 REVIEW_RATINGS = ("SFW", "NSFW")
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 JOB_ID = re.compile(r"[0-9a-f]{32}")
@@ -277,13 +281,18 @@ class ImageReviews:
         self.rewrite_dir = data_dir / "image_metadata_rewrites"
         self.legacy_metadata = OrderedDict()
         self.embedded_metadata = OrderedDict()
+        self.legacy_states = None
         self.lock = Lock()
 
-    @staticmethod
-    def pending_folder(folder):
+    def pending_folder(self, folder, workflow=""):
         rating = "NSFW" if folder.casefold() == "nsfw" else "SFW"
         custom = "" if folder.casefold() == rating.casefold() else f"/{folder}"
-        return f"unevaluate/{rating}{custom}"
+        state = self.pending_state(workflow)
+        return f"{self._path(state).relative_to(self.root).as_posix()}/{rating}{custom}"
+
+    @staticmethod
+    def pending_state(workflow):
+        return "real/unevaluate" if workflow_slug(workflow).startswith("krea2_") else "unevaluate"
 
     @staticmethod
     def filename_prefix(workflow, job_id):
@@ -304,9 +313,28 @@ class ImageReviews:
         return f"{rating}/{rest}" if rest else rating
 
     def initialize(self):
+        failures = []
+        self.legacy_states = set()
+        for state in ANIME_STATES:
+            try:
+                old = ImageFavorites._contained_file(self.root, state)
+                if not old.is_dir():
+                    continue
+                target = ImageFavorites._contained_file(self.root, f"animes/{state}")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if target.exists():
+                    target.rmdir()  # Only an empty destination can be replaced.
+                old.rename(target)
+            except (OSError, ValueError) as exc:
+                self.legacy_states.add(state)
+                failures.append((state, str(exc)))
         for state in REVIEW_STATES:
             for rating in REVIEW_RATINGS:
                 self._path(f"{state}/{rating}").mkdir(parents=True, exist_ok=True)
+        return failures
+
+    def physical_states(self):
+        return tuple(self._path(state).relative_to(self.root).as_posix() for state in REVIEW_STATES)
 
     def migrate_legacy_layout(self):
         failures = []
@@ -420,7 +448,7 @@ class ImageReviews:
         for source in folder.iterdir():
             if source.suffix.lower() not in IMAGE_TYPES or source.resolve() != source or not source.is_file():
                 continue
-            relative = source.relative_to(self.root / state).as_posix()
+            relative = source.relative_to(self._path(state)).as_posix()
             target = self._path(f"{state}/{self._recovered_relative(relative)}")
             digest = _file_digest(source)
             self._copy_for_migration(source, target, digest)
@@ -432,10 +460,16 @@ class ImageReviews:
             pass
 
     def _path(self, relative):
+        relative = Path(relative).as_posix()
+        state, _, tail = relative.partition("/")
+        if state in ANIME_STATES:
+            legacy = (self.root / state).is_dir() if self.legacy_states is None else state in self.legacy_states
+            if not legacy:
+                relative = f"animes/{state}/{tail}" if tail else f"animes/{state}"
         return ImageFavorites._contained_file(self.root, relative)
 
-    def originals(self, folder, job_id, refs):
-        directory = self.pending_folder(folder)
+    def originals(self, folder, job_id, refs, workflow=""):
+        directory = self.pending_folder(folder, workflow)
         paths = []
         for ref in refs:
             relative = _output_relative_path(ref) if self.local_output is not None else None
@@ -472,9 +506,9 @@ class ImageReviews:
             return None
         return data if isinstance(data, dict) else None
 
-    def _recover_pending_save(self, job_id, parent, record):
+    def _recover_pending_save(self, job_id, parent, record, state):
         """Index verified local SaveImage outputs whose task callback did not archive them."""
-        directory = parent.relative_to(self.root / "unevaluate").as_posix()
+        directory = parent.relative_to(self._path(state)).as_posix()
         if record:
             if not record.get("recovered_save") or record["directory"] != directory:
                 return record
@@ -490,11 +524,13 @@ class ImageReviews:
             ):
                 return None
             prefix = self.filename_prefix(trace["workflow"], job_id)
-            expected = f"unevaluate/{directory}/{prefix}"
+            expected = [f"{parent.relative_to(self.root).as_posix()}/{prefix}"]
+            if state == "unevaluate":
+                expected.append(f"unevaluate/{directory}/{prefix}")
             savers = [
                 key for key, node in trace["prompt"].items()
                 if isinstance(node, dict) and node.get("class_type") == "SaveImage"
-                and isinstance(node.get("inputs"), dict) and node["inputs"].get("filename_prefix") == expected
+                and isinstance(node.get("inputs"), dict) and node["inputs"].get("filename_prefix") in expected
             ]
             if not savers:
                 return None
@@ -551,7 +587,7 @@ class ImageReviews:
 
     def remember(self, job_id, owner, workflow, folder, caches, originals, *, metadata=None, refinement=None,
                  portable=None, portable_limit=100 * 1024**2, preserve_infotext=()):
-        directory = self.pending_folder(folder)
+        directory = self.pending_folder(folder, workflow)
         prefix = self.filename_prefix(workflow, job_id)
         files = []
         digests = {}
@@ -595,7 +631,7 @@ class ImageReviews:
             if not transfers:
                 return skipped
             record = {"id": job_id, "owner": owner, "workflow": workflow, "created": time.time(), "layout": "flat",
-                      "directory": directory.removeprefix("unevaluate/"), "files": files, "digests": digests}
+                      "directory": directory.split("unevaluate/", 1)[1], "files": files, "digests": digests}
             if metadata is not None:
                 record["generation"] = metadata
             if refinement:
@@ -748,7 +784,7 @@ class ImageReviews:
                 if (expected and expected != digest) or not self._matches_reference(path, digest):
                     raise WorkflowError("参考图与所选原图不匹配，请重新选择。")
             return {"image": image, "source": {"id": identity, "state": state, "digest": digest,
-                    "relative": path.relative_to(self.root / state).as_posix()},
+                    "relative": path.relative_to(self._path(state)).as_posix()},
                     "source_info": self._source_info({"id": identity})}
 
     def capture_refinement(self, image, owner):
@@ -762,7 +798,7 @@ class ImageReviews:
                     for index, path in self._files(record, state):
                         if record["digests"].get(record["files"][index - 1]) == digest and _matches_digest(path, digest):
                             matches.append({"id": f"{record['id']}:{index}", "state": state, "digest": digest,
-                                            "relative": path.relative_to(self.root / state).as_posix()})
+                                            "relative": path.relative_to(self._path(state)).as_posix()})
             source = matches[0] if len(matches) == 1 else None
             return {"image": image, "source": source, "source_info": self._source_info(source)}
 
@@ -949,7 +985,7 @@ class ImageReviews:
             root_aliases = set()
             if isinstance(image_id, str) and image_id.startswith("manual:"):
                 state, path, item = self._manual_lookup(image_id)
-                origin = {"id": image_id, "digest": _file_digest(path), "relative": path.relative_to(self.root / state).as_posix()}
+                origin = {"id": image_id, "digest": _file_digest(path), "relative": path.relative_to(self._path(state)).as_posix()}
                 root = self._source_key(origin, "")
                 root_aliases = {
                     self._source_key({**origin, "digest": digest}, "") for digest in self._previous_digests(origin["digest"])
@@ -1072,7 +1108,7 @@ class ImageReviews:
             candidates = [self._path(f"{section}/{relative}") for section in REVIEW_STATES]
             if any(path.exists() and not self._matches_reference(path, digest) for path in candidates):
                 raise WorkflowError("原图位置已有不同内容，未覆盖或解除关联。")
-            target = self._path(f"hd/{relative}")
+            target = self._path(f"{'real/hd' if state.startswith('real/') else 'hd'}/{relative}")
             created = not any(self._matches_reference(path, digest) for path in candidates)
             if created:
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -1102,9 +1138,9 @@ class ImageReviews:
             relation["hidden_previews"] = sorted(slots)
             self._write_record(record["id"], record)
 
-    def _hd_source_paths(self):
+    def _hd_source_paths(self, state="hd"):
         hidden = set()
-        for record in self._records("hd"):
+        for record in self._records(state):
             relation = record.get("generation", {}).get("refinement", {})
             if not relation:
                 continue
@@ -1117,8 +1153,8 @@ class ImageReviews:
                     digest = _file_digest(self._refinement_file(record, relation))
                 except (OSError, ValueError):
                     continue
-            if any(self._refinement(record, index) for index, _ in self._files(record, "hd")) and self._matches_reference(
-                self._path(f"hd/{relative}"), digest,
+            if any(self._refinement(record, index) for index, _ in self._files(record, state)) and self._matches_reference(
+                self._path(f"{state}/{relative}"), digest,
             ):
                 hidden.add(relative)
         return hidden
@@ -1133,8 +1169,8 @@ class ImageReviews:
                 if job in seen or not JOB_ID.fullmatch(job):
                     continue
                 record = self._record(job)
-                if state == "unevaluate" and flat and path.name.endswith("_.png"):
-                    record = self._recover_pending_save(job, path.parent, record)
+                if state in PENDING_STATES and flat and path.name.endswith("_.png"):
+                    record = self._recover_pending_save(job, path.parent, record, state)
                     if not record:
                         continue
                 if not record:
@@ -1419,11 +1455,11 @@ class ImageReviews:
         return True
 
     def _indexed_names(self, state, directory):
-        relative = directory.relative_to(self.root / state)
+        relative = directory.relative_to(self._path(state))
         if (len(relative.parts) not in {2, 3} or relative.parts[0] not in REVIEW_RATINGS
                 or not JOB_ID.fullmatch(directory.name)):
             return ()
-        if state == "unevaluate":
+        if state in PENDING_STATES:
             # ComfyUI can write to these task directories before the job is indexed.
             return None
         record = self._record(directory.name)
@@ -1440,7 +1476,7 @@ class ImageReviews:
         match = FLAT_IMAGE.fullmatch(path.name)
         if not match:
             return False
-        if state == "unevaluate" and path.stem.endswith("_"):
+        if state in PENDING_STATES and path.stem.endswith("_"):
             # SaveImage output is indexed by the callback or by pending recovery.
             return True
         identity = match[1]
@@ -1556,7 +1592,7 @@ class ImageReviews:
         indexed = self._indexed_names(state, path.parent)
         if indexed is None or path.name in indexed or self._indexed_flat_file(state, path):
             raise WorkflowError("图片属于生成任务，请刷新列表。")
-        item = self._manual_item(state, path.relative_to(self.root / state), path.stat())
+        item = self._manual_item(state, path.relative_to(self._path(state)), path.stat())
         if item["id"] != image_id:
             raise WorkflowError("图片已更新，请刷新列表。")
         return state, path, item
@@ -1597,9 +1633,31 @@ class ImageReviews:
                 result.update(total=len(jobs), page=page, page_size=limit, has_more=len(jobs) > end)
             return result
 
+    def review_queue(self, controls, rating, page, *, family="", filters=None, lora_match="any", sort="oldest", size=24):
+        with self.lock:
+            entries = []
+            for state, label in zip(PENDING_STATES, ("animes", "real"), strict=True):
+                if family and family != label:
+                    continue
+                rows, _ = self._gallery_entries(state, rating, filters, lora_match, False, False)
+                entries.extend((created, {**item, "family": label, "state": state}, record)
+                               for created, item, record in rows)
+            if not filters and not rating and family in ("", "control"):
+                entries.extend((row["created"], {**row, "id": row["asset_id"], "family": "control"}, None)
+                               for row in controls)
+            self._sort_entries(entries, oldest=sort != "newest")
+            start = (page - 1) * size
+            images = []
+            for _, item, record in entries[start:start + size]:
+                if record and not filters:
+                    item.update(self._item(record, item["index"], self._legacy_metadata(record)))
+                images.append(item)
+            return {"images": images, "total": len(entries), "page": page, "page_size": size,
+                    "has_more": len(entries) > start + size}
+
     def _gallery_entries(self, state, rating, filters, lora_match, include_sources, group_sources):
-        hidden = self._hd_source_paths() if state == "hd" else set()
-        root = self.root / state
+        hidden = self._hd_source_paths(state) if state in HD_STATES else set()
+        root = self._path(state)
         expose_sources = include_sources and not group_sources
         entries = []
         for record in self._records(state, rating):
@@ -1668,7 +1726,7 @@ class ImageReviews:
                 return self._read_order(legacy, legacy=True)
             except (OSError, ValueError, RecursionError):
                 continue
-        return ("oldest" if state == "unevaluate" else "newest"), (), ""
+        return ("oldest" if state in PENDING_STATES else "newest"), (), ""
 
     def gallery_order(self, state):
         with self.lock:
@@ -1705,7 +1763,7 @@ class ImageReviews:
             path = self._order_path(state)
             _, order, _ = self._gallery_order(state, path)
             entries, _ = self._gallery_entries(state, None, None, "any", False, False)
-            self._sort_entries(entries, oldest=state == "unevaluate", order=order)
+            self._sort_entries(entries, oldest=state in PENDING_STATES, order=order)
             ids = [item["id"] for _, item, _ in entries]
             if identity not in ids or anchor not in ids:
                 raise WorkflowError("图片已移动或删除，请刷新图集后重试。")
@@ -1719,7 +1777,7 @@ class ImageReviews:
             start = (page - 1) * size
             entries, hidden = self._gallery_entries(state, rating, filters, lora_match, include_sources, group_sources)
             order = self._gallery_order(state, self._order_path(state))[1] if sort == "custom" else ()
-            self._sort_entries(entries, oldest=sort == "oldest" or (sort == "custom" and state == "unevaluate"), order=order)
+            self._sort_entries(entries, oldest=sort == "oldest" or (sort == "custom" and state in PENDING_STATES), order=order)
             page_metadata = {}
             rows = []
             for _, item, record in entries[start:start + size]:
@@ -1733,7 +1791,7 @@ class ImageReviews:
                 for item in rows:
                     if item["id"].startswith("manual:"):
                         _, path, _ = self._manual_lookup(item["id"])
-                        relative = path.relative_to(self.root / state).as_posix()
+                        relative = path.relative_to(self._path(state)).as_posix()
                     else:
                         record, index = self._lookup(item["id"])
                         name = record["files"][index - 1]
@@ -1746,17 +1804,17 @@ class ImageReviews:
                         pass
                     if relative in hidden:
                         item["refinement_source"] = True
-                    if group_sources and state == "hd" and not item["id"].startswith("manual:"):
+                    if group_sources and state in HD_STATES and not item["id"].startswith("manual:"):
                         relation = self._refinement(record, index)
                         if relation:
                             source_relative = self._refinement_relative(record, relation)
-                            source_path = self._path(f"hd/{source_relative}")
+                            source_path = self._path(f"{state}/{source_relative}")
                             source = relation.get("source")
                             if source_path.is_file() and (not source or self._matches_reference(source_path, source["digest"])):
                                 if source and not source["id"].startswith("manual:"):
                                     low_id = source["id"]
                                 else:
-                                    low_id = self._manual_item("hd", source_path.relative_to(self.root / "hd"), source_path.stat())["id"]
+                                    low_id = self._manual_item(state, source_path.relative_to(self._path(state)), source_path.stat())["id"]
                                 try:
                                     with Image.open(source_path) as image:
                                         width, height = image.size
@@ -1782,12 +1840,12 @@ class ImageReviews:
 
     def filter_options(self, state, rating, *, include_sources=False):
         with self.lock:
-            hidden = self._hd_source_paths() if state == "hd" else set()
+            hidden = self._hd_source_paths(state) if state in HD_STATES else set()
             facets = {key: {} for key in IMAGE_FILTERS}
             for record in self._records(state, rating):
                 legacy = self._legacy_metadata(record)
                 for index, path in self._files(record, state, rating):
-                    if not include_sources and path.relative_to(self.root / state).as_posix() in hidden:
+                    if not include_sources and path.relative_to(self._path(state)).as_posix() in hidden:
                         continue
                     item = self._item(record, index, legacy)
                     for key, values in self._filter_values(item).items():
@@ -1820,12 +1878,13 @@ class ImageReviews:
             return False
         source = self._path(f"{source_state}/{relative}")
         if not source.is_file() and from_pass:
-            source = self._path(f"pass/{relative}")
+            family, separator, _ = source_state.rpartition("/")
+            source = self._path(f"{family}{separator}pass/{relative}")
         if not source.is_file():
             raise WorkflowError("这张图片已评价或已移走。")
         if not _matches_digest(source, digest):
             raise WorkflowError("原图内容已变更，未移动。")
-        if state in {"favourite", "hd"}:
+        if state.rsplit("/", 1)[-1] in {"favourite", "hd"}:
             self._thumbnail(record, index, source)
         target.parent.mkdir(parents=True, exist_ok=True)
         _place_file(source, target, digest)
@@ -1841,13 +1900,13 @@ class ImageReviews:
                 pass
         return True
 
-    def _move_refinement_hd(self, record, index, source_state):
+    def _move_refinement_hd(self, record, index, source_state, state):
         relation = record.get("generation", {}).get("refinement", {})
         origin = relation.get("source")
         if not origin:
             snapshot = self._refinement_file(record, relation)
             digest = _file_digest(snapshot)
-            target = self._path(f"hd/{self._refinement_relative(record, relation)}")
+            target = self._path(f"{state}/{self._refinement_relative(record, relation)}")
             created = not target.exists()
             if not created and not _matches_digest(target, digest):
                 raise WorkflowError("高清图集已有不同的同名原图，未覆盖或移动。")
@@ -1855,23 +1914,23 @@ class ImageReviews:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 _place_file(snapshot, target, digest)
             try:
-                return self._move(record, index, "hd", source_state=source_state)
+                return self._move(record, index, state, source_state=source_state)
             except (OSError, ValueError):
                 if created:
                     target.unlink(missing_ok=True)
                 raise
         name = record["files"][index - 1]
         relative = f"{self._image_directory(record, name)}/{name}"
-        plans = [(self._path(f"{source_state}/{relative}"), self._path(f"hd/{relative}"), record["digests"][name])]
+        plans = [(self._path(f"{source_state}/{relative}"), self._path(f"{state}/{relative}"), record["digests"][name])]
         origin_relative = self._refinement_relative(record, relation)
-        candidates = [self._path(f"{state}/{origin_relative}") for state in REVIEW_STATES]
+        candidates = [self._path(f"{section}/{origin_relative}") for section in REVIEW_STATES]
         existing = [path for path in candidates if path.is_file()]
         matches = [path for path in existing if self._matches_reference(path, origin["digest"])]
         if existing and not matches:
             raise WorkflowError("细化原图已变更，未移动任何图片。")
         if len(matches) > 1:
             raise WorkflowError("细化原图存在多份，无法安全确定移动来源。")
-        original_hd = self._path(f"hd/{origin_relative}")
+        original_hd = self._path(f"{state}/{origin_relative}")
         if matches and matches[0] != original_hd:
             plans.append((matches[0], original_hd, _file_digest(matches[0])))
         created, removed = [], []
@@ -1908,8 +1967,8 @@ class ImageReviews:
                 self._rate_manual(image_id, state, source)
             else:
                 record, index = self._lookup(image_id)
-                if state == "hd" and self._refinement(record, index):
-                    self._move_refinement_hd(record, index, source)
+                if state in HD_STATES and self._refinement(record, index):
+                    self._move_refinement_hd(record, index, source, state)
                 else:
                     self._move(record, index, state, source_state=source)
 
@@ -1922,7 +1981,7 @@ class ImageReviews:
                 current, source, _ = self._manual_lookup(image_id)
                 if current != state:
                     raise WorkflowError("图片已移走，请刷新列表。")
-                relative = source.relative_to(self.root / state).as_posix()
+                relative = source.relative_to(self._path(state)).as_posix()
                 digest = _file_digest(source)
             else:
                 record, index = self._lookup(image_id)
@@ -1990,7 +2049,7 @@ class ImageReviews:
         current, source, item = self._manual_lookup(image_id)
         if current != source_state:
             raise WorkflowError("图片来源已变更，请刷新列表。")
-        relative = source.relative_to(self.root / current)
+        relative = source.relative_to(self._path(current))
         folders = relative.parts[1:-1] if relative.parts[0].upper() in REVIEW_RATINGS and len(relative.parts) > 1 else relative.parts[:-1]
         directory = self._path(Path(state, item["rating"], *folders))
         directory.mkdir(parents=True, exist_ok=True)
@@ -2007,8 +2066,8 @@ class ImageReviews:
         except OSError:
             target.unlink()
             raise
-        if state in {"favourite", "hd"}:
-            item = self._manual_item(state, target.relative_to(self.root / state), target.stat())
+        if state.rsplit("/", 1)[-1] in {"favourite", "hd"}:
+            item = self._manual_item(state, target.relative_to(self._path(state)), target.stat())
             self._make_thumbnail(self._manual_thumbnail(item["id"]), target)
 
     def favorite_qq(self, short_id, index, owner, is_admin, allow_nsfw):
@@ -2025,16 +2084,21 @@ class ImageReviews:
                 raise WorkflowError("只能移动自己在本会话生成的媒体，管理员可以移动其他人的媒体。")
             if self._item(record, index, include_generation=False)["rating"] == "NSFW" and not allow_nsfw:
                 raise WorkflowError("此图片只能在管理员私聊中收藏。")
-            added = self._move(record, index, "favourite", from_pass=True)
+            name = record["files"][index - 1]
+            relative = f"{self._image_directory(record, name)}/{name}"
+            real = any(self._path(f"real/{state}/{relative}").is_file() for state in ("unevaluate", "pass", "favourite"))
+            family = "real/" if real else ""
+            pending_state = f"{family}unevaluate"
+            added = self._move(record, index, f"{family}favourite", source_state=pending_state, from_pass=True)
             count = 0
             selected = record["created"], record["id"]
-            for pending in list(self._records("unevaluate")):
+            for pending in list(self._records(pending_state)):
                 order = pending["created"], pending["id"]
                 if pending["owner"] != record["owner"] or order > selected:
                     continue
-                for earlier, _ in self._files(pending, "unevaluate", None if allow_nsfw else "SFW"):
+                for earlier, _ in self._files(pending, pending_state, None if allow_nsfw else "SFW"):
                     if order < selected or earlier < index:
-                        count += self._move(pending, earlier, "pass")
+                        count += self._move(pending, earlier, f"{family}pass", source_state=pending_state)
             reply = "已将原图移到收藏文件夹。" if added else "这份原图已在收藏文件夹。"
             return f"{reply}已跳过前面 {count} 张未评价图片。" if count else reply
 
@@ -2252,7 +2316,7 @@ class ImageReviews:
         if not record:
             order_path = self._order_path(state)
             sort, ids, _ = self._gallery_order(state, order_path)
-            relative = path.relative_to(self.root / state)
+            relative = path.relative_to(self._path(state))
             old_id = self._manual_item(state, relative, before)["id"]
             if old_id in ids:
                 order = order_path, sort, ids, old_id, relative
@@ -2305,15 +2369,15 @@ class ImageReviews:
         if state not in REVIEW_STATES:
             raise WorkflowError("请选择有效的图片图集。")
         with self.lock:
-            hidden = self._hd_source_paths() if state == "hd" else set()
+            hidden = self._hd_source_paths(state) if state in HD_STATES else set()
             paths = {
                 path
                 for record in self._records(state) for _, path in self._files(record, state)
             }
             paths.update(path for _, _, path in self._manual_files(state))
-            paths = {path for path in paths if path.relative_to(self.root / state).as_posix() not in hidden}
+            paths = {path for path in paths if path.relative_to(self._path(state)).as_posix() not in hidden}
             inputs = []
-            if state == "hd":
+            if state in HD_STATES:
                 for record in self._records(state):
                     relation = record.get("generation", {}).get("refinement")
                     if relation and any(self._refinement(record, index) for index, _ in self._files(record, state)):

@@ -181,8 +181,7 @@ class ComfyService:
     def _initialize_files(self):
         initialize_workflows(self.workflow_dir, self.bundled_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
-        self.image_reviews.initialize()
-        for identity, error in self.image_reviews.migrate_legacy_layout():
+        for identity, error in [*self.image_reviews.initialize(), *self.image_reviews.migrate_legacy_layout()]:
             logger.warning("Image archive migration kept the old files for %s: %s", identity, error)
         if self.archive_path.is_file():
             self.archive = ImageArchive(json.loads(self.archive_path.read_bytes()))
@@ -707,7 +706,7 @@ class ComfyService:
             graph, actual_seed = wf.prepare(
                 actual_prompt, negative, seed,
                 "__astrbot_upload_pending__.png" if image_data else None,
-                image_folder=self.image_reviews.pending_folder(image_folder) if image_folder else None,
+                image_folder=self.image_reviews.pending_folder(image_folder, wf.name) if image_folder else None,
                 image_prefix=self.image_reviews.filename_prefix(wf.name, job_id) if image_folder else None,
             )
             features = image_task_features(
@@ -783,7 +782,7 @@ class ComfyService:
         self.check_queue_capacity(workflow, 1)
         job_id = uuid.uuid4().hex
         if graph[output]["class_type"] in IMAGE_OUTPUT_NODES:
-            folder = self.image_reviews.pending_folder(rating)
+            folder = self.image_reviews.pending_folder(rating, workflow)
             set_image_output(graph[output], folder, self.image_reviews.filename_prefix(workflow, job_id))
         prompts = trace.get("prompt_fields")
         prompts = {key: pairs for key, pairs in prompts.items() if isinstance(pairs, list)} if isinstance(prompts, dict) else {}
@@ -1195,7 +1194,7 @@ class ComfyService:
 
     async def _archive_images(self, job, graph, refs, image_folder, directory, loras, controlnets=(), refinement=None,
                               *, reference_info=None, prompt_fields, portable):
-        originals = await asyncio.to_thread(self.image_reviews.originals, image_folder, job.id, refs)
+        originals = await asyncio.to_thread(self.image_reviews.originals, image_folder, job.id, refs, job.workflow)
         caches = list(job.paths)
         for index in range(len(caches), len(refs)):
             cached = None

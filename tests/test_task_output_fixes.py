@@ -169,7 +169,7 @@ class OutputContractTests(unittest.IsolatedAsyncioTestCase):
                         for row in json.loads(response.body)["jobs"]:
                             job = service.jobs[row["id"]]
                             await job.task
-                            prefix = f"unevaluate/{target}/sdxl_turbo_t2i__{job.id}"
+                            prefix = f"animes/unevaluate/{target}/sdxl_turbo_t2i__{job.id}"
                             self.assertEqual(job.configuration["graph"]["27"]["inputs"]["filename_prefix"], prefix)
                             for node, field in job.configuration["positive"]:
                                 self.assertEqual(job.configuration["graph"][node]["inputs"][field], "street [NSFW]")
