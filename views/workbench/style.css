@@ -909,6 +909,20 @@ button.image-delete-action { color: var(--error); }
 .queue-lora-row input[type="range"] { padding: 0; accent-color: var(--accent); }
 .queue-lora-version { grid-column: 1 / -1; }
 .trained-lora-editor { margin: 4px 0 8px; }
+.moss-task-modes, .moss-box-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.moss-task-flags { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; }
+.moss-stage { position: relative; width: min(100%, calc(27rem * var(--moss-aspect, 1))); aspect-ratio: var(--moss-aspect, 1); margin: 10px auto; overflow: hidden; border: 1px solid var(--line); border-radius: 9px; background: var(--tint); touch-action: none; cursor: crosshair; }
+.moss-stage img, #queue-moss-boxes { position: absolute; inset: 0; width: 100%; height: 100%; }
+.moss-stage img { object-fit: contain; pointer-events: none; }
+.moss-box { position: absolute; border: 2px solid var(--accent); background: #6553aa26; cursor: move; }
+.moss-box.selected { border-color: #a65122; background: #b864352c; }
+.moss-box span { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .75rem; background: var(--surface); color: var(--text); pointer-events: none; }
+.moss-box-resize { position: absolute; right: -6px; bottom: -6px; width: 15px; height: 15px; border: 2px solid var(--surface); border-radius: 50%; background: var(--accent); cursor: nwse-resize; }
+.moss-box-toolbar { margin-bottom: 8px; flex-wrap: wrap; }
+.moss-box-toolbar select { flex: 1 1 8rem; min-width: 0; }
+.moss-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.moss-comparison figure { margin: 0; }
+.moss-comparison img { width: 100%; border-radius: 6px; object-fit: contain; }
 .trained-lora-editor .queue-lora-picker { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; margin: 8px 0; }
 .queue-lora-tag-preset { grid-column: 1 / -1; }
 .lora-tag-presets { display: grid; gap: 6px; margin-top: 10px; }

@@ -44,6 +44,7 @@ from .bridge.workflows.detailer import (
 )
 from .bridge.workflows.illustrious import lora_loader_files, workflow_loras
 from .bridge.workflows.minimax_h3 import h3_with_reference
+from .bridge.workflows.moss import MossWorkflow
 from .bridge.workflows.svi import NUMERIC_RUN_OPTIONS, parse_stage_loras, parse_stages
 from .bridge.workflows.svi import RUN_OPTIONS as VIDEO_RUN_OPTIONS
 from .bridge.workflows.v40 import V40_WORKFLOWS, v40_lora_sweep, v40_loras
@@ -474,6 +475,20 @@ class ComfyUIBridge(Star):
                 raise WorkflowError("MiniMax H3 的模型、采样和视频尺寸在工作台参数页设置。")
             data = await read_image(False)
             return h3_with_reference(workflow) if data is not None else workflow, data
+        if isinstance(workflow, MossWorkflow):
+            if set(anima_options) - {"loras"}:
+                raise WorkflowError("MOSS AusBoss 的模式、布局与采样档请在工作台配置。")
+            data = await read_image(False)
+            changes = {"mode": "redraw"} if data is not None and workflow.options["mode"] == "text" else None
+            workflow = workflow.for_task(changes, None, data)
+            if rows := anima_options.get("loras"):
+                family = await self.studio.lora_catalog_for(workflow.sweep_lora_family)
+                catalog = await asyncio.to_thread(family.generation_catalog, rows)
+                workflow = workflow_loras(workflow, family.parse_loras(rows, catalog), catalog,
+                                          await lora_loader_files(self.service.client))
+            else:
+                workflow = await self.studio.with_configured_training_loras(workflow)
+            return workflow, data
         if workflow.name in KREA2_WORKFLOWS:
             if set(anima_options) - {"loras"}:
                 raise WorkflowError("Krea 2 的分支和采样可在工作台调整，指令支持 --lora。")

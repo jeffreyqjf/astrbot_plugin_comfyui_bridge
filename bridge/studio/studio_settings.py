@@ -118,6 +118,7 @@ from ..workflows.minimax_h3 import (
     h3_with_reference,
     save_h3_v3_field,
 )
+from ..workflows.moss import MossWorkflow, moss_fields, moss_sync, moss_task_controls
 from ..workflows.parameter_layout import (
     preserve_parameter_layout,
     read_parameter_layout,
@@ -171,6 +172,7 @@ from ..workflows.workflow import (
     KREA2_WORKFLOWS,
     LIGHTNING_WORKFLOW,
     MOODY_KREA2_WORKFLOW,
+    MOSS_AUSBOSS_WORKFLOW,
     MOSS_WORKFLOW,
     REVERSE_WORKFLOW,
     SEGMENTED_VIDEO_WORKFLOWS,
@@ -1053,6 +1055,11 @@ class StudioSettings:
                 "选图后可编辑遮罩，也可以使用带透明遮罩的 PNG。空着时执行常规生成。",
                 "features": krea_features(workflow), "prompt_from_reference": True,
             } if isinstance(workflow, KreaWorkflow) else {}),
+            **({
+                "simple": True, "reference": True, "mask": False, "positive": True, "negative": True,
+                "presets": True, "prompt_from_reference": True, "reference_label": "MOSS 参考图",
+                "moss": moss_task_controls(workflow),
+            } if isinstance(workflow, MossWorkflow) else {}),
         }
 
     def _workflow_summary(self, workflow, *, profile=None):
@@ -1603,7 +1610,58 @@ class StudioSettings:
             "preset": {key: value for key, value in (job.preset or {}).items() if key != "account"},
             "configuration": describe_configuration(job.configuration),
             "caption": job.caption,
+            "caption_title": "实际送入 MOSS 的提示词" if job.workflow == MOSS_AUSBOSS_WORKFLOW else "反推结果",
+            "image_comparison": list(job.image_comparison),
+            "held_previews": len(job.paths) if job.workflow == MOSS_AUSBOSS_WORKFLOW and job.configuration
+            and not job.configuration["graph"].get("13", {}).get("inputs", {}).get("autosave", True) else 0,
+            "elapsed": round(job.finished - job.submitted_at, 1)
+            if job.workflow == MOSS_AUSBOSS_WORKFLOW and job.finished is not None and job.submitted_at is not None else None,
         })
+
+    async def queue_result_image(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            identity = request.query.get("id", "")
+            index = request.query.get("index", "")
+            if not re.fullmatch(r"[0-9a-fA-F]{8,32}", identity) or not re.fullmatch(r"[1-9][0-9]?", index):
+                raise WorkflowError("任务结果编号无效。")
+            job = self.service.get_job(None, identity)
+            if job.workflow != MOSS_AUSBOSS_WORKFLOW or job.state != "completed" or int(index) > len(job.paths):
+                raise WorkflowError("图片预览不可用。")
+            path = job.paths[int(index) - 1]
+            limit = self.service.client.max_image_bytes
+
+            def read():
+                with path.open("rb") as stream:
+                    return stream.read(limit + 1)
+
+            data = await asyncio.to_thread(read)
+            if len(data) > limit:
+                raise WorkflowError("图片超过预览大小上限。")
+            suffix = image_suffix(data)
+            mime = "jpeg" if suffix == ".jpg" else suffix[1:]
+            return json_response({"src": f"data:image/{mime};base64,{base64.b64encode(data).decode('ascii')}", "suffix": suffix})
+        except (OSError, ValueError, ComfyError) as exc:
+            return error_response(str(exc), status_code=400)
+
+    async def queue_comparison(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            identity = request.query.get("id", "")
+            if not re.fullmatch(r"[0-9a-fA-F]{8,32}", identity):
+                raise WorkflowError("任务 ID 无效。")
+            job = self.service.get_job(None, identity)
+            ref = job.image_comparison.get(request.query.get("side"))
+            if ref is None:
+                raise WorkflowError("对照预览不可用。")
+            data = await self.service.client.image_bytes(ref)
+            suffix = image_suffix(data)
+            mime = "jpeg" if suffix == ".jpg" else suffix[1:]
+            return json_response({"src": f"data:image/{mime};base64,{base64.b64encode(data).decode('ascii')}"})
+        except (OSError, ValueError, ComfyError) as exc:
+            return error_response(str(exc), status_code=400)
 
     async def save_qq_timeout(self):
         if not request.username:
@@ -2020,7 +2078,7 @@ class StudioSettings:
         configured = configured_training_loras(workflow)
         if not configured:
             return workflow
-        family = "MOSS" if workflow.name == MOSS_WORKFLOW else "krea2"
+        family = "MOSS" if workflow.name in {MOSS_WORKFLOW, MOSS_AUSBOSS_WORKFLOW} else "krea2"
         settings = await self.lora_catalog_for(family)
         catalog, files = await asyncio.gather(
             asyncio.to_thread(settings.task_catalog), lora_loader_files(self.service.client),
@@ -2157,7 +2215,7 @@ class StudioSettings:
             image = None
             if inputs["reference"]:
                 image = await asyncio.to_thread(self.read_queue_reference, data)
-                if image is None and workflow.image_required:
+                if image is None and workflow.image_required and not isinstance(workflow, MossWorkflow):
                     raise WorkflowError("当前工作流需要一张参考图。")
             if not prompt.strip() and not preset and workflow.name in V40_WORKFLOWS and workflow.positive:
                 field = workflow.positive[0]
@@ -2185,6 +2243,14 @@ class StudioSettings:
                 workflow = await asyncio.to_thread(workflow.for_reference, image)
             elif "krea2" in data:
                 raise WorkflowError("当前工作流没有 Krea 2 任务分支。")
+            if isinstance(workflow, MossWorkflow):
+                workflow = workflow.for_task(data.get("moss"), data.get("moss_layout"), image)
+                if not workflow.positive:
+                    prompt, preset_details = "", None
+                schemas = await self._node_schemas(workflow, cached=True)
+                validate_graph(workflow.graph, schemas, {(field.node, field.name) for field in workflow.image_inputs})
+            elif "moss" in data or "moss_layout" in data:
+                raise WorkflowError("当前工作流没有 MOSS AusBoss 任务选项。")
             owner = f"studio:{request.username}"
             loras, sweep, count = data.get("loras", []), data.get("lora_sweep", False), data.get("count", 1)
             if not isinstance(loras, list) or len(loras) > 128 or type(sweep) is not bool:
@@ -3355,6 +3421,8 @@ class StudioSettings:
     def _fields(workflow, schemas, settings=None, raw_graph=None):
         if isinstance(workflow, KreaWorkflow):
             return krea_fields(workflow, raw_graph if raw_graph is not None else workflow.profile_graph, schemas)
+        if isinstance(workflow, MossWorkflow):
+            return moss_fields(workflow, raw_graph if raw_graph is not None else workflow.profile_graph, schemas)
         if workflow.name == H3_SEED_FULL:
             return h3_v3_fields(raw_graph, settings, workflow, schemas)
         if workflow.name in V40_WORKFLOWS and settings and "v40" in settings:
@@ -3547,7 +3615,7 @@ class StudioSettings:
             await self.service.initialize()
             _, revision, graph, settings, workflow, _ = await asyncio.to_thread(self._read, request.query.get("name"))
             schemas = await self._node_schemas(
-                workflow, graph if workflow.name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS | VIDEO_TOOLS | KREA2_WORKFLOWS else None, cached=True,
+                workflow, graph if workflow.name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS | VIDEO_TOOLS | KREA2_WORKFLOWS | {MOSS_AUSBOSS_WORKFLOW} else None, cached=True,
             )
             return json_response(self._describe(revision, settings, workflow, schemas, graph))
         except (OSError, ValueError, KeyError, ComfyError) as exc:
@@ -3602,7 +3670,7 @@ class StudioSettings:
                 if payload.get("revision") != revision:
                     return error_response("工作流已更新，请刷新后重试。", status_code=409)
                 schemas = await self._node_schemas(
-                    workflow, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS | VIDEO_TOOLS | KREA2_WORKFLOWS else None, cached=True,
+                    workflow, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS | VIDEO_TOOLS | KREA2_WORKFLOWS | {MOSS_AUSBOSS_WORKFLOW} else None, cached=True,
                 )
                 fields = self._fields(workflow, schemas, settings, graph)
                 changes = payload["changes"]
@@ -3633,6 +3701,8 @@ class StudioSettings:
                         settings.setdefault("video_tools", {})[field["name"]] = value
                     elif field["node"] == "krea2":
                         settings.setdefault("krea2", {})[field["name"]] = value
+                    elif field["node"] == "moss":
+                        settings.setdefault("moss", {})[field["name"]] = value
                     elif field.get("editor") == "trained-lora-stack":
                         save_power_loras(graph[field["node"]]["inputs"], value)
                     else:
@@ -3645,6 +3715,8 @@ class StudioSettings:
                         raise WorkflowError("Krea 2 工作流分支无效。")
                     settings["krea2"] = krea_options(name, settings, branches)
                     krea_sync_fields(graph, changes, schemas)
+                if name == MOSS_AUSBOSS_WORKFLOW:
+                    moss_sync(graph, changes, schemas)
                 self._sync_wan(name, graph, workflow.graph, changes)
                 if name == SVI_WORKFLOW:
                     sync_svi_fields(graph, changes)
@@ -3703,6 +3775,10 @@ class StudioSettings:
                     })
                 elif name in KREA2_WORKFLOWS:
                     validate_graph(candidate.graph, schemas)
+                elif isinstance(candidate, MossWorkflow):
+                    if "moss_jxl_preview" in candidate.active and "PreviewImage" not in schemas:
+                        schemas.update(await self.service.client.node_schemas({"PreviewImage"}, cached=True))
+                    validate_graph(candidate.graph, schemas, {(field.node, field.name) for field in candidate.image_inputs})
                 elif name != H3_SEED_FULL:
                     validate_graph(
                         {key: graph[key] for key in candidate.active},

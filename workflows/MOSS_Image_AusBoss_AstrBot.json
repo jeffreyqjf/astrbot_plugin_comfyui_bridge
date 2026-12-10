@@ -1,0 +1,1080 @@
+{
+  "prompt": {
+    "3": {
+      "inputs": {
+        "text": ""
+      },
+      "class_type": "AUSBOSS_NODES_Text",
+      "_meta": {
+        "title": "Text - Your prompt",
+        "category": "提示词"
+      }
+    },
+    "4": {
+      "inputs": {
+        "seed": 868147226555535
+      },
+      "class_type": "AUSBOSS_NODES_Seed",
+      "_meta": {
+        "title": "Seed",
+        "category": "种子和尺寸"
+      }
+    },
+    "5": {
+      "inputs": {
+        "width": 1024,
+        "height": 1536,
+        "latent": "128ch",
+        "workflow_sizes": "",
+        "batch_size": [
+          "157",
+          0
+        ]
+      },
+      "class_type": "AUSBOSS_NODES_Resolution",
+      "_meta": {
+        "title": "Latent Size - Size of a new picture",
+        "category": "种子和尺寸"
+      }
+    },
+    "6": {
+      "inputs": {
+        "image": "",
+        "rotation_degrees": 0,
+        "crop_aspect_ratio": "free",
+        "crop_x": 0,
+        "crop_y": 0,
+        "crop_width": 0,
+        "crop_height": 0,
+        "pad_left": 0,
+        "pad_top": 0,
+        "pad_right": 0,
+        "pad_bottom": 0,
+        "feather": 24,
+        "canvas_multiple": 1,
+        "fill_color": "#808080",
+        "resize_to_megapixels": false,
+        "megapixels": 1,
+        "resize_method": "lanczos",
+        "resolution_steps": 1,
+        "stitch_blend": 32,
+        "stitch_grow": 0,
+        "painted_area": "fill"
+      },
+      "class_type": "AUSBOSS_NODES_ImageCropRotatePad",
+      "_meta": {
+        "title": "Image Crop + Rotate + Pad - Your picture",
+        "category": "参考图裁剪与填充"
+      }
+    },
+    "8": {
+      "inputs": {
+        "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+        "type": "moss_image",
+        "device": "default"
+      },
+      "class_type": "CLIPLoader",
+      "_meta": {
+        "title": "Text encoder",
+        "category": "模型"
+      }
+    },
+    "9": {
+      "inputs": {
+        "vae_name": "flux2-vae.safetensors"
+      },
+      "class_type": "VAELoader",
+      "_meta": {
+        "title": "VAE",
+        "category": "模型"
+      }
+    },
+    "10": {
+      "inputs": {
+        "unet_name": "kromoss_bf16.safetensors",
+        "weight_dtype": "default"
+      },
+      "class_type": "UNETLoader",
+      "_meta": {
+        "title": "Diffusion model",
+        "category": "模型"
+      }
+    },
+    "11": {
+      "inputs": {
+        "loras": "[\n  {\n    \"id\": \"rmxfni4mm7\",\n    \"name\": \"MOSS\\\\MysticXXX-Moss-V1.safetensors\",\n    \"strength\": 1,\n    \"strength_clip\": 1,\n    \"enabled\": true,\n    \"triggers\": \"\"\n  }\n]",
+        "trigger_separator": ", ",
+        "on_missing": "error",
+        "model": [
+          "10",
+          0
+        ]
+      },
+      "class_type": "AUSBOSS_NODES_LoraLoader",
+      "_meta": {
+        "title": "LoRA Loader - Speed LoRAs, then yours",
+        "category": "LoRA"
+      }
+    },
+    "13": {
+      "inputs": {
+        "filename_prefix": "moss_image_ausboss",
+        "format": "png",
+        "save_metadata": true,
+        "exact_name": "",
+        "on_existing": "overwrite",
+        "output_dir": "real/unevaluate/SFW",
+        "caption": "",
+        "name_counter": true,
+        "name_date": false,
+        "name_time": false,
+        "name_size": false,
+        "name_batch": false,
+        "preview": true,
+        "step_preview": false,
+        "autosave": true,
+        "civitai_info": false,
+        "images": [
+          "105:116",
+          0
+        ]
+      },
+      "class_type": "AUSBOSS_NODES_SaveImage",
+      "_meta": {
+        "title": "Save Image",
+        "category": "保存和预览"
+      }
+    },
+    "15": {
+      "inputs": {
+        "text": [
+          "3",
+          0
+        ]
+      },
+      "class_type": "AUSBOSS_NODES_ShowText",
+      "_meta": {
+        "title": "Show Text - Prompt sent to MOSS",
+        "category": "保存和预览"
+      }
+    },
+    "39:74": {
+      "inputs": {
+        "character_boxes": "",
+        "prompt": [
+          "3",
+          0
+        ],
+        "element": [
+          "71",
+          2
+        ],
+        "width": [
+          "5",
+          0
+        ],
+        "height": [
+          "5",
+          1
+        ]
+      },
+      "class_type": "MOSSImageLayoutPrompt",
+      "_meta": {
+        "title": "MOSS-Image Layout Prompt - Your boxes",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:76": {
+      "inputs": {
+        "text": [
+          "3",
+          0
+        ],
+        "clip": [
+          "8",
+          0
+        ]
+      },
+      "class_type": "CLIPTextEncode",
+      "_meta": {
+        "title": "CLIP Text Encode - Your prompt",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:77": {
+      "inputs": {
+        "text": "worst quality, bad anatomy, watermark, jpeg artifact"
+      },
+      "class_type": "AUSBOSS_NODES_Text",
+      "_meta": {
+        "title": "Text - Negative prompt",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:78": {
+      "inputs": {
+        "text": [
+          "39:77",
+          0
+        ],
+        "clip": [
+          "8",
+          0
+        ]
+      },
+      "class_type": "CLIPTextEncode",
+      "_meta": {
+        "title": "CLIP Text Encode - Negative",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:79": {
+      "inputs": {
+        "double_layers": "",
+        "single_layers": "22",
+        "start_percent": 0,
+        "end_percent": 1,
+        "model": [
+          "moss_loras",
+          0
+        ]
+      },
+      "class_type": "SkipLayerGuidanceDiTSimple",
+      "_meta": {
+        "title": "Skip Layer Guidance - Layer 22 on the negative",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:29": {
+      "inputs": {
+        "sampler_name": "euler",
+        "scheduler": "sgm_uniform",
+        "model": [
+          "39:79",
+          0
+        ],
+        "seed": [
+          "4",
+          0
+        ],
+        "steps": [
+          "39:98",
+          0
+        ],
+        "cfg": [
+          "39:103",
+          0
+        ],
+        "positive": [
+          "39:76",
+          0
+        ],
+        "negative": [
+          "39:78",
+          0
+        ],
+        "latent_image": [
+          "5",
+          2
+        ],
+        "denoise": [
+          "39:147",
+          0
+        ]
+      },
+      "class_type": "KSampler",
+      "_meta": {
+        "title": "KSampler - Steps and CFG from the pill, euler",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:30": {
+      "inputs": {
+        "samples": [
+          "39:29",
+          0
+        ],
+        "vae": [
+          "9",
+          0
+        ]
+      },
+      "class_type": "VAEDecode",
+      "_meta": {
+        "title": "Decode",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:49": {
+      "inputs": {
+        "text": "MOSS reads your prompt.\n###### With Layout boxes on, your boxes are added to it first. The negative is the one OpenMOSS recommends, without \"nsfw\"."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:50": {
+      "inputs": {
+        "text": "Steps and CFG come from the **Steps** pill.\n###### 50 steps at CFG 3 are the settings OpenMOSS gives, with layer 22 skipped on the negative. 8 and 4 steps run at CFG 1 with a speed LoRA. Then the picture is decoded."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:97": {
+      "inputs": {
+        "value": 50
+      },
+      "class_type": "PrimitiveInt",
+      "_meta": {
+        "title": "Int - 50 steps",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:98": {
+      "inputs": {
+        "value": 8
+      },
+      "class_type": "PrimitiveInt",
+      "_meta": {
+        "title": "Int - 8 steps",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:99": {
+      "inputs": {
+        "value": 4
+      },
+      "class_type": "PrimitiveInt",
+      "_meta": {
+        "title": "Int - 4 steps",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:102": {
+      "inputs": {
+        "value": 3
+      },
+      "class_type": "PrimitiveFloat",
+      "_meta": {
+        "title": "Float - CFG 3 for 50 steps",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:103": {
+      "inputs": {
+        "value": 1
+      },
+      "class_type": "PrimitiveFloat",
+      "_meta": {
+        "title": "Float - CFG 1 with a speed LoRA",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:149": {
+      "inputs": {
+        "text": "Denoise: the one you set with **Img2img**, otherwise 1.\n###### At 1 MOSS draws the whole picture new from your prompt."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "MOSS 采样"
+      }
+    },
+    "39:147": {
+      "inputs": {
+        "value": 1
+      },
+      "class_type": "PrimitiveFloat",
+      "_meta": {
+        "title": "Float - Denoise 1 for a new picture",
+        "category": "MOSS 采样"
+      }
+    },
+    "41:17": {
+      "inputs": {
+        "text": "You are a prompt writer for an image model that draws exactly the words you give it.\n\nYou receive a short idea from the user.\n\nRewrite it as one full text-to-image prompt of five to eight sentences.\n- Begin with the medium and style in a few words, such as \"35mm film photograph\", \"Smartphone photo\", \"Anime illustration\", \"Oil painting\", \"Poster design\" or \"3D render\". Use the one the user names. If they name none, make it a photograph and pick the kind that suits the idea.\n- Then describe the subject, what they are doing and wearing, the setting and the background, with materials, colors, lighting, camera angle and framing.\n- Every person in the picture is an adult. Write \"a young woman in her twenties\" where the user says girl, and \"a young man in his twenties\" where the user says boy or guy.\n- Give the time of day in plain words, such as dusk or late at night. Leave out clock times and dates the user did not give.\n- When the idea has anything with writing on it, such as a sign, a label, a menu, a poster, a cover, a screen or a card, write its exact words: the user's words when they give them, otherwise short, specific words that fit the idea. Put each piece of writing in straight double quotes, spelled exactly, and say where it sits, how big it is, its color and its lettering. Keep the words few and short: a title and a line or two. Add small print only when the idea asks for it, and then write it out word for word. Never mention writing without giving its exact words: a menu lists each dish and price in quotes, a poster gives its title and every line under it in quotes.\n- Numbers in the picture are writing too: a price, a room number or the digits on a screen or a display go in quotes, such as \"$2.50\" or \"214\".\n- For a designed piece, such as a poster, a menu, a card, a cover or a label, say how it is laid out: what sits at the top, in the middle and at the bottom, which line is biggest, and how the lines line up.\n- Keep everything the user said. Stay with the user's one idea.\n- Put a person in the picture only when the user's idea names one. When the idea is a place, a room or a thing, the place is empty: describe only the place or the thing, with no guard, worker, passer-by or silhouette.\n- Every sentence says what is in the picture. Leave out anything that is absent: never write \"no\", \"not\" or \"without\" about the scene.\n- Write full sentences in plain factual language and the present tense. End each one with a period. Never use a semicolon or a label such as \"Lighting:\".\n\nOutput only the prompt: one paragraph, 100 to 180 words."
+      },
+      "class_type": "AUSBOSS_NODES_Text",
+      "_meta": {
+        "title": "Text - How a prompt is written from your words",
+        "category": "自动写提示词"
+      }
+    },
+    "41:18": {
+      "inputs": {
+        "f_string": "{a}\n\nThe user's idea: {b}",
+        "values.a": [
+          "41:17",
+          0
+        ],
+        "values.b": [
+          "3",
+          0
+        ]
+      },
+      "class_type": "StringFormat",
+      "_meta": {
+        "title": "Format Text - Instructions plus your words",
+        "category": "自动写提示词"
+      }
+    },
+    "41:19": {
+      "inputs": {
+        "text": "You are a prompt writer for an image model that draws exactly the words you give it.\n\nYou receive a picture and, after it, the user's words. The user's words may be empty.\n\nDescribe the picture as one full text-to-image prompt, so the model can draw it again with the user's changes.\n- Begin with the medium and the look in a few words, such as \"35mm film photograph\", \"Smartphone snapshot\", \"Studio portrait photograph\" or \"Anime illustration\".\n- Describe each person so the same person can be drawn again. Begin with their apparent ethnicity and skin tone in plain words, such as \"a young East Asian woman in her twenties with fair skin\" or \"a young Black man in his twenties with deep brown skin\". Then give the face shape and features, hair, expression, clothing with colors and materials, jewelry, pose, and what each hand is doing. Every person is an adult: write \"in her twenties\" or \"in his twenties\" for anyone who looks young.\n- Describe the setting and the background, the objects in it, the light and its colors, the camera angle and the framing.\n- Copy every readable word in the picture letter by letter in straight double quotes and say where it is.\n- Then follow the user's words. When they ask for a change, such as another outfit, another place, another style or other words on a sign, describe the picture with that change made. When they add something, put it in. The user's words win over the picture.\n- Every sentence says what is in the picture. Leave out anything that is absent: never write \"no\", \"not\" or \"without\" about the scene.\n- Write full sentences in plain factual language and the present tense. End each one with a period. Never use a semicolon or a label such as \"Lighting:\".\n\nOutput only the prompt: one paragraph, 100 to 180 words."
+      },
+      "class_type": "AUSBOSS_NODES_Text",
+      "_meta": {
+        "title": "Text - How a prompt is written from your picture",
+        "category": "自动写提示词"
+      }
+    },
+    "41:20": {
+      "inputs": {
+        "f_string": "{a}\n\nThe user's words: {b}",
+        "values.a": [
+          "41:19",
+          0
+        ],
+        "values.b": [
+          "3",
+          0
+        ]
+      },
+      "class_type": "StringFormat",
+      "_meta": {
+        "title": "Format Text - Instructions plus your picture and words",
+        "category": "自动写提示词"
+      }
+    },
+    "41:22": {
+      "inputs": {
+        "max_length": 768,
+        "sampling_mode": "on",
+        "thinking": false,
+        "use_default_template": true,
+        "mtp": "off",
+        "clip": [
+          "8",
+          0
+        ],
+        "prompt": [
+          "41:18",
+          0
+        ],
+        "image": [
+          "6",
+          0
+        ],
+        "sampling_mode.temperature": 0.5,
+        "sampling_mode.top_k": 20,
+        "sampling_mode.top_p": 0.9,
+        "sampling_mode.min_p": 0,
+        "sampling_mode.repetition_penalty": 1,
+        "sampling_mode.seed": 1,
+        "sampling_mode.presence_penalty": 0
+      },
+      "class_type": "TextGenerate",
+      "_meta": {
+        "title": "Generate Text - MOSS's text encoder writes the prompt",
+        "category": "自动写提示词"
+      }
+    },
+    "41:46": {
+      "inputs": {
+        "text": "The instruction for your words.\n###### It turns a few words into a full prompt and writes out every word that belongs in the picture. You can change it."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "自动写提示词"
+      }
+    },
+    "41:47": {
+      "inputs": {
+        "text": "The instruction for your picture.\n###### The writer looks at your picture, describes it and adds your words. You can change it."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "自动写提示词"
+      }
+    },
+    "41:48": {
+      "inputs": {
+        "text": "The text encoder MOSS already uses writes the prompt.\n###### Thinking stays off: with it on, this encoder answered with nothing. With both switches off your words go through as typed."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "自动写提示词"
+      }
+    },
+    "54": {
+      "inputs": {
+        "image_a": [
+          "6",
+          0
+        ],
+        "image_b": [
+          "121:132",
+          0
+        ]
+      },
+      "class_type": "AUSBOSS_NODES_Compare",
+      "_meta": {
+        "title": "Image Compare A/B - Your picture and MOSS's",
+        "category": "保存和预览"
+      }
+    },
+    "71": {
+      "inputs": {
+        "layout": "{\"v\": 1, \"boxes\": []}",
+        "width": [
+          "5",
+          0
+        ],
+        "height": [
+          "5",
+          1
+        ]
+      },
+      "class_type": "AUSBOSS_NODES_LayoutBoxes",
+      "_meta": {
+        "title": "Layout Boxes - Where things and words go",
+        "category": "布局框"
+      }
+    },
+    "105:117": {
+      "inputs": {
+        "text": "Your picture is made twice as big on each side.\n###### 1024 x 1536 becomes 2048 x 3072, about 6 megapixels."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "105:110": {
+      "inputs": {
+        "target_mode": "scale_factor",
+        "width": 0,
+        "height": 0,
+        "edge_length": 1024,
+        "megapixels": 1,
+        "scale_factor": 2,
+        "keep_proportion": "fit",
+        "fill_color": "#000000",
+        "divisible_by": 16,
+        "interpolation": "lanczos",
+        "image": [
+          "121:132",
+          0
+        ]
+      },
+      "class_type": "AUSBOSS_NODES_ImageResize",
+      "_meta": {
+        "title": "Image Resize - Twice the size on each side",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "105:118": {
+      "inputs": {
+        "text": "One step of SeedVR2 3B sharpens it.\n###### Then its colors are set back to MOSS's picture. Its seed is the **Seed**."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "105:111": {
+      "inputs": {
+        "resized_images": [
+          "105:110",
+          0
+        ]
+      },
+      "class_type": "SeedVR2Preprocess",
+      "_meta": {
+        "title": "SeedVR2 Preprocess",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "105:112": {
+      "inputs": {
+        "tile_size": 512,
+        "overlap": 128,
+        "temporal_size": 4096,
+        "temporal_overlap": 8,
+        "pixels": [
+          "105:111",
+          0
+        ],
+        "vae": [
+          "107",
+          0
+        ]
+      },
+      "class_type": "VAEEncodeTiled",
+      "_meta": {
+        "title": "VAE Encode (Tiled)",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "105:113": {
+      "inputs": {
+        "model": [
+          "106",
+          0
+        ],
+        "vae_conditioning": [
+          "105:112",
+          0
+        ]
+      },
+      "class_type": "SeedVR2Conditioning",
+      "_meta": {
+        "title": "SeedVR2 Conditioning",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "105:114": {
+      "inputs": {
+        "steps": 1,
+        "cfg": 1,
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1,
+        "model": [
+          "106",
+          0
+        ],
+        "seed": [
+          "4",
+          0
+        ],
+        "positive": [
+          "105:113",
+          0
+        ],
+        "negative": [
+          "105:113",
+          1
+        ],
+        "latent_image": [
+          "105:112",
+          0
+        ]
+      },
+      "class_type": "KSampler",
+      "_meta": {
+        "title": "KSampler - 1 step, CFG 1",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "105:115": {
+      "inputs": {
+        "tile_size": 512,
+        "overlap": 128,
+        "temporal_size": 4096,
+        "temporal_overlap": 8,
+        "samples": [
+          "105:114",
+          0
+        ],
+        "vae": [
+          "107",
+          0
+        ]
+      },
+      "class_type": "VAEDecodeTiled",
+      "_meta": {
+        "title": "VAE Decode (Tiled)",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "105:116": {
+      "inputs": {
+        "color_correction_method": "lab",
+        "images": [
+          "105:115",
+          0
+        ],
+        "original_resized_images": [
+          "105:110",
+          0
+        ]
+      },
+      "class_type": "SeedVR2PostProcessing",
+      "_meta": {
+        "title": "SeedVR2 Post Processing - Colors back to MOSS's",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "106": {
+      "inputs": {
+        "unet_name": "seedvr2_3b_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "class_type": "UNETLoader",
+      "_meta": {
+        "title": "SeedVR2 model",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "107": {
+      "inputs": {
+        "vae_name": "seedvr2_ema_vae_fp16.safetensors"
+      },
+      "class_type": "VAELoader",
+      "_meta": {
+        "title": "SeedVR2 VAE",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "120:137": {
+      "inputs": {
+        "text": "Your boxes get a soft edge, and your picture and the boxes go to about 2 megapixels.\n###### MOSS redraws at that size. The soft edge hides where the redrawn part meets your picture."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "局部换字"
+      }
+    },
+    "120:122": {
+      "inputs": {
+        "expand": 0,
+        "blur": 6,
+        "fill_holes": false,
+        "smooth": 0,
+        "black_point": 0,
+        "white_point": 1,
+        "edge_refine": "off",
+        "preview": false,
+        "max_hole_size": 0,
+        "detail_range": 12,
+        "fix_threshold": 0.01,
+        "mask": [
+          "71",
+          3
+        ]
+      },
+      "class_type": "AUSBOSS_NODES_RefineMask",
+      "_meta": {
+        "title": "Mask Refine - Soft box edges",
+        "category": "局部换字"
+      }
+    },
+    "120:123": {
+      "inputs": {
+        "target_mode": "megapixels",
+        "width": 0,
+        "height": 0,
+        "edge_length": 1024,
+        "megapixels": 2,
+        "scale_factor": 0.5,
+        "keep_proportion": "fit",
+        "fill_color": "#000000",
+        "divisible_by": 16,
+        "interpolation": "lanczos",
+        "image": [
+          "6",
+          3
+        ],
+        "mask": [
+          "120:122",
+          0
+        ]
+      },
+      "class_type": "AUSBOSS_NODES_ImageResize",
+      "_meta": {
+        "title": "Image Resize - About 2 megapixels, picture and mask",
+        "category": "局部换字"
+      }
+    },
+    "120:138": {
+      "inputs": {
+        "text": "MOSS's text encoder describes your picture, then your boxes and their words are added.\n###### It is told to leave out the words already in the picture, so they do not fight the new ones. The drawing box then gets no boxes of its own."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "局部换字"
+      }
+    },
+    "120:125": {
+      "inputs": {
+        "text": "You are a prompt writer for an image model that draws exactly the words you give it.\n\nYou receive a picture. Describe it as one full text-to-image prompt, so the model can draw it again.\n- Begin with the medium and the look in a few words, such as \"35mm film photograph\", \"Smartphone snapshot\", \"Studio portrait photograph\" or \"Anime illustration\".\n- Describe each person so the same person can be drawn again. Begin with their apparent ethnicity and skin tone in plain words, such as \"a young East Asian woman in her twenties with fair skin\" or \"a young Black man in his twenties with deep brown skin\". Then give the face shape and features, hair, expression, clothing with colors and materials, jewelry, pose, and what each hand is doing. Every person is an adult: write \"in her twenties\" or \"in his twenties\" for anyone who looks young.\n- Describe the setting and the background, the objects in it, the light and its colors, the camera angle and the framing.\n- Leave out every word, letter and number that is written in the picture: on signs, screens, labels, packaging and clothes. Name each of them by what it is, its colors and where it is, never by what it says, and never use quotation marks.\n- Every sentence says what is in the picture. Leave out anything that is absent: never write \"no\", \"not\" or \"without\" about the scene.\n- Write full sentences in plain factual language and the present tense. End each one with a period. Never use a semicolon or a label such as \"Lighting:\".\n\nOutput only the prompt: one paragraph, 40 to 70 words. It holds no letters and no digits that are written in the picture."
+      },
+      "class_type": "AUSBOSS_NODES_Text",
+      "_meta": {
+        "title": "Text - How your picture is described",
+        "category": "局部换字"
+      }
+    },
+    "120:126": {
+      "inputs": {
+        "max_length": 768,
+        "sampling_mode": "on",
+        "thinking": false,
+        "use_default_template": true,
+        "mtp": "off",
+        "clip": [
+          "8",
+          0
+        ],
+        "prompt": [
+          "120:125",
+          0
+        ],
+        "image": [
+          "120:123",
+          0
+        ],
+        "sampling_mode.temperature": 0.5,
+        "sampling_mode.top_k": 20,
+        "sampling_mode.top_p": 0.9,
+        "sampling_mode.min_p": 0,
+        "sampling_mode.repetition_penalty": 1,
+        "sampling_mode.seed": 1,
+        "sampling_mode.presence_penalty": 0
+      },
+      "class_type": "TextGenerate",
+      "_meta": {
+        "title": "Generate Text - MOSS's text encoder describes your picture",
+        "category": "局部换字"
+      }
+    },
+    "120:127": {
+      "inputs": {
+        "character_boxes": "",
+        "prompt": [
+          "120:126",
+          0
+        ],
+        "element": [
+          "71",
+          2
+        ],
+        "width": [
+          "120:123",
+          2
+        ],
+        "height": [
+          "120:123",
+          3
+        ]
+      },
+      "class_type": "MOSSImageLayoutPrompt",
+      "_meta": {
+        "title": "MOSS-Image Layout Prompt - Your boxes added",
+        "category": "局部换字"
+      }
+    },
+    "120:139": {
+      "inputs": {
+        "text": "Only your boxes are redrawn: the rest of the picture is kept.\n###### With Change words off this box is skipped, and the size, the prompt, your boxes and the model go straight through."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "局部换字"
+      }
+    },
+    "120:129": {
+      "inputs": {
+        "pixels": [
+          "120:123",
+          0
+        ],
+        "vae": [
+          "9",
+          0
+        ]
+      },
+      "class_type": "VAEEncode",
+      "_meta": {
+        "title": "VAE Encode - Your picture",
+        "category": "局部换字"
+      }
+    },
+    "120:130": {
+      "inputs": {
+        "samples": [
+          "120:129",
+          0
+        ],
+        "mask": [
+          "120:123",
+          1
+        ]
+      },
+      "class_type": "SetLatentNoiseMask",
+      "_meta": {
+        "title": "Set Latent Noise Mask - Only your boxes are redrawn",
+        "category": "局部换字"
+      }
+    },
+    "120:131": {
+      "inputs": {
+        "strength": 1,
+        "model": [
+          "moss_loras",
+          0
+        ]
+      },
+      "class_type": "DifferentialDiffusion",
+      "_meta": {
+        "title": "Differential Diffusion - The soft edge blends",
+        "category": "局部换字"
+      }
+    },
+    "121:140": {
+      "inputs": {
+        "text": "The redrawn part goes into your picture at its own size, with the soft edge.\n###### Outside your boxes your picture stays as it was."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "局部换字"
+      }
+    },
+    "121:132": {
+      "inputs": {
+        "x": 0,
+        "y": 0,
+        "resize_source": true,
+        "destination": [
+          "6",
+          3
+        ],
+        "source": [
+          "39:30",
+          0
+        ],
+        "mask": [
+          "120:122",
+          0
+        ]
+      },
+      "class_type": "ImageCompositeMasked",
+      "_meta": {
+        "title": "Image Composite Masked - Into your picture, at its own size",
+        "category": "局部换字"
+      }
+    },
+    "144:141": {
+      "inputs": {
+        "text": "Your picture is MOSS's starting point.\n###### MOSS draws over it at the **Denoise** you set, so the new picture keeps your picture's shape and layout. With Img2img off this box is skipped, and the size goes straight through."
+      },
+      "class_type": "AUSBOSS_NODES_Callout",
+      "_meta": {
+        "title": "Callout",
+        "category": "参考图重绘"
+      }
+    },
+    "144:142": {
+      "inputs": {
+        "pixels": [
+          "6",
+          0
+        ],
+        "vae": [
+          "9",
+          0
+        ]
+      },
+      "class_type": "VAEEncode",
+      "_meta": {
+        "title": "VAE Encode - Your picture is the start",
+        "category": "参考图重绘"
+      }
+    },
+    "144:143": {
+      "inputs": {
+        "image": [
+          "6",
+          0
+        ]
+      },
+      "class_type": "GetImageSize",
+      "_meta": {
+        "title": "Get Image Size - The new picture keeps its size",
+        "category": "参考图重绘"
+      }
+    },
+    "145": {
+      "inputs": {
+        "value": 0.8
+      },
+      "class_type": "AUSBOSS_NODES_Float",
+      "_meta": {
+        "title": "Float - Denoise for Img2img",
+        "category": "参考图重绘"
+      }
+    },
+    "157": {
+      "inputs": {
+        "value": 1
+      },
+      "class_type": "AUSBOSS_NODES_Integer",
+      "_meta": {
+        "title": "Batch Size",
+        "category": "种子和尺寸"
+      }
+    },
+    "moss_loras": {
+      "class_type": "Power Lora Loader (rgthree)",
+      "inputs": {
+        "model": [
+          "11",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "工作台 LoRA",
+        "category": "LoRA"
+      }
+    },
+    "moss_speed_8": {
+      "class_type": "LoraLoaderModelOnly",
+      "inputs": {
+        "model": [
+          "10",
+          0
+        ],
+        "lora_name": "8-steps-dmd2-lora.safetensors",
+        "strength_model": 1
+      },
+      "_meta": {
+        "title": "8 步加速 LoRA",
+        "category": "LoRA"
+      }
+    },
+    "moss_speed_4": {
+      "class_type": "LoraLoaderModelOnly",
+      "inputs": {
+        "model": [
+          "10",
+          0
+        ],
+        "lora_name": "MOSS-Image-SFT-4-steps.safetensors",
+        "strength_model": 1
+      },
+      "_meta": {
+        "title": "4 步加速 LoRA",
+        "category": "LoRA"
+      }
+    }
+  },
+  "astrbot": {
+    "sweep_lora_family": "MOSS",
+    "moss": {}
+  }
+}

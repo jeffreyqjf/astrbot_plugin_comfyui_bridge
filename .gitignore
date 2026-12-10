@@ -31,4 +31,5 @@ tests/*
 !tests/test_client.py
 !tests/test_reference_images.py
 !tests/test_krea2.py
+!tests/test_moss_ausboss.py
 /astrbot_plugin_comfyui_bridge.zip

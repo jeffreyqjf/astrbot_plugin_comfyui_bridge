@@ -477,7 +477,10 @@ class ImageReviews:
             if relative:
                 parent, _, name = relative.rpartition("/")
                 match = FLAT_IMAGE.fullmatch(name) or IMAGE_SAVER_BATCH.fullmatch(name)
-                if (parent == directory and match and match[1] == job_id) or parent == f"{directory}/{job_id}":
+                ausboss = workflow_slug(workflow) == "moss_image_ausboss" and name.startswith(
+                    self.filename_prefix(workflow, job_id) + "_"
+                )
+                if (parent == directory and (ausboss or match and match[1] == job_id)) or parent == f"{directory}/{job_id}":
                     path = self._path(relative)
             paths.append(path if path is not None and path.is_file() else None)
         return paths

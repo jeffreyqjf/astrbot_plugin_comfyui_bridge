@@ -1,6 +1,7 @@
 """Read ComfyUI API graphs without importing AstrBot or executing workflow content."""
 
 import copy
+import json
 import re
 import secrets
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ SDXL_WORKFLOW = "SDXL_Turbo_T2I_AstrBot"
 KREA2_WORKFLOW = "Krea2_T2I_AstrBot"
 MOODY_KREA2_WORKFLOW = "Krea2_Moody_4K_HD_AstrBot"
 MOSS_WORKFLOW = "MOSS_Image_T2I_AstrBot"
+MOSS_AUSBOSS_WORKFLOW = "MOSS_Image_AusBoss_AstrBot"
 KREA2_WORKFLOWS = {KREA2_WORKFLOW, MOODY_KREA2_WORKFLOW}
 SVI_WORKFLOW = "WAN22_SVI_I2V_AstrBot"
 LIGHTNING_WORKFLOW = "WAN22_Lightning_Long_I2V_AstrBot"
@@ -32,6 +34,7 @@ SWEEP_LORA_DEFAULTS = {
     DETAILER_WORKFLOW: "illustrious",
     **dict.fromkeys(KREA2_WORKFLOWS, "krea2"),
     MOSS_WORKFLOW: "MOSS",
+    MOSS_AUSBOSS_WORKFLOW: "MOSS",
 }
 
 
@@ -57,7 +60,7 @@ VIDEO_OUTPUT_SUFFIXES = {
 }
 TOOLBOX_PROMPT_LIMIT = 32000
 VIDEO_OUTPUT_NODES = frozenset({"SaveVideo", "SaveWEBM", "VHS_VideoCombine", "VideoCombineV2"})
-IMAGE_OUTPUT_NODES = frozenset({"SaveImage", "PreviewImage", "Image Saver"})
+IMAGE_OUTPUT_NODES = frozenset({"SaveImage", "PreviewImage", "Image Saver", "AUSBOSS_NODES_SaveImage"})
 DEFAULT_SEED_MAX = 2**63 - 1
 SEED_FIELD_MAX = {("Seed (rgthree)", "seed"): 2**50}
 
@@ -72,12 +75,17 @@ def workflow_slug(name):
 
 def set_image_output(node, folder, prefix, default="image"):
     kind, inputs = node["class_type"], node["inputs"]
-    if kind == "SaveImage":
+    if kind in {"SaveImage", "AUSBOSS_NODES_SaveImage"}:
         original = inputs.get("filename_prefix")
         filename = original.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(original, str) else ""
         if filename.strip() in {"", ".", ".."}:
             filename = default
-        inputs["filename_prefix"] = f"{folder}/{prefix or filename}"
+        if kind == "AUSBOSS_NODES_SaveImage":
+            inputs.update(output_dir=folder, filename_prefix=f"{prefix}_{filename}" if prefix else filename)
+            if prefix and (exact := inputs.get("exact_name")):
+                inputs["exact_name"] = f"{prefix}_{exact.replace(chr(92), '/').rsplit('/', 1)[-1]}"
+        else:
+            inputs["filename_prefix"] = f"{folder}/{prefix or filename}"
     elif kind == "Image Saver":
         inputs.update(path=folder, filename=f"{prefix or default}_0001", show_preview=True)
 
@@ -135,6 +143,15 @@ def image_loras(graph, outputs):
             for field, row in inputs.items():
                 if field.startswith("lora_") and isinstance(row, dict) and row.get("on"):
                     add(rows, row.get("lora"), row.get("strength"), row.get("strengthTwo", row.get("strength")))
+        if node.get("class_type") == "AUSBOSS_NODES_LoraLoader":
+            try:
+                ausboss_rows = json.loads(stack)
+            except (ValueError, TypeError):
+                ausboss_rows = []
+            if isinstance(ausboss_rows, list):
+                for row in ausboss_rows:
+                    if isinstance(row, dict) and row.get("enabled"):
+                        add(rows, row.get("name"), row.get("strength", 1), row.get("strength_clip", 1) if "clip" in inputs else 0)
         if node.get("class_type") == "LoRA Text Loader (LoraManager)":
             syntax = inputs.get("lora_syntax")
             if is_link(syntax) and syntax[1] == 0:

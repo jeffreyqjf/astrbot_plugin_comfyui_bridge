@@ -1,5 +1,13 @@
 # 开发状态
 
+## v7.3.0 · MOSS Image AusBoss
+
+- 从本机 AusBoss 画布导出标准 AstrBot 画布、独立 API 示例和插件配置版。复现文生图、自动写提示词、参考图重绘、软边局部换字、布局框、50/8/4 步采样、SeedVR2 放大、保存和原图对照。
+- 工作台复用图集与本地图片选择，布局框可拖动和编辑，批次与模型参数按现有工作流配置保存。兼容 MOSS 的 AI Toolkit 步数选择。保留 v7.2.0 的轻量 MOSS 入口。
+- 53 项定向 Python 测试、5 项 JavaScript 测试及 Ruff 通过。用 390 像素宽度验证选模式、拖动画框、文字、角度和颜色传参。48 种组合通过本机当前模型清单及节点校验；补入缺少权重的文件名后，144 种组合通过节点契约校验。正式实例替换、GPU 推理和 QQ 投递未执行。
+- 本机缺少 4 步 LoRA、SeedVR2 3B 与 SeedVR2 VAE。工作流配置保留原分支，可安装权重或改选已注册的兼容文件。
+- Git Commit Message `feat(workflows): integrate MOSS Image AusBoss`
+
 ## v7.2.0 · AI Toolkit 训练版本
 
 - Krea 2 与 MOSS Image 可从 AI Toolkit 输出目录按训练文件夹读取 LoRA。通过权重文件头确认模型家族和真实训练步数。一个项目共用权重、分类、提示词和预览，可以指定推荐版本。

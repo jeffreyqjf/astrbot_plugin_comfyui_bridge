@@ -2,6 +2,7 @@ import { controlAssetTitle, controlBranchTitle, controlTypeTitle, mountImageRevi
 import { mountPromptLibrary } from "./prompt_library.js";
 import { mountVideos } from "./videos.js";
 import { mountVideoTask } from "./video_task.js";
+import { mountMossTask } from "./moss_task.js";
 import { mountH3Media, readH3GalleryFile } from "./h3_media.js";
 import { mountH3Prompt } from "./h3_prompt.js";
 import { mountH3Toolbox } from "./h3_toolbox.js";
@@ -89,6 +90,7 @@ const names = {
   Krea2_T2I_AstrBot: "Krea 2 · 文生图与图像反推",
   Krea2_Moody_4K_HD_AstrBot: "Krea 2 Moody · 4K 高清",
   MOSS_Image_T2I_AstrBot: "MOSS Image · 文生图",
+  MOSS_Image_AusBoss_AstrBot: "MOSS Image AusBoss · 生成与换字",
 };
 let studio;
 let persona;
@@ -3236,6 +3238,21 @@ function showQueueReference() {
   }
 }
 
+const mossTask = mountMossTask({get, onChange: () => { refreshMossInputs(); queueDraftSave(); }});
+
+function refreshMossInputs() {
+  const mode = mossTask.mode();
+  if (!mode) return;
+  const presets = mode !== "replace";
+  get("queue-reference").hidden = mode === "text";
+  get("queue-reference-file").multiple = false;
+  get("queue-positive").closest("label").hidden = !presets;
+  for (const id of queuePresetFields) get(id).closest("label").hidden = !presets;
+  queuePresetVariants.show(presets);
+  get("queue-reference-note").textContent = mode === "replace" ? "选图后在原文字上绘制布局框。" : "会按参考图自动撰写提示词，可输入想调整的内容。";
+  get("queue-reference-note").hidden = false;
+}
+
 function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
   const isCommand = queueMode.value === "command";
   const form = get(isCommand ? "remote-command-form" : "queue-form");
@@ -3296,6 +3313,14 @@ function renderTaskControlnets(selectedName = queueWorkflow.value, inputs) {
   get("queue-add").textContent = workflow?.kind === "image_to_text" ? "开始反推" : "加入队列";
   if (taskInputs.h3_prompt || toolbox) get("queue-positive").closest("label").hidden = true;
   position.before(get("queue-features"));
+  mossTask.show(!isCommand ? taskInputs.moss : undefined);
+  if (!isCommand && taskInputs.moss) {
+    get("queue-workflow-config").closest("label").after(get("queue-moss"));
+    reference.after(get("queue-moss-layout"));
+    refreshMossInputs();
+  } else {
+    get("queue-reference-file").multiple = true;
+  }
   if (selectedName === taskControlWorkflow) return;
   taskControlWorkflow = selectedName;
   const features = taskInputs.features ?? [];
@@ -3695,6 +3720,7 @@ function saveRichTaskDraft(mode) {
     nsfw: get("queue-image-nsfw").checked, regional: taskFeatures.draft(),
     toolbox: mode === "simple" ? h3Toolbox.draft() : undefined, h3Media: h3Media.draft(),
     videoTool: mode === "simple" ? videoTask.draft() : undefined,
+    moss: mode === "simple" ? mossTask.draft() : undefined,
   });
 }
 
@@ -3742,7 +3768,10 @@ async function restoreRichTaskDraft() {
       h3Media.restoreDraft(draft?.h3Media),
       mode === "simple" && h3Toolbox.restoreDraft(draft?.toolbox),
     ]);
-    if (mode === "simple") videoTask.restoreDraft(draft?.videoTool);
+    if (mode === "simple") {
+      videoTask.restoreDraft(draft?.videoTool);
+      mossTask.restoreDraft(draft?.moss);
+    }
   } catch (error) {
     createTaskMessage(`部分任务草稿无法恢复：${error.message}`, true);
   } finally {
@@ -3943,18 +3972,21 @@ get("queue-form").addEventListener("submit", async (event) => {
     toolboxPayload = await h3Toolbox.payload();
   }
   catch (error) { createTaskMessage(error.message, true); return; }
-  const preset = taskInputs.presets ? get("queue-preset").value : "";
-  const positive = taskInputs.positive ? get("queue-positive").value : "";
+  const mossMode = mossTask.mode();
+  const usesPresets = taskInputs.presets && mossMode !== "replace";
+  const preset = usesPresets ? get("queue-preset").value : "";
+  const positive = taskInputs.positive && mossMode !== "replace" ? get("queue-positive").value : "";
   const workflow = queueWorkflow.value;
+  const withReference = taskInputs.reference && mossMode !== "text";
   const referencePrompt = taskInputs.prompt_from_reference &&
-    (get("queue-reference-id").value || get("queue-reference-file").files.length);
-  if (taskInputs.positive && !taskInputs.video_tool && !referencePrompt && !preset && !positive.trim() && !toolboxPayload.h3_toolbox?.picker?.refine_clip &&
+    withReference && (get("queue-reference-id").value || get("queue-reference-file").files.length);
+  if (taskInputs.positive && mossMode !== "replace" && !taskInputs.video_tool && !referencePrompt && !preset && !positive.trim() && !toolboxPayload.h3_toolbox?.picker?.refine_clip &&
       ![advancedV40, detailerWorkflow, animaDetailerWorkflow].includes(workflow)) {
     createTaskMessage(taskInputs.presets ? "请填写正向提示词或选择预设。" : "请填写正向提示词。", true);
     return;
   }
   const requiresImage = studio.workflows.find((item) => item.name === workflow)?.requires_image;
-  if (queueUsesReference(workflow) && requiresImage
+  if ((mossMode ? mossMode !== "text" : queueUsesReference(workflow) && requiresImage)
       && !get("queue-reference-id").value && !get("queue-reference-file").files.length) {
     createTaskMessage("请先选择一张参考图。", true);
     return;
@@ -3962,7 +3994,7 @@ get("queue-form").addEventListener("submit", async (event) => {
   const data = {
     workflow,
     ...(taskInputs.positive ? {positive} : {}),
-    ...(taskInputs.presets ? {preset, preset_account: get("queue-preset-account").value} : {}),
+    ...(usesPresets ? {preset, preset_account: get("queue-preset-account").value} : {}),
     ...(taskInputs.negative && (!queueConfig.value || get("queue-negative").value.trim()) ? {negative: get("queue-negative").value} : {}),
     count: studio.workflows.find(item => item.name === workflow)?.kind === "image_to_text" ? 1 : get("queue-count").valueAsNumber,
   };
@@ -3990,7 +4022,7 @@ get("queue-form").addEventListener("submit", async (event) => {
     if (queueLoraMode.value === "sweep") data.lora_sweep = true;
   }
   changeQueue("studio/queue", async () => {
-    const files = taskInputs.reference ? [...get("queue-reference-file").files] : [];
+    const files = withReference ? [...get("queue-reference-file").files] : [];
     const multiple = files.length > 1;
     if (multiple) {
       if (files.length > 32) throw new Error("每次最多选择 32 张图片，请分批添加。");
@@ -3998,13 +4030,13 @@ get("queue-form").addEventListener("submit", async (event) => {
       if (queueMask()) throw new Error("多图输入请先移除单图遮罩，每张图片需使用各自的遮罩。");
     }
     const [reference, controlnets, media, features, videoSources] = await Promise.all([
-      taskInputs.reference && !multiple ? queueReferencePayload(taskInputs.mask) : {},
+      withReference && !multiple ? queueReferencePayload(taskInputs.mask) : {},
       queueControlnetPayload(),
       h3Media.payload(),
       taskFeatures.payload(),
       videoTask.payload(),
     ]);
-    const payload = {...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...features, ...videoSources};
+    const payload = {...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...features, ...videoSources, ...mossTask.payload()};
     return multiple ? files.map(file => async () => ({...payload, count: 1, ...await queueReferencePayload(false, file)})) : payload;
   }, get("queue-add"), (result) => {
     get("queue-image-nsfw").checked = false;

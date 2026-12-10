@@ -1110,6 +1110,9 @@
               </details>
               <p id="h3-media-status" role="status"></p>
             </section>
+            <section id="queue-moss" class="wide" hidden>
+              <div id="queue-moss-controls"></div>
+            </section>
             <div class="field queue-reference" id="queue-reference" hidden>
               <span id="queue-reference-label">参考图</span>
               <small id="queue-reference-note" hidden></small>
@@ -1126,6 +1129,33 @@
                 <small id="queue-reference-status" role="status"></small>
               </div>
             </div>
+            <details id="queue-moss-layout" class="compact-disclosure" open hidden>
+              <summary><strong>布局框</strong></summary>
+              <small class="section-note">拖动画框，选中后可移动或调整尺寸。换字时在原文字上绘制文字框。</small>
+              <div id="queue-moss-stage" class="moss-stage">
+                <img id="queue-moss-background" alt="">
+                <div id="queue-moss-boxes"></div>
+              </div>
+              <div class="row-actions moss-box-toolbar">
+                <select id="queue-moss-box" aria-label="选择布局框"></select>
+                <button type="button" id="queue-moss-add-box">添加框</button>
+              </div>
+              <div id="queue-moss-box-fields" hidden>
+                <div class="moss-box-fields">
+                  <label class="field">类型<select data-box="type"><option value="obj">物体</option><option value="text">文字</option></select></label>
+                  <label class="field">角度（°）<input data-box="angle" type="number" min="-360" max="360" step="any"></label>
+                  <label class="field">左（%）<input data-box="x" data-percent type="number" min="0" max="100" step="any"></label>
+                  <label class="field">上（%）<input data-box="y" data-percent type="number" min="0" max="100" step="any"></label>
+                  <label class="field">宽（%）<input data-box="w" data-percent type="number" min="0.5" max="100" step="any"></label>
+                  <label class="field">高（%）<input data-box="h" data-percent type="number" min="0.5" max="100" step="any"></label>
+                </div>
+                <label class="field" id="queue-moss-box-word">要写的文字<input data-box="text"></label>
+                <label class="field">区域描述<input data-box="desc"></label>
+                <label class="field">颜色<input data-box="palette" placeholder="#e8cd83, #171717" maxlength="170"></label>
+                <button type="button" id="queue-moss-delete-box">删除此框</button>
+              </div>
+              <small id="queue-moss-status" role="status"></small>
+            </details>
           </section>
         </div>
         <div id="queue" hidden>

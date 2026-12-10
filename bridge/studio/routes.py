@@ -46,6 +46,8 @@ def register_workbench_routes(plugin, context, plugin_name):
     shared("studio/queue", get=studio.queue, post=studio.add_jobs)
     shared("studio/queue/video-source", post=studio.upload_video_source)
     shared("studio/queue/details", get=studio.queue_details)
+    shared("studio/queue/comparison", get=studio.queue_comparison)
+    shared("studio/queue/result-image", get=studio.queue_result_image)
     shared("studio/model-catalog", get=studio.model_catalog)
     shared("studio/gallery-pages", get=studio.gallery_pages, post=studio.gallery_pages)
     shared("studio/task-memory", get=studio.task_memory, post=studio.task_memory)

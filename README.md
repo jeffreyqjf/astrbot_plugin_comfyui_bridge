@@ -1,6 +1,8 @@
 # ComfyUI 工作台
 
-AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v7.2.0**。可从 v4.x、v5.x 和 v6.x 直接升级。
+AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v7.3.0**。可从 v4.x、v5.x 和 v6.x 直接升级。
+
+新增 MOSS Image AusBoss 工作流，支持文生图、参考图重绘、局部换字、布局框、自动提示词、快采样和 SeedVR2 放大。[AusBoss 使用说明](user%20docs/MOSS_AUSBOSS.md)
 
 新增 AI Toolkit 自训 LoRA 项目和 MOSS Image 文生图。Krea 2 和 MOSS 可在新建任务选择训练步数，也可将指定版本保存为工作流配置。[使用说明](user%20docs/CONFIGURATION.md#ai-toolkit-自训-lora)
 

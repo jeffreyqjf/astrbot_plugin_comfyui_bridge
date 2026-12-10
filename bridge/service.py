@@ -31,6 +31,7 @@ from .workflows.controlnet import CONTROL_BRANCHES
 from .workflows.detailer import prepare_detailer_models
 from .workflows.h3_toolbox import TOOLBOX_CUT, TOOLBOX_OUTPUTS
 from .workflows.krea2 import KreaWorkflow, krea_execution_features
+from .workflows.moss import SAVE as AUSBOSS_SAVE
 from .workflows.regional import image_task_features, workbench_features
 from .workflows.v40 import V40_WORKFLOWS
 from .workflows.workflow import (
@@ -40,6 +41,7 @@ from .workflows.workflow import (
     H3_DUAL,
     H3_MOTION,
     IMAGE_OUTPUT_NODES,
+    MOSS_AUSBOSS_WORKFLOW,
     SDXL_WORKFLOW,
     VIDEO_DEPTH,
     WAI_MAPPING,
@@ -115,6 +117,7 @@ class Job:
     caption: str = ""
     toolbox_result: dict | None = field(default=None, repr=False)
     video_previews: list[dict] = field(default_factory=list)
+    image_comparison: dict = field(default_factory=dict, repr=False)
 
     @property
     def short_id(self):
@@ -694,7 +697,7 @@ class ComfyService:
                 image_folder = None
             else:
                 prompt, detected_folder = self.archive.split(prompt)
-                if wf.positive and not prompt.strip() and not (isinstance(wf, KreaWorkflow) and wf.prompt_optional):
+                if wf.positive and not prompt.strip() and not wf.prompt_optional:
                     raise WorkflowError("请填写画面描述，归档标签只用来指定保存目录。")
                 image_folder = "NSFW" if image_nsfw else folder_name(
                     image_folder or detected_folder or self.archive.default_folder,
@@ -1029,6 +1032,15 @@ class ComfyService:
                 record = await self.client.wait_batch(job.prompt_id, job.id, lambda prompt_id: setattr(job, "prompt_id", prompt_id))
             else:
                 record = await self.client.wait(job.prompt_id, None)
+            if job.workflow == MOSS_AUSBOSS_WORKFLOW:
+                results = record.get("outputs", {})
+                prompt_text = results.get("15", {}).get("text", [])
+                if prompt_text and isinstance(prompt_text[0], str):
+                    job.caption = prompt_text[0][:64000]
+                for side in ("a", "b"):
+                    refs = results.get("54", {}).get(f"{side}_images", [])
+                    if refs and isinstance(refs[0], dict) and isinstance(refs[0].get("filename"), str):
+                        job.image_comparison[side] = refs[0]
             cut = any(graph[key]["class_type"] == TOOLBOX_CUT for key in outputs)
             if job.workflow == H3_DUAL:
                 job.toolbox_result = {
@@ -1052,7 +1064,7 @@ class ComfyService:
             local = []
             if not video and image_folder and self.image_reviews.local_output is not None:
                 try:
-                    local = await asyncio.to_thread(self.image_reviews.originals, image_folder, job.id, refs[:limit])
+                    local = await asyncio.to_thread(self.image_reviews.originals, image_folder, job.id, refs[:limit], job.workflow)
                 except (OSError, WorkflowError):
                     pass
             if any(local):
@@ -1090,7 +1102,8 @@ class ComfyService:
                     await asyncio.to_thread(
                         self.favorites.remember, job.id, job.owner, job.paths, refs[:len(job.paths)], video=True,
                     )
-                else:
+                elif not (graph.get("13", {}).get("class_type") == AUSBOSS_SAVE
+                          and not graph["13"]["inputs"].get("autosave", True)):
                     links = await self._control_links(
                         job, graph, record, control_sources or {}, control_outputs or {}, control_archive,
                     )

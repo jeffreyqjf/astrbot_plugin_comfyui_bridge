@@ -391,13 +391,68 @@ export function mountJobDetails({bridge, workflowTitle, states}) {
     content.replaceChildren(); status.textContent = "正在读取任务配置…";
     if (!dialog.open) dialog.showModal();
     try {
-      const {job, preset, configuration, caption} = await bridge.apiGet("studio/queue/details", {id: identity});
+      const {job, preset, configuration, caption, caption_title, image_comparison, elapsed, held_previews} =
+        await bridge.apiGet("studio/queue/details", {id: identity});
       if (version !== request || !dialog.open) return;
       const timing = job.timeout_scope === "qq" ? "QQ 等待提醒" : job.timeout_scope === "caption" ? "反推超时" : "";
       fields([["工作流", workflowTitle(job.workflow)], ["任务", job.id], ["状态", states[job.state] || job.state],
         ["种子", job.seed], ...(timing ? [[timing, `${job.timeout_seconds} 秒`]] : []),
+        ...(elapsed != null ? [["运行用时", `${elapsed} 秒`]] : []),
         ["提示词预设", preset?.name || "未使用"]], content);
-      if (caption) text("pre", caption, section("反推结果"));
+      if (caption) text("pre", caption, section(caption_title || "反推结果"));
+      if (held_previews) {
+        const hold = section("结果预览");
+        for (let index = 1; index <= held_previews; index++) {
+          const button = text("button", `预览第 ${index} 张`, hold);
+          button.type = "button";
+          button.addEventListener("click", async () => {
+            button.disabled = true;
+            try {
+              const {src, suffix} = await bridge.apiGet("studio/queue/result-image", {id: identity, index});
+              const figure = document.createElement("figure");
+              const image = document.createElement("img");
+              image.alt = `第 ${index} 张结果`;
+              image.src = src;
+              image.style.maxWidth = "100%";
+              const save = document.createElement("a");
+              save.textContent = "保存本地";
+              save.href = src;
+              save.download = `moss_${identity}_${index}${suffix}`;
+              figure.append(image, save);
+              button.replaceWith(figure);
+            } catch (error) {
+              button.disabled = false;
+              status.textContent = error.message;
+            }
+          });
+        }
+      }
+      if (image_comparison?.length === 2) {
+        const comparison = section("参考图对照");
+        const show = text("button", "加载对照", comparison);
+        show.type = "button";
+        show.onclick = async () => {
+          show.disabled = true;
+          try {
+            const rows = await Promise.all(["a", "b"].map(side => bridge.apiGet("studio/queue/comparison", {id: identity, side})));
+            const pair = document.createElement("div");
+            pair.className = "moss-comparison";
+            rows.forEach(({src}, index) => {
+              const figure = document.createElement("figure");
+              const image = document.createElement("img");
+              image.alt = index ? "生成结果" : "处理后的参考图";
+              image.src = src;
+              figure.append(image);
+              text("figcaption", image.alt, figure);
+              pair.append(figure);
+            });
+            show.replaceWith(pair);
+          } catch (error) {
+            show.disabled = false;
+            status.textContent = error.message;
+          }
+        };
+      }
       if (!configuration) { status.textContent = "此任务没有可用的配置记录。"; return; }
       status.textContent = "本次任务实际使用的配置";
       const prompts = section("提示词");

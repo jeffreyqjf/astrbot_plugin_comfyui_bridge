@@ -10,6 +10,7 @@ from .h3_toolbox import toolbox_workflow
 from .krea2 import krea_workflow
 from .lightning import lightning_workflow
 from .minimax_h3 import h3_v3_workflow
+from .moss import moss_workflow
 from .parameter_layout import preserve_parameter_layout
 from .svi import svi_workflow
 from .v40 import (
@@ -35,6 +36,7 @@ from .workflow import (
     KREA2_WORKFLOWS,
     LIGHTNING_WORKFLOW,
     MOODY_KREA2_WORKFLOW,
+    MOSS_AUSBOSS_WORKFLOW,
     MOSS_WORKFLOW,
     PH3_IMAGE,
     REVERSE_WORKFLOW,
@@ -67,6 +69,7 @@ WORKFLOW_SHORT_NAMES = {
     KREA2_WORKFLOW: "krea2",
     MOODY_KREA2_WORKFLOW: "krea2-moody",
     MOSS_WORKFLOW: "moss",
+    MOSS_AUSBOSS_WORKFLOW: "moss-ausboss",
     "WAN22_T2V_AstrBot": "wan-t2v",
     "WAN22_I2V_AstrBot": "wan-i2v",
     SVI_WORKFLOW: "svi",
@@ -126,6 +129,9 @@ def read_profile(path):
 
 
 def workflow_from_profile(name, data, mapping=None):
+    if name == MOSS_AUSBOSS_WORKFLOW:
+        graph, settings = profile_parts(data)
+        return moss_workflow(graph, settings, mapping)
     if name in KREA2_WORKFLOWS:
         graph, settings = profile_parts(data)
         return krea_workflow(name, graph, settings, mapping)

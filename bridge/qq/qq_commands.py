@@ -143,6 +143,9 @@ In/Outpaint 共用原版分支，四边扩展量、模型及采样参数在工�
     "sdxl": """SDXL Turbo · 单步文生图
 输入画面描述。尺寸和采样在工作台配置。
 例：/comfy gen --wf sdxl 一只窗边的猫 --seed 42""",
+    "moss-ausboss": """MOSS Image AusBoss · 生成与换字
+带图时可按参考图重绘。局部换字、布局框、采样档和放大可在创作工作台设置。
+例：/comfy gen --wf moss-ausboss a bookshop on a rainy evening --raw""",
     "krea2": """Krea 2 · 文生图与参考图反推
 可附图或回复图片作为图像转提示词的输入。扩写、二采、尺寸、色彩、锐化、保存格式和 SeedVR2 在工作台调整。
 例：/comfy gen --wf krea2 rainy street, soft reflection --raw""",
