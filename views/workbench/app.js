@@ -99,6 +99,7 @@ let presetIndex = -1;
 let loraOrder;
 let loraTagId;
 let loraTagDraft;
+let loraTrashDraft;
 let loraPreview = "";
 let loraPreviewRequest = 0;
 let selected;
@@ -391,15 +392,18 @@ function fieldControl(field, registry = controls) {
   return label;
 }
 
+function trainingVersionLabel(version) {
+  return version.step == null ? version.id.split("/").at(-1)
+    : `${version.step} 步${version.numbered ? "" : " · 保存版"}`;
+}
+
 function trainingVersionOptions(select, entry, defaultLabel) {
   select.replaceChildren(...(defaultLabel ? [new Option(defaultLabel, "")] : []));
   for (const version of entry.versions) {
     const filename = version.id.split("/").at(-1);
-    const step = version.step == null ? "步数未知" : `${version.step} 步`;
-    const label = version.step == null ? filename : step + (version.numbered ? "" : " · 保存版");
     const status = (entry.recommended_version === version.id ? " · 推荐" : "")
-      + (version.registered === false ? " · 未注册" : "");
-    const option = new Option(label + status, version.id);
+      + (version.trashed ? " · 垃圾堆" : "") + (version.registered === false ? " · 未注册" : "");
+    const option = new Option(trainingVersionLabel(version) + status, version.id);
     option.title = filename;
     select.add(option);
   }
@@ -440,7 +444,7 @@ function trainedLoraEditor(field, input) {
     if (!details.open || entries) return;
     status.textContent = "正在读取训练项目…";
     try {
-      const result = await bridge.apiGet("studio/queue/loras", {workflow: field.workflow});
+      const result = await bridge.apiGet("studio/queue/loras", {workflow: field.workflow, scope: "configuration"});
       entries = result.entries.filter(entry => entry.versions?.length);
       projects.replaceChildren(new Option("请选择", ""), ...entries.map(entry => new Option(entry.title, entry.id)));
       status.textContent = entries.length ? "" : "当前 LoRA 目录没有匹配的训练项目。";
@@ -1406,9 +1410,10 @@ function renderLoraOrder(locked = false) {
       const row = entries[index];
       if (row.versions) {
         const pinned = row.versions.find(version => version.id === row.recommended_version);
-        const status = pinned ? `推荐 · ${pinned.step == null ? pinned.id.split("/").at(-1) : pinned.step + " 步"}`
+        const trashed = row.versions.filter(version => version.trashed).length;
+        const status = pinned ? `推荐 · ${trainingVersionLabel(pinned)}${pinned.trashed ? "（在垃圾堆）" : ""}`
           : row.recommended_version ? "推荐版本已失效" : "默认用最新步数";
-        return {...row, detail: `自训 · ${row.versions.length} 个版本 · ${status}`};
+        return {...row, detail: `自训 · ${row.versions.length - trashed} 个可用${trashed ? ` · ${trashed} 个在垃圾堆` : ""} · ${status}`};
       }
       const tagStatus = row.tag_preset ? `触发词 · ${row.tag_preset}` :
         !row.sha256 ? "点击查看附带词" : row.tag ? "已启用附带词" : "无附带词";
@@ -1487,6 +1492,13 @@ async function editLoraTag(index) {
   get("lora-default-strength").value = row.default_strength ?? 1;
   get("lora-tag-hash").textContent = row.versions ? `${row.versions.length} 个版本 · 共用此项目配置` : `SHA-256 · ${row.sha256}`;
   get("lora-training-settings").hidden = !row.versions;
+  const manager = get("lora-training-manager");
+  manager.hidden = !row.versions;
+  manager.open = false;
+  get("lora-training-trash").open = false;
+  loraTrashDraft = row.versions ? {
+    entry: row, hidden: new Set(row.versions.filter(version => version.trashed).map(version => version.id)),
+  } : null;
   const recommended = get("lora-training-recommended");
   if (row.versions) {
     trainingVersionOptions(recommended, row, "最新步数（自动）");
@@ -1494,6 +1506,7 @@ async function editLoraTag(index) {
       recommended.add(new Option("已失效 · 请重新选择", row.recommended_version));
     }
     recommended.value = row.recommended_version || "";
+    renderTrainingTrash();
   }
   loraTagDraft = {
     base: row.tag_override ?? null,
@@ -1508,7 +1521,54 @@ async function editLoraTag(index) {
   get("lora-tag-default").textContent = row.default_tag ? `默认触发词 · ${row.default_tag}` : "这个 LoRA 没有默认触发词。";
   get("lora-tag-error").hidden = true;
   get("lora-tag-dialog").showModal();
-  get("lora-tag-text").focus();
+  if (!matchMedia("(pointer: coarse)").matches) get("lora-tag-text").focus({preventScroll: true});
+}
+
+function trainingCheckbox(version, checked = false) {
+  const label = document.createElement("label");
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.value = version.id;
+  input.checked = checked;
+  label.title = version.id.split("/").at(-1);
+  label.append(input, trainingVersionLabel(version));
+  return label;
+}
+
+function renderTrainingTrash() {
+  const {entry, hidden} = loraTrashDraft;
+  const move = get("lora-training-trash-add"), restore = get("lora-training-trash-restore");
+  const available = get("lora-training-versions"), trash = get("lora-training-trashed");
+  const versions = entry.versions.map(version => ({...version, trashed: hidden.has(version.id)}));
+  available.replaceChildren(...versions.filter(version => !version.trashed).map(version => trainingCheckbox(version)));
+  trash.replaceChildren(...versions.filter(version => version.trashed).map(version => trainingCheckbox(version)));
+  move.disabled = restore.disabled = true;
+  get("lora-training-summary").textContent = `训练步数 · ${available.childElementCount} 个可用`;
+  get("lora-training-trash-title").textContent = `垃圾堆 · ${trash.childElementCount}`;
+  const recommended = get("lora-training-recommended");
+  const selection = recommended.value;
+  trainingVersionOptions(recommended, {...entry, versions}, "最新步数（自动）");
+  if (selection && !versions.some(version => version.id === selection)) {
+    recommended.add(new Option("已失效 · 请重新选择", selection));
+  }
+  recommended.value = selection;
+}
+
+for (const [id, buttonId, intoTrash] of [
+  ["lora-training-versions", "lora-training-trash-add", true],
+  ["lora-training-trashed", "lora-training-trash-restore", false],
+]) {
+  const list = get(id), button = get(buttonId);
+  const selected = () => [...list.querySelectorAll("input:checked")];
+  list.addEventListener("change", () => { button.disabled = !selected().length; });
+  button.onclick = () => {
+    for (const {value} of selected()) {
+      if (intoTrash) loraTrashDraft.hidden.add(value);
+      else loraTrashDraft.hidden.delete(value);
+    }
+    renderTrainingTrash();
+    if (intoTrash) get("lora-training-trash").open = true;
+  };
 }
 
 function renderLoraTagPreset() {
@@ -1572,6 +1632,7 @@ async function saveLoraTag({reset = false} = {}) {
   get("lora-default-strength").readOnly = true;
   get("lora-tag-text").readOnly = true;
   get("lora-tag-presets").inert = true;
+  get("lora-training-manager").inert = true;
   buttons.forEach((button) => { button.disabled = true; });
   errorText.hidden = true;
   try {
@@ -1582,6 +1643,7 @@ async function saveLoraTag({reset = false} = {}) {
       ...(reset ? {} : {category: get("lora-category").value, default_strength: get("lora-default-strength").valueAsNumber}),
       ...(reset || get("lora-training-settings").hidden ? {} : {
         recommended_version: get("lora-training-recommended").value || null,
+        training_trash: [...loraTrashDraft.hidden],
       }),
       preview: loraPreview, revision: loraOrder.revision,
     });
@@ -1601,7 +1663,12 @@ async function saveLoraTag({reset = false} = {}) {
     get("lora-default-strength").readOnly = false;
     get("lora-tag-text").readOnly = false;
     get("lora-tag-presets").inert = false;
+    get("lora-training-manager").inert = false;
     buttons.forEach((button) => { button.disabled = false; });
+    for (const [id, button] of [["lora-training-versions", "lora-training-trash-add"],
+      ["lora-training-trashed", "lora-training-trash-restore"]]) {
+      get(button).disabled = !get(id).querySelector("input:checked");
+    }
   }
 }
 
@@ -2985,6 +3052,9 @@ const queueLoraAdd = get("queue-lora-add");
 const queueLoraRows = get("queue-lora-rows");
 const queueLoraStatus = get("queue-lora-status");
 const queueLoras = new Map();
+const queueStepProject = get("queue-lora-step-project");
+const queueStepVersions = get("queue-lora-step-versions");
+let queueStepSelection = {id: "", versions: []};
 const queueAccountLoads = new Set();
 let queueLoraWorkflow;
 let queueLoraFamily;
@@ -3026,15 +3096,61 @@ function renderQueueLoraChoices() {
   queueLoraAdd.disabled = !queueLoraChoice.value;
   get("queue-lora-preview").disabled = !queueLoraEntries?.find(row => row.id === queueLoraChoice.value)?.preview;
   const sweep = queueLoraMode.value === "sweep";
+  const steps = queueLoraMode.value === "steps";
   const count = queueLoras.size;
   const selected = (queueLoraEntries ?? []).filter(({id}) => queueLoras.has(id));
   const characters = selected.filter(({category}) => category === "C").length;
   const fixed = selected.length - characters;
   get("queue-lora-hint").hidden = !sweep;
-  get("queue-lora-summary").textContent = sweep
+  renderQueueStepSweep(steps);
+  if (!steps) get("queue-lora-summary").textContent = sweep
     ? `遍历 · ${characters ? `${characters} 个人物` : "全部人物"}${fixed ? ` ＋ ${fixed} 项固定叠加` : ""}`
     : (count ? `叠加 · ${count} 项` : "");
 }
+
+function renderQueueStepSweep(enabled) {
+  get("queue-lora-step-sweep").hidden = !enabled;
+  if (enabled) {
+    const projects = (queueLoraEntries ?? []).filter(row =>
+      queueLoras.has(row.id) && row.versions?.filter(version => version.registered !== false).length >= 2);
+    const project = projects.find(row => row.id === queueStepSelection.id) ?? projects[0];
+    queueStepProject.replaceChildren(...(projects.length
+      ? projects.map(row => new Option(row.title, row.id)) : [new Option("暂无可遍历的训练项目", "")]));
+    queueStepProject.disabled = !projects.length;
+    queueStepProject.value = project?.id ?? "";
+    const versions = project?.versions.filter(version => version.registered !== false) ?? [];
+    const saved = queueStepSelection.id === project?.id ? new Set(queueStepSelection.versions) : new Set();
+    queueStepVersions.replaceChildren(...versions.map(version => trainingCheckbox(version, saved.has(version.id))));
+    updateQueueStepSelection();
+  }
+  for (const [id, row] of queueLoras) {
+    if (row.versionLabel) row.versionLabel.hidden = enabled && id === queueStepSelection.id;
+  }
+}
+
+function updateQueueStepSelection() {
+  const options = [...queueStepVersions.querySelectorAll("input")];
+  queueStepSelection = {id: queueStepProject.value, versions: options.filter(input => input.checked).map(input => input.value)};
+  const count = queueStepSelection.versions.length;
+  get("queue-lora-step-all").hidden = !options.length;
+  get("queue-lora-step-all").textContent = count === options.length ? "取消全选" : "全选步数";
+  get("queue-lora-step-note").textContent = options.length
+    ? "每个步数生成一个任务，同一批次共用种子。其他 LoRA 保持叠加。"
+    : "请先添加至少有两个可用步数的训练项目。";
+  get("queue-lora-summary").textContent = `步数遍历 · 已选 ${count} 个`;
+}
+
+queueStepProject.onchange = () => {
+  queueStepSelection = {id: queueStepProject.value, versions: []};
+  renderQueueStepSweep(true);
+};
+queueStepVersions.addEventListener("change", updateQueueStepSelection);
+get("queue-lora-step-all").onclick = () => {
+  const inputs = [...queueStepVersions.querySelectorAll("input")];
+  const check = inputs.some(input => !input.checked);
+  for (const input of inputs) input.checked = check;
+  updateQueueStepSelection();
+};
 
 let queueLoraReading;
 async function loadQueueLoras() {
@@ -3047,6 +3163,9 @@ async function loadQueueLoras() {
     const { entries } = await bridge.apiGet("studio/queue/loras", { workflow: queueLoraWorkflow });
     if (version !== queueLoraRequest) return;
     queueLoraEntries = entries;
+    for (const [id, selected] of queueLoras) {
+      if (!entries.some(entry => entry.id === id)) selected.remove.click();
+    }
     for (const entry of entries) {
       const selected = queueLoras.get(entry.id);
       if (selected) {
@@ -3076,6 +3195,7 @@ function renderQueueLoras() {
   queueLoraRequest++;
   queueLoraEntries = undefined;
   queueLoras.clear();
+  queueStepSelection = {id: "", versions: []};
   for (const image of queueLoraRows.querySelectorAll("img")) imageReviews.previews.unobserve(image);
   queueLoraRows.replaceChildren();
   queueLoraMode.value = "stack";
@@ -3157,16 +3277,16 @@ queueLoraAdd.addEventListener("click", () => {
   label.append("触发词预设", preset);
   renderQueueLoraPreset(preset, entry);
   row.append(title, slider, number, remove, label);
-  let version;
+  let version, versionLabel;
   if (entry.versions) {
     version = document.createElement("select");
     selectTrainingVersion(version, entry);
-    const versionLabel = document.createElement("label");
+    versionLabel = document.createElement("label");
     versionLabel.className = "field queue-lora-version";
     versionLabel.append("训练步数", version);
     row.append(versionLabel);
   }
-  queueLoras.set(entry.id, {number, preset, version});
+  queueLoras.set(entry.id, {number, preset, version, versionLabel, remove});
   queueLoraRows.append(row);
   renderQueueLoraChoices();
 });
@@ -3696,6 +3816,7 @@ function saveTaskDraft(mode = queueMode.value) {
     if (preset?.value) value[`lora-preset:${id}`] = preset.value;
     if (version?.value) value[`lora-version:${id}`] = version.value;
   }
+  if (queueStepSelection.id) value["field:queue-lora-step-sweep"] = JSON.stringify(queueStepSelection);
   for (const [branch, settings] of taskControlnets) for (const field of ["type", "profile", "mode"]) value[`control:${branch}:${field}`] = settings[field].value;
   value["open:queue-lora"] = queueLora.open;
   taskMemory.save(`workflow:${taskMemoryWorkflow}`, value);
@@ -3860,6 +3981,10 @@ async function restoreTaskDraft(presetSelection) {
         } else notify(`已保存的 LoRA「${id}」不再可用，请重新选择。`, true);
       }
     }
+    if (value["field:queue-lora-step-sweep"]) {
+      const selection = JSON.parse(value["field:queue-lora-step-sweep"]);
+      if (typeof selection?.id === "string" && Array.isArray(selection.versions)) queueStepSelection = selection;
+    }
     queueLora.open = Boolean(value["open:queue-lora"]);
     renderQueueLoraChoices();
   } catch (error) {
@@ -4009,9 +4134,15 @@ get("queue-form").addEventListener("submit", async (event) => {
     ]));
   }
   if (!queueLora.hidden) {
+    const stepMode = queueLoraMode.value === "steps";
+    if (stepMode && (!queueStepSelection.id || queueStepSelection.versions.length < 2)) {
+      queueLora.open = true;
+      createTaskMessage("请选择一个训练项目并勾选至少两个步数。", true);
+      return;
+    }
     const loras = [...queueLoras].map(([id, {number, preset, version}]) => ({
       id, strength: number.valueAsNumber, ...(preset?.value ? {tag_preset: preset.value} : {}),
-      ...(version?.value ? {version: version.value} : {}),
+      ...(version?.value && !(stepMode && id === queueStepSelection.id) ? {version: version.value} : {}),
     }));
     if (loras.some(({ strength }) => !(strength >= -100 && strength <= 100))) {
       queueLora.open = true;
@@ -4020,13 +4151,14 @@ get("queue-form").addEventListener("submit", async (event) => {
     }
     if (loras.length) data.loras = loras;
     if (queueLoraMode.value === "sweep") data.lora_sweep = true;
+    if (stepMode) data.lora_step_sweep = queueStepSelection;
   }
   changeQueue("studio/queue", async () => {
     const files = withReference ? [...get("queue-reference-file").files] : [];
     const multiple = files.length > 1;
     if (multiple) {
       if (files.length > 32) throw new Error("每次最多选择 32 张图片，请分批添加。");
-      if (data.lora_sweep) throw new Error("多图输入请使用叠加 LoRA 模式，每张图一个任务。");
+      if (data.lora_sweep || data.lora_step_sweep) throw new Error("多图输入请使用叠加 LoRA 模式，每张图一个任务。");
       if (queueMask()) throw new Error("多图输入请先移除单图遮罩，每张图片需使用各自的遮罩。");
     }
     const [reference, controlnets, media, features, videoSources] = await Promise.all([

@@ -39,7 +39,7 @@
           <button type="button" id="open-exports" class="workflow-tab" aria-controls="exports">导入导出</button>
           <button type="button" id="open-archive" class="workflow-tab">图片归档</button>
           <button type="button" id="open-persona" class="workflow-tab" aria-controls="persona">绘图人格</button>
-          <button type="button" id="open-lora-order" class="workflow-tab" aria-controls="lora-order">LoRA 编号</button>
+          <button type="button" id="open-lora-order" class="workflow-tab" aria-controls="lora-order">LoRA 配置</button>
           <button type="button" id="open-presets" class="workflow-tab" aria-controls="presets">提示词预设</button>
           <button type="button" id="open-reverse-history" class="workflow-tab" aria-controls="reverse-history">反推记录</button>
           <button type="button" id="open-model-catalog" class="workflow-tab" aria-controls="model-catalog">模型配置指南</button>
@@ -202,7 +202,7 @@
         </form>
         <div id="lora-order" hidden>
           <div class="panel-heading">
-            <div><span class="pill">QQ 快捷调用</span><h2>LoRA 编号</h2></div>
+            <h2>LoRA 配置</h2>
             <button type="button" id="lora-order-refresh">刷新目录</button>
           </div>
           <section>
@@ -219,7 +219,7 @@
                     </select>
                   </label>
                 </div>
-                <p>点击 LoRA 名称可编辑分类和附带提示词。拖动或点击箭头可调整组内编号。</p>
+                <p>点 LoRA 名称可修改设置。拖动或点击箭头可调整组内编号。</p>
               </div>
               <span id="lora-order-count" class="pill"></span>
             </div>
@@ -247,6 +247,17 @@
               <select id="lora-training-recommended"></select>
               <small>选中表现稳定的步数。新任务默认使用该版本，也可单次切换。</small>
             </label>
+            <details id="lora-training-manager" class="compact-disclosure lora-training-manager" hidden>
+              <summary><strong id="lora-training-summary">训练步数</strong></summary>
+              <div id="lora-training-versions" class="lora-version-list"></div>
+              <button type="button" id="lora-training-trash-add">移入垃圾堆</button>
+              <details id="lora-training-trash" class="compact-disclosure">
+                <summary><strong id="lora-training-trash-title">垃圾堆</strong></summary>
+                <div id="lora-training-trashed" class="lora-version-list"></div>
+                <button type="button" id="lora-training-trash-restore">恢复选中</button>
+              </details>
+              <small class="section-note">保存设置后生效。</small>
+            </details>
             <div id="lora-tag-presets" class="lora-tag-presets">
               <label class="field">默认触发词预设
                 <select id="lora-tag-preset"></select>
@@ -988,7 +999,7 @@
                 <summary>LoRA <span id="queue-lora-summary"></span></summary>
                 <div class="queue-lora-picker">
                   <label class="field">用法
-                    <select id="queue-lora-mode"><option value="stack">叠加</option><option value="sweep">人物遍历＋固定叠加</option></select>
+                    <select id="queue-lora-mode"><option value="stack">叠加</option><option value="sweep">人物遍历＋固定叠加</option><option value="steps">步数遍历</option></select>
                   </label>
                   <label class="field">选择 LoRA<select id="queue-lora-choice"></select></label>
                   <button type="button" id="queue-lora-add" disabled>添加</button>
@@ -996,6 +1007,13 @@
                 </div>
                 <small id="queue-lora-hint" class="section-note" hidden>C 类人物逐个遍历，所选 S／O 类固定叠加到每个任务。未选 C 类时遍历全部人物；同一批次共用一个种子。</small>
                 <div id="queue-lora-rows"></div>
+                <fieldset class="queue-step-sweep" id="queue-lora-step-sweep" hidden>
+                  <legend>步数对比</legend>
+                  <label class="field">遍历项目<select id="queue-lora-step-project"></select></label>
+                  <div class="lora-version-list" id="queue-lora-step-versions"></div>
+                  <button type="button" id="queue-lora-step-all">全选步数</button>
+                  <small id="queue-lora-step-note" class="section-note"></small>
+                </fieldset>
                 <small id="queue-lora-status" role="status"></small>
               </details>
               <section id="queue-h3-final" class="task-features" hidden>

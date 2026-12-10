@@ -92,10 +92,10 @@ QQ 优先取当前消息的附图，没有附图才取被回复消息的图片�
 | `wai` | `models/loras/illustrious/` | WAI 支持独立编号或 ID |
 | `video` | ComfyUI 注册的视频 LoRA 文件，例如 `WAN-N/`、`wan/` | SVI 和 Lightning 按段指定，使用列表显示的短文件名或完整相对路径 |
 
-Anima 和 WAI 各自在模型目录内为人物（C）、风格（S）、其他（O）编号。工作台「LoRA 编号」可调整分类及组内顺序。
+Anima 和 WAI 各自在模型目录内为人物（C）、风格（S）、其他（O）编号。工作台「LoRA 配置」可调整分类及组内顺序。
 
 - `/comfy lora wai list 水彩` 按关键词查 WAI 编号。也可写 `/comfy lora wai 水彩`。筛选保留原编号。
-- `/comfy lora anima use C1:0.85 S1:0.6` 预约下次 Anima T2I 叠加两项。省略强度时使用工作台「LoRA 编号」里设置的默认权重。WAI 同样可用 `use`。
+- `/comfy lora anima use C1:0.85 S1:0.6` 预约下次 Anima T2I 叠加两项。省略强度时使用工作台「LoRA 配置」里设置的默认权重。WAI 同样可用 `use`。
 - `/comfy lora wai off` 预约关闭，`/comfy lora wai clear` 取消预约。
 - `/comfy gen --wf wai 一只猫 --lora "C1: 0.85,S1:,O1:"` 单次指定，逗号分隔。冒号后留空或省略冒号时使用默认权重，初始值为 1。图片的 `--lora off` 本次关闭。单次指定时保留原预约，预约只在适用且成功受理的任务中消耗。
 - `/comfy lora video list 镜头` 查视频 LoRA。唯一的文件名可省略 `.safetensors`，同名文件请用列表显示的相对路径。

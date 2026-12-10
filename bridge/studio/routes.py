@@ -25,7 +25,7 @@ def register_workbench_routes(plugin, context, plugin_name):
     shared("studio/workflow/configs", get=studio.workflow_configs, post=studio.edit_workflow_config)
     shared("studio/workflow/configs/export", get=studio.export_workflow_config)
     shared("studio/workflow/configs/import", post=studio.import_workflow_config)
-    register("studio/lora-order", get=studio.lora_order, post=studio.save_lora_order)
+    shared("studio/lora-order", get=studio.lora_order, post=studio.save_lora_order)
     shared("studio/lora-tags", get=studio.lora_tags, post=studio.import_lora_tags)
     shared("studio/controlnet/profiles", get=studio.controlnet_profiles, post=studio.save_controlnet_profiles)
     shared("studio/queue/ip-adapter", get=studio.ip_adapter_options)

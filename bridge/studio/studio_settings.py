@@ -35,7 +35,12 @@ from ..image_archive import (
     REVIEW_RATINGS,
     REVIEW_STATES,
 )
-from ..lora_settings import LORA_SETTINGS_LIMIT, LoraSettings
+from ..lora_settings import (
+    LORA_SETTINGS_LIMIT,
+    LoraSettings,
+    task_lora_filename,
+    task_lora_versions,
+)
 from ..reference_images import ASSET_NAME
 from ..service import (
     ANIMA_WORKFLOW,
@@ -2011,44 +2016,62 @@ class StudioSettings:
                 raise WorkflowError("此工作流未配置 LoRA 目录。")
             family = await self.lora_catalog_for(workflow.sweep_lora_family)
             catalog = await asyncio.to_thread(family.task_catalog)
+            for_configuration = request.query.get("scope") == "configuration"
             files = None
             if any(entry.get("versions") for entry in catalog.values()):
                 try:
                     files = await lora_loader_files(self.service.client)
                 except ComfyError:
                     pass
-            return json_response({"entries": [
-                {**{key: entry[key] for key in ("id", "number", "title", "category", "default_strength")},
-                 "preview": entry.get("preview", ""), "tag_presets": list(entry.get("tag_presets", ())),
-                 "tag_preset": entry.get("tag_preset"),
-                 **({
-                     "versions": [dict(version, registered=files is None or version["id"] in files)
-                                  for version in entry["versions"]],
-                     "default_version": entry["filename"], "recommended_version": entry["recommended_version"],
-                 } if entry.get("versions") else {})}
-                for entry in catalog.values()
-            ]})
+            entries = []
+            for entry in catalog.values():
+                versions = entry.get("versions", ()) if for_configuration else task_lora_versions(entry)
+                if entry.get("versions") and not versions:
+                    continue
+                row = {key: entry[key] for key in ("id", "number", "title", "category", "default_strength")}
+                row.update(preview=entry.get("preview", ""), tag_presets=list(entry.get("tag_presets", ())),
+                           tag_preset=entry.get("tag_preset"))
+                if versions:
+                    row.update(
+                        versions=[dict(version, registered=files is None or version["id"] in files) for version in versions],
+                        default_version=entry["filename"] if for_configuration else task_lora_filename(entry),
+                        recommended_version=entry["recommended_version"],
+                    )
+                entries.append(row)
+            return json_response({"entries": entries})
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
 
-    async def _queue_lora_variants(self, workflow, loras, sweep, count, controls, *, has_reference=False, regional=None):
+    async def _queue_lora_variants(self, workflow, loras, sweep, count, controls, *, step_sweep=None,
+                                   has_reference=False, regional=None):
         if workflow.sweep_lora_family is None:
             raise WorkflowError("此工作流未配置 LoRA 目录。")
         family = await self.lora_catalog_for(workflow.sweep_lora_family)
-        catalog = await asyncio.to_thread(family.generation_catalog, loras, sweep)
-        rows = family.parse_loras(loras, catalog)
+        catalog = await asyncio.to_thread(family.generation_catalog, loras, sweep, task_only=True)
+        rows = family.parse_loras(loras, catalog, task_only=True)
         catalog = dict(catalog)
         for row in rows:
             if (preset := row.get("tag_preset")) is not None:
                 entry = catalog[row["id"]]
                 catalog[row["id"]] = {**entry, "tag": entry["tag_presets"][preset]}
-        if sweep:
+        if step_sweep is not None:
+            project, versions = step_sweep["id"], step_sweep["versions"]
+            selected = next((row for row in rows if row["id"] == project and "version" in row), None)
+            if selected is None:
+                raise WorkflowError("请先添加要遍历步数的训练项目。")
+            available = {version["id"] for version in task_lora_versions(catalog[project])}
+            if not set(versions) <= available:
+                raise WorkflowError("有步数已放入垃圾堆或移走，请刷新后重新选择。")
+            variants = [[dict(row, version=version) if row is selected else row for row in rows] for version in versions]
+        elif sweep:
             characters = [row for row in rows if catalog[row["id"]]["category"] == "C"]
             fixed = [row for row in rows if catalog[row["id"]]["category"] != "C"]
             if not characters:
-                characters = family.parse_loras([{"id": key} for key, entry in catalog.items() if entry["category"] == "C"], catalog)
+                characters = family.parse_loras([
+                    {"id": key} for key, entry in catalog.items() if entry["category"] == "C" and task_lora_filename(entry)
+                ], catalog, task_only=True)
             if not characters:
-                raise WorkflowError("此目录没有人物 LoRA。请手动选择，或在「LoRA 编号」调整分类。")
+                raise WorkflowError("此目录没有可遍历的人物 LoRA。可在「LoRA 配置」调整分类或恢复步数。")
             variants = [fixed + [character] for character in characters]
         else:
             variants = [rows]
@@ -2255,6 +2278,15 @@ class StudioSettings:
             loras, sweep, count = data.get("loras", []), data.get("lora_sweep", False), data.get("count", 1)
             if not isinstance(loras, list) or len(loras) > 128 or type(sweep) is not bool:
                 raise WorkflowError("LoRA 任务参数无效。")
+            step_sweep = data.get("lora_step_sweep")
+            if "lora_step_sweep" in data:
+                if (sweep or not isinstance(step_sweep, dict) or set(step_sweep) != {"id", "versions"}
+                        or not isinstance(step_sweep["id"], str) or not isinstance(step_sweep["versions"], list)):
+                    raise WorkflowError("LoRA 步数遍历格式无效。")
+                versions = step_sweep["versions"]
+                if (not 2 <= len(versions) <= 128 or any(not isinstance(item, str) for item in versions)
+                        or len(set(versions)) != len(versions)):
+                    raise WorkflowError("请选择至少两个不同的训练步数。")
             if type(count) is not int or not 1 <= count <= self.service.queue_limit:
                 raise WorkflowError(f"生成批次须为 1 到 {self.service.queue_limit} 的整数。")
             if workflow.name in VIDEO_TOOLS:
@@ -2264,15 +2296,18 @@ class StudioSettings:
                     prompt = workflow.graph[field.node]["inputs"][field.name]
             elif "video_sources" in data or "depth_method" in data:
                 raise WorkflowError("当前工作流没有对应的视频素材输入。")
-            if loras or sweep:
-                variants = await self._queue_lora_variants(workflow, loras, sweep, count, controls, has_reference=image is not None, regional=regional)
+            if loras or sweep or step_sweep is not None:
+                variants = await self._queue_lora_variants(
+                    workflow, loras, sweep, count, controls, step_sweep=step_sweep,
+                    has_reference=image is not None, regional=regional,
+                )
                 settings = {
                     "timeout_seconds": self.service.qq_timeout_for(workflow), "image_data": image,
                     "control_sources": sources, "control_archive": control_archive,
                     "reference_origin": data.get("_reference_origin"),
                     "image_nsfw": image_nsfw,
                 }
-                if sweep:
+                if sweep or step_sweep is not None:
                     seed_limit = min((candidate._seed_max(field) for candidate in variants for field in candidate.seeds),
                                      default=2**63 - 1)
                     seed, *repeat_seeds = [secrets.randbelow(seed_limit + 1) for _ in range(count)]

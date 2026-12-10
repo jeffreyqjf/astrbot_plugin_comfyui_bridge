@@ -1,6 +1,8 @@
 # ComfyUI 工作台
 
-AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v7.3.0**。可从 v4.x、v5.x 和 v6.x 直接升级。
+AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v7.4.0**。可从 v4.x、v5.x 和 v6.x 直接升级。
+
+手机工作台支持 LoRA 配置、可恢复的训练步数垃圾堆以及同种子步数遍历。图集在窄屏按组展开，分类名称保持一行。
 
 新增 MOSS Image AusBoss 工作流，支持文生图、参考图重绘、局部换字、布局框、自动提示词、快采样和 SeedVR2 放大。[AusBoss 使用说明](user%20docs/MOSS_AUSBOSS.md)
 
@@ -85,7 +87,7 @@ MiniMax H3 的 `h3-v3` 是独立的 Seed Hunter v3 完整版，可在工作台�
 
 ## LoRA 怎么选
 
-- `/comfy lora anima` 和 `/comfy lora wai` 各按人物 C、风格 S、其他 O 编号，对应 `models/loras/anima/` 和 `models/loras/illustrious/`。在工作台「LoRA 编号」可从列表上方切换显示分类，点模型名称可调整归属分类、默认权重和附带提示词，也可在组内调整顺序。
+- `/comfy lora anima` 和 `/comfy lora wai` 各按人物 C、风格 S、其他 O 编号，对应 `models/loras/anima/` 和 `models/loras/illustrious/`。在工作台「LoRA 配置」可从列表上方切换显示分类，点模型名称可调整归属分类、默认权重和附带提示词，也可在组内调整顺序。
 - Anima T2I 或 WAI 可以用 `lora … use C1:0.85` 预约下一次，或用 `gen … --lora C1:0.85` 指定本次。Anima I2I AIO 在工作台配置 LoRA 槽位。
 - `/comfy lora video` 查看 SVI 和 Lightning 的视频 LoRA，使用文件名。`--lora "3=high:文件名:0.8"` 给第 3 段附加高噪声 LoRA，`--stages 3,1` 按原段号顺序执行。省略时沿用工作台的逐段配置。
 

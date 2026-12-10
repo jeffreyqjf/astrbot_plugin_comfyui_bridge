@@ -1,11 +1,19 @@
+import asyncio
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+from urllib.parse import urlencode
+
+from astrbot.api.web import PluginRequest, bind_request_context
+from starlette.requests import Request
 
 from bridge.lora_settings import LoraSettings
+from bridge.service import ComfyService
+from bridge.studio.studio_settings import StudioSettings
+from bridge.workflows.anima_settings import AnimaSettings
 from bridge.workflows.illustrious import (
     configured_training_loras,
     resolve_training_loras,
@@ -87,6 +95,25 @@ class LoraPreviewTests(unittest.TestCase):
                 {"name": latest, "model": 0.75, "clip": 0},
             ])
             self.assertEqual(configured.graph["9"]["inputs"]["lora_1"]["lora"], earlier)
+            before = settings._get_lora_order(light=True)
+            moved = settings._update_lora_order({
+                "id": identifier, "training_trash": [earlier], "revision": before["revision"], "light": "1",
+            })
+            self.assertNotEqual(moved["revision"], before["revision"])
+            self.assertTrue(moved["entries"][0]["versions"][1]["trashed"])
+            self.assertEqual(settings._get_lora_order(light=True)["revision"], moved["revision"])
+            self.assertTrue((output / earlier).is_file())
+            catalog = settings.task_catalog()
+            self.assertEqual(settings.parse_loras([{"id": identifier}], catalog, task_only=True)[0]["version"], latest)
+            with self.assertRaisesRegex(WorkflowError, "在垃圾堆"):
+                settings.parse_loras([{"id": identifier, "version": earlier}], catalog, task_only=True)
+            fixed = resolve_training_loras(configured, configured_training_loras(configured), catalog, files)
+            self.assertEqual(fixed.graph["9"]["inputs"]["lora_1"]["lora"], files[earlier])
+            restored = settings._update_lora_order({
+                "id": identifier, "training_trash": [], "revision": moved["revision"], "light": "1",
+            })
+            self.assertFalse(restored["entries"][0]["versions"][1]["trashed"])
+            self.assertEqual(settings.parse_loras([{"id": identifier}], settings.task_catalog(), task_only=True)[0]["version"], earlier)
 
     def test_lazy_hash_preserves_revision_and_only_reads_selected_weight(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -196,3 +223,74 @@ class LoraPreviewTests(unittest.TestCase):
                     updated = settings._update_lora_order({"id": identity, "preview": None, "revision": updated["revision"]})
                     self.assertEqual(updated["entries"][0]["preview"], "")
                     self.assertEqual(updated["entries"][0]["tag"], "trigger")
+
+
+class LoraStepSweepTests(unittest.IsolatedAsyncioTestCase):
+    async def test_queue_step_comparison_keeps_fixed_lora_and_shares_batch_seed(self):
+        bundled = Path(__file__).resolve().parents[1] / "workflows"
+
+        async def call(handler, *, query=None, body=None):
+            async def receive():
+                return {"type": "http.request", "body": json.dumps(body).encode()}
+            incoming = Request({"type": "http", "method": "GET" if body is None else "POST", "path": "/studio",
+                                "headers": [], "query_string": urlencode(query or {}).encode()}, receive)
+            with bind_request_context(PluginRequest(incoming, username="test")):
+                response = await handler()
+            return response.status_code, json.loads(response.body)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            output = root / "training"
+            files = {}
+            for name, steps in (("portrait", (1000, 2000, 3000)), ("style", (500,))):
+                project = output / name
+                project.mkdir(parents=True)
+                for step in steps:
+                    header = json.dumps({"__metadata__": {
+                        "ss_base_model_version": "moss_image", "training_info": json.dumps({"step": step}),
+                    }, "diffusion_model.block.lora_A.weight": {}}).encode()
+                    path = project / f"{name}_{step:09}.safetensors"
+                    path.write_bytes(len(header).to_bytes(8, "little") + header)
+                    files[path.relative_to(output).as_posix()] = str(path.relative_to(output))
+            portrait = "trained/moss/portrait"
+            style = "trained/moss/style"
+            first, tossed, last, fixed = files
+            service = ComfyService({"comfyui_url": "http://127.0.0.1:8188", "anima_workspace": str(root),
+                                    "ai_toolkit_output_directory": str(output)}, root, bundled)
+            studio = StudioSettings(service, AnimaSettings(service))
+            loras = await studio.lora_catalog_for("MOSS")
+            loras._update_lora_order({"id": portrait, "training_trash": [tossed]}, check_revision=False)
+            query = {"workflow": MOSS_WORKFLOW}
+            with patch.object(service, "_run", new_callable=AsyncMock), patch(
+                "bridge.studio.studio_settings.lora_loader_files", new_callable=AsyncMock, return_value=files,
+            ):
+                status, listing = await call(studio.queue_loras, query=query)
+                self.assertEqual(status, 200, listing)
+                entry = next(row for row in listing["entries"] if row["id"] == portrait)
+                self.assertEqual({row["id"] for row in entry["versions"]}, {first, last})
+                status, listing = await call(studio.queue_loras, query={**query, "scope": "configuration"})
+                self.assertEqual(status, 200, listing)
+                entry = next(row for row in listing["entries"] if row["id"] == portrait)
+                self.assertTrue(next(row["trashed"] for row in entry["versions"] if row["id"] == tossed))
+
+                payload = {**query, "positive": "portrait", "count": 2,
+                           "loras": [{"id": portrait, "strength": 0.8}, {"id": style, "strength": 0.6}],
+                           "lora_step_sweep": {"id": portrait, "versions": [first, last]}}
+                status, response = await call(studio.add_jobs, body=payload)
+                self.assertEqual(status, 200, response)
+                jobs = [service.jobs[row["id"]] for row in response["jobs"]]
+                self.assertEqual(len(jobs), 4)
+                self.assertEqual(jobs[0].seed, jobs[1].seed)
+                self.assertEqual(jobs[2].seed, jobs[3].seed)
+                for job, version in zip(jobs, (first, last, first, last), strict=True):
+                    config = job.configuration
+                    result = image_loras(config["graph"], config["outputs"])["10"]
+                    self.assertEqual({row["name"]: row["model"] for row in result}, {version: 0.8, fixed: 0.6})
+                for versions in ([first, tossed], [first, first]):
+                    status, _ = await call(studio.add_jobs, body={
+                        **payload, "lora_step_sweep": {"id": portrait, "versions": versions},
+                    })
+                    self.assertEqual(status, 400)
+                self.assertEqual(len(service.jobs), 4)
+                await asyncio.gather(*(job.task for job in jobs))
+            await service.client.close()

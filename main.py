@@ -20,7 +20,7 @@ from astrbot.api.web import error_response, json_response, request
 from astrbot.core.agent.message import TextPart
 
 from .bridge.client import ComfyError, image_suffix
-from .bridge.lora_settings import LORA_CATEGORIES
+from .bridge.lora_settings import LORA_CATEGORIES, task_lora_filename
 from .bridge.qq.qq_commands import command_help, route_command
 from .bridge.qq.qq_messages import (
     anima_details,
@@ -1173,9 +1173,9 @@ class ComfyUIBridge(Star):
             selected_presets = await self.studio.lora_sweep_presets(account, preset)
         family = await self.studio.lora_catalog_for(workflow.sweep_lora_family)
         catalog = await asyncio.to_thread(family.lora_catalog)
-        characters = [entry for entry in catalog.values() if entry["category"] == "C"]
+        characters = [entry for entry in catalog.values() if entry["category"] == "C" and task_lora_filename(entry)]
         if not characters:
-            raise WorkflowError(f"{family.title} 目录没有人物 LoRA。可在工作台「LoRA 编号」设置分类。")
+            raise WorkflowError(f"{family.title} 目录没有可遍历的人物 LoRA。可在工作台「LoRA 配置」检查分类和步数。")
         self.service.check_queue_capacity(workflow.name, len(characters) * (len(selected_presets) or 1))
 
         allow_nsfw = can_use_nsfw(event) if allow_nsfw is None else allow_nsfw
@@ -1218,10 +1218,8 @@ class ComfyUIBridge(Star):
             workflows = await self.studio.illustrious_sweep(family, catalog, characters)
         else:
             files = await lora_loader_files(self.service.client)
-            workflows = [
-                workflow_loras(workflow, [{"id": entry["id"], "strength": entry["default_strength"]}], catalog, files)
-                for entry in characters
-            ]
+            rows = family.parse_loras([{"id": entry["id"]} for entry in characters], catalog, task_only=True)
+            workflows = [workflow_loras(workflow, [row], catalog, files) for row in rows]
         seed_limit = min((candidate._seed_max(field) for candidate in workflows for field in candidate.seeds),
                          default=2**63 - 1)
         seed = secrets.randbelow(seed_limit + 1) if seed is None or seed == -1 else seed
