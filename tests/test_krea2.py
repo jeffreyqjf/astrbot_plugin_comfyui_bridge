@@ -68,7 +68,9 @@ class Krea2WorkflowTests(unittest.TestCase):
         generated = krea_workflow(MOODY_KREA2_WORKFLOW, data["prompt"], data["astrbot"],
                                   changes={"manual_base": "generated", "skin": True, "preview": True},
                                   with_reference=True)
-        self.assertEqual(generated.outputs, ["732", "650"])
+        self.assertEqual(generated.outputs, ["732"])
+        self.assertNotIn("preview", generated.options)
+        self.assertNotIn("650", generated.graph)
         self.assertEqual(generated.graph["734"]["inputs"]["image"], ["789", 0])
         self.assertEqual(generated.graph["703"]["inputs"]["image"], ["734", 0])
 

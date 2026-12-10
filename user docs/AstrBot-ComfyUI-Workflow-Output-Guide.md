@@ -1,6 +1,6 @@
 # AstrBot × ComfyUI 工作流输出与 QQ 命令手册
 
-适用于 AstrBot ComfyUI Bridge **v7.1.0**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于短期回传缓存和远程归档。
+适用于 AstrBot ComfyUI Bridge **v7.4.1**。本文的 `output/` 指本机 ComfyUI 输出根目录 **`G:\ComfyUI\output\`**。插件数据目录下的 `outputs/` 用于短期回传缓存和远程归档。
 
 动作迁移成片保存到 `output/videos/minimax_h3_motion_transfer/`，默认将首段一采、二采输出作为临时预览。视频转深度保存到 `output/videos/video_depth/`，两种深度处理方式各有文件名前缀。
 
@@ -13,7 +13,7 @@ H3 双采的正式成片仍进入接续项目库，`h3_long/` 继续存放拼接
 | 想找什么 | 目录 |
 | --- | --- |
 | 普通生成图、重绘图、细化图 | 默认进入 `output/animes/unevaluate/{SFW,NSFW}/`。同级有 `favourite`、`pass` 和 `hd`。待修复图在 `output/repair/` |
-| Krea 2 两条工作流的生成图 | `output/real/unevaluate/{SFW,NSFW}/`。同级有 `favourite`、`pass` 和 `hd` |
+| Krea 2 与 MOSS 的生成图 | `output/real/unevaluate/{SFW,NSFW}/`。同级有 `favourite`、`pass` 和 `hd` |
 | 控制图 | `output/controlnet/unevaluated/`、`favourite/` 或 `pass/` |
 | PH3 生成图和编辑结果 | 与普通图片共用待评价目录，文件名以 `ph3_image_edit__` 开头 |
 | 已整理的视频参考图片 | `output/video_resources/characters/`、`environments/` 或 `other/`，各分类下有 `SFW/` 和 `NSFW/` |
@@ -32,7 +32,7 @@ H3 双采的正式成片仍进入接续项目库，`h3_long/` 继续存放拼接
 
 ### 图片与反推
 
-AstrBot 提交的普通图片直接保存在 `unevaluate/SFW/` 或 `unevaluate/NSFW/`。在 SFW 下，自定义标签可指定一层子目录。归档文件名为 `工作流英文名__完整任务ID_图序号.扩展名`，例如 `unevaluate/SFW/anima_t2i__0123456789abcdef0123456789abcdef_0001.png`。工作台按任务分组，完整任务 ID 在文件名中。
+AstrBot 提交的普通图片直接保存在 `unevaluate/SFW/` 或 `unevaluate/NSFW/`。每张最终结果只归档一份 PNG，控制图仍归入控制图集。在 SFW 下，自定义标签可指定一层子目录。归档文件名为 `工作流英文名__完整任务ID_图序号.png`，例如 `unevaluate/SFW/anima_t2i__0123456789abcdef0123456789abcdef_0001.png`。工作台按任务分组，完整任务 ID 在文件名中。
 
 | QQ 简称 | 工作流 | 默认落点与文件名前缀 | 输入 |
 | --- | --- | --- | --- |
@@ -44,6 +44,7 @@ AstrBot 提交的普通图片直接保存在 `unevaluate/SFW/` 或 `unevaluate/N
 | `wai` | WAI-Illustrious T2I | 待评价，`wai_illustrious_t2i` | 描述 |
 | `sdxl` | SDXL Turbo | 待评价，`sdxl_turbo_t2i` | 描述 |
 | `ph3` | PH3 图像编辑与生成 | 待评价，`ph3_image_edit` | 描述；多参考图用专属「H3 图片参考」槽 |
+| `moss-ausboss` | MOSS Image AusBoss | Real 待评价，`moss_image_ausboss` | 描述或参考图，可指定换字区域 |
 | `reverse` | Anima 图片反推 | 返回文字，原始输入和反推记录保存在插件数据目录的 `reverse_history/` | 附图或回复图，使用 `/comfy prompt` |
 
 直接在 ComfyUI 打开 AstrBot 画布运行时，普通图片使用 `unevaluate/SFW/<工作流英文名>` 保存前缀，文件名由 ComfyUI 添加计数。Advanced Gemma V40 只由 `#501` 保存最终图，开启后置放大时同一节点保存放大结果。

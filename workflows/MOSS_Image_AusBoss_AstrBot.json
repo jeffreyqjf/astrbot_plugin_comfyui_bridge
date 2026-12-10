@@ -118,28 +118,13 @@
     },
     "13": {
       "inputs": {
-        "filename_prefix": "moss_image_ausboss",
-        "format": "png",
-        "save_metadata": true,
-        "exact_name": "",
-        "on_existing": "overwrite",
-        "output_dir": "real/unevaluate/SFW",
-        "caption": "",
-        "name_counter": true,
-        "name_date": false,
-        "name_time": false,
-        "name_size": false,
-        "name_batch": false,
-        "preview": true,
-        "step_preview": false,
-        "autosave": true,
-        "civitai_info": false,
         "images": [
           "105:116",
           0
-        ]
+        ],
+        "filename_prefix": "real/unevaluate/SFW/moss_image_ausboss"
       },
-      "class_type": "AUSBOSS_NODES_SaveImage",
+      "class_type": "SaveImage",
       "_meta": {
         "title": "Save Image",
         "category": "保存和预览"
@@ -560,25 +545,12 @@
       }
     },
     "105:110": {
+      "class_type": "PrimitiveFloat",
       "inputs": {
-        "target_mode": "scale_factor",
-        "width": 0,
-        "height": 0,
-        "edge_length": 1024,
-        "megapixels": 1,
-        "scale_factor": 2,
-        "keep_proportion": "fit",
-        "fill_color": "#000000",
-        "divisible_by": 16,
-        "interpolation": "lanczos",
-        "image": [
-          "121:132",
-          0
-        ]
+        "value": 2
       },
-      "class_type": "AUSBOSS_NODES_ImageResize",
       "_meta": {
-        "title": "Image Resize - Twice the size on each side",
+        "title": "放大倍率",
         "category": "SeedVR2 放大"
       }
     },
@@ -592,146 +564,71 @@
         "category": "SeedVR2 放大"
       }
     },
-    "105:111": {
+    "105:116": {
+      "class_type": "SeedVR2VideoUpscaler",
       "inputs": {
-        "resized_images": [
-          "105:110",
+        "image": [
+          "39:30",
           0
-        ]
-      },
-      "class_type": "SeedVR2Preprocess",
-      "_meta": {
-        "title": "SeedVR2 Preprocess",
-        "category": "SeedVR2 放大"
-      }
-    },
-    "105:112": {
-      "inputs": {
-        "tile_size": 512,
-        "overlap": 128,
-        "temporal_size": 4096,
-        "temporal_overlap": 8,
-        "pixels": [
-          "105:111",
+        ],
+        "dit": [
+          "106",
           0
         ],
         "vae": [
           "107",
-          0
-        ]
-      },
-      "class_type": "VAEEncodeTiled",
-      "_meta": {
-        "title": "VAE Encode (Tiled)",
-        "category": "SeedVR2 放大"
-      }
-    },
-    "105:113": {
-      "inputs": {
-        "model": [
-          "106",
-          0
-        ],
-        "vae_conditioning": [
-          "105:112",
-          0
-        ]
-      },
-      "class_type": "SeedVR2Conditioning",
-      "_meta": {
-        "title": "SeedVR2 Conditioning",
-        "category": "SeedVR2 放大"
-      }
-    },
-    "105:114": {
-      "inputs": {
-        "steps": 1,
-        "cfg": 1,
-        "sampler_name": "euler",
-        "scheduler": "simple",
-        "denoise": 1,
-        "model": [
-          "106",
           0
         ],
         "seed": [
-          "4",
-          0
-        ],
-        "positive": [
-          "105:113",
-          0
-        ],
-        "negative": [
-          "105:113",
+          "moss_seedvr2_seed",
           1
         ],
-        "latent_image": [
-          "105:112",
-          0
-        ]
-      },
-      "class_type": "KSampler",
-      "_meta": {
-        "title": "KSampler - 1 step, CFG 1",
-        "category": "SeedVR2 放大"
-      }
-    },
-    "105:115": {
-      "inputs": {
-        "tile_size": 512,
-        "overlap": 128,
-        "temporal_size": 4096,
-        "temporal_overlap": 8,
-        "samples": [
-          "105:114",
-          0
+        "resolution": [
+          "moss_seedvr2_resolution",
+          1
         ],
-        "vae": [
-          "107",
-          0
-        ]
+        "max_resolution": 0,
+        "batch_size": 1,
+        "uniform_batch_size": false,
+        "color_correction": "lab",
+        "offload_device": "cpu"
       },
-      "class_type": "VAEDecodeTiled",
       "_meta": {
-        "title": "VAE Decode (Tiled)",
-        "category": "SeedVR2 放大"
-      }
-    },
-    "105:116": {
-      "inputs": {
-        "color_correction_method": "lab",
-        "images": [
-          "105:115",
-          0
-        ],
-        "original_resized_images": [
-          "105:110",
-          0
-        ]
-      },
-      "class_type": "SeedVR2PostProcessing",
-      "_meta": {
-        "title": "SeedVR2 Post Processing - Colors back to MOSS's",
+        "title": "SeedVR2 放大",
         "category": "SeedVR2 放大"
       }
     },
     "106": {
+      "class_type": "SeedVR2LoadDiTModel",
       "inputs": {
-        "unet_name": "seedvr2_3b_int8_convrot.safetensors",
-        "weight_dtype": "default"
+        "model": "seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors",
+        "device": "cuda:0",
+        "blocks_to_swap": 36,
+        "swap_io_components": false,
+        "offload_device": "cpu",
+        "cache_model": false,
+        "attention_mode": "sdpa"
       },
-      "class_type": "UNETLoader",
       "_meta": {
-        "title": "SeedVR2 model",
+        "title": "SeedVR2 扩散模型",
         "category": "SeedVR2 放大"
       }
     },
     "107": {
+      "class_type": "SeedVR2LoadVAEModel",
       "inputs": {
-        "vae_name": "seedvr2_ema_vae_fp16.safetensors"
+        "model": "ema_vae_fp16.safetensors",
+        "device": "cuda:0",
+        "encode_tiled": true,
+        "encode_tile_size": 512,
+        "encode_tile_overlap": 128,
+        "decode_tiled": true,
+        "decode_tile_size": 512,
+        "decode_tile_overlap": 128,
+        "tile_debug": "false",
+        "offload_device": "cpu",
+        "cache_model": false
       },
-      "class_type": "VAELoader",
       "_meta": {
         "title": "SeedVR2 VAE",
         "category": "SeedVR2 放大"
@@ -1070,6 +967,55 @@
       "_meta": {
         "title": "4 步加速 LoRA",
         "category": "LoRA"
+      }
+    },
+    "moss_seedvr2_size": {
+      "class_type": "GetImageSize",
+      "inputs": {
+        "image": [
+          "39:30",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "原图尺寸",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "moss_seedvr2_resolution": {
+      "class_type": "ComfyMathExpression",
+      "inputs": {
+        "expression": "min(16384, max(16, floor(min(a, b) * c / 2) * 2))",
+        "values.a": [
+          "moss_seedvr2_size",
+          0
+        ],
+        "values.b": [
+          "moss_seedvr2_size",
+          1
+        ],
+        "values.c": [
+          "105:110",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "放大短边",
+        "category": "SeedVR2 放大"
+      }
+    },
+    "moss_seedvr2_seed": {
+      "class_type": "ComfyMathExpression",
+      "inputs": {
+        "expression": "a % 4294967296",
+        "values.a": [
+          "4",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "SeedVR2 种子",
+        "category": "SeedVR2 放大"
       }
     }
   },

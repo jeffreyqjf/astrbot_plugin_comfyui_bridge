@@ -20,7 +20,6 @@ BRANCHES = {
         "grain": ("胶片颗粒", False, "82"),
         "sharpen": ("锐化", False, "91"),
         "seedvr2": ("SeedVR2 放大", False, "110:108"),
-        "preview": ("返回一采预览图", False, "astrbot_base_preview"),
     },
     MOODY_KREA2_WORKFLOW: {
         "sd_upscale": ("Ultimate SD 分块放大", True, "663"),
@@ -28,7 +27,6 @@ BRANCHES = {
         "auto_detailer": ("自动人脸修复", True, "789"),
         "skin": ("皮肤质感增强", False, "703"),
         "seedvr2": ("SeedVR2 放大与混合", True, "713"),
-        "preview": ("返回基础预览图", False, "650"),
     },
 }
 SETTINGS = {
@@ -43,7 +41,7 @@ POSITIVE = {KREA2_WORKFLOW: ("46", "value"), MOODY_KREA2_WORKFLOW: ("627", "text
 REF_NODE = {KREA2_WORKFLOW: "44", MOODY_KREA2_WORKFLOW: "868"}
 FINAL_NODE = {KREA2_WORKFLOW: "158", MOODY_KREA2_WORKFLOW: "732"}
 LAYOUT_ONLY = {("158", "filename_prefix"), ("732", "filename_prefix"), ("868", "channel")}
-RETIRED_KREA2_BRANCH = {"civitai"}
+RETIRED_KREA2_BRANCH = {"civitai", "remote_hashes", "preview"}
 COMBO_CHOICES = {
     "34:30": ["360p", "480p", "720p", "1080p", "1440p", "4k"],
     "34:31": ["Portrait", "Landscape"],
@@ -71,7 +69,7 @@ def krea_options(name, settings, changes=None):
     defaults = {key: (row[1], ()) for key, row in BRANCHES[name].items()}
     defaults.update({key: row[1:] for key, row in SETTINGS[name].items()})
     saved = settings.get("krea2", {})
-    retired = RETIRED_KREA2_BRANCH | {"remote_hashes"} if name == KREA2_WORKFLOW else set()
+    retired = RETIRED_KREA2_BRANCH
     if not isinstance(saved, dict) or saved.keys() - defaults.keys() - retired:
         raise WorkflowError("Krea 2 工作流设置无效。")
     if changes is not None and (not isinstance(changes, dict) or changes.keys() - defaults.keys() - retired):
@@ -85,8 +83,7 @@ def krea_options(name, settings, changes=None):
 
 
 def krea_task_branches(workflow):
-    retired = RETIRED_KREA2_BRANCH if workflow.name == KREA2_WORKFLOW else set()
-    return BRANCHES[workflow.name].keys() | retired
+    return BRANCHES[workflow.name].keys() | RETIRED_KREA2_BRANCH
 
 
 def _krea_stages(graph, options, with_reference):
@@ -118,8 +115,7 @@ def _krea_stages(graph, options, with_reference):
             graph[key]["inputs"]["image"] = current
         current = ["110:108", 0]
     graph["158"]["inputs"]["images"] = current
-    if not options["preview"]:
-        graph.pop("astrbot_base_preview")
+    graph.pop("astrbot_base_preview", None)
 
 
 def _moody_stages(graph, options, with_reference):
@@ -149,8 +145,7 @@ def _moody_stages(graph, options, with_reference):
             graph[key]["inputs"]["image"] = current
         current = ["859", 0]
     graph["732"]["inputs"]["images"] = current
-    if not options["preview"] or direct:
-        graph.pop("650")
+    graph.pop("650", None)
 
 
 def krea_workflow(name, graph, settings, mapping=None, *, changes=None, with_reference=None):

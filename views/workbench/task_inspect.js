@@ -391,7 +391,7 @@ export function mountJobDetails({bridge, workflowTitle, states}) {
     content.replaceChildren(); status.textContent = "正在读取任务配置…";
     if (!dialog.open) dialog.showModal();
     try {
-      const {job, preset, configuration, caption, caption_title, image_comparison, elapsed, held_previews} =
+      const {job, preset, configuration, caption, caption_title, image_comparison, elapsed} =
         await bridge.apiGet("studio/queue/details", {id: identity});
       if (version !== request || !dialog.open) return;
       const timing = job.timeout_scope === "qq" ? "QQ 等待提醒" : job.timeout_scope === "caption" ? "反推超时" : "";
@@ -400,33 +400,6 @@ export function mountJobDetails({bridge, workflowTitle, states}) {
         ...(elapsed != null ? [["运行用时", `${elapsed} 秒`]] : []),
         ["提示词预设", preset?.name || "未使用"]], content);
       if (caption) text("pre", caption, section(caption_title || "反推结果"));
-      if (held_previews) {
-        const hold = section("结果预览");
-        for (let index = 1; index <= held_previews; index++) {
-          const button = text("button", `预览第 ${index} 张`, hold);
-          button.type = "button";
-          button.addEventListener("click", async () => {
-            button.disabled = true;
-            try {
-              const {src, suffix} = await bridge.apiGet("studio/queue/result-image", {id: identity, index});
-              const figure = document.createElement("figure");
-              const image = document.createElement("img");
-              image.alt = `第 ${index} 张结果`;
-              image.src = src;
-              image.style.maxWidth = "100%";
-              const save = document.createElement("a");
-              save.textContent = "保存本地";
-              save.href = src;
-              save.download = `moss_${identity}_${index}${suffix}`;
-              figure.append(image, save);
-              button.replaceWith(figure);
-            } catch (error) {
-              button.disabled = false;
-              status.textContent = error.message;
-            }
-          });
-        }
-      }
       if (image_comparison?.length === 2) {
         const comparison = section("参考图对照");
         const show = text("button", "加载对照", comparison);

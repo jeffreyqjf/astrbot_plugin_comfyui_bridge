@@ -15,7 +15,13 @@ from bridge.service import ComfyService
 from bridge.studio.studio_settings import StudioSettings
 from bridge.workflows.anima_settings import AnimaSettings
 from bridge.workflows.illustrious import workflow_loras
-from bridge.workflows.moss import moss_workflow
+from bridge.workflows.moss import (
+    SEEDVR2_DIT,
+    SEEDVR2_VAE,
+    moss_fields,
+    moss_workflow,
+    resolve_moss_speed_models,
+)
 from bridge.workflows.workflow import MOSS_AUSBOSS_WORKFLOW, WorkflowError, image_loras, is_link
 from bridge.workflows.workflow_store import workflow_from_profile
 
@@ -66,7 +72,8 @@ class MossAusBossTests(unittest.IsolatedAsyncioTestCase):
         candidate = workflow_loras(workflow, rows, {"portrait": {"filename": version, "versions": [version], "tag": "token"}},
                                    {version: version})
         graph, _ = candidate.prepare("soft light", image_filename="reference.png")
-        self.assertEqual(graph["105:114"]["inputs"]["model"], ["106", 0])
+        self.assertEqual(graph["105:116"]["inputs"]["dit"], ["106", 0])
+        self.assertEqual(graph["105:116"]["inputs"]["vae"], ["107", 0])
         self.assertEqual(graph["39:29"]["inputs"]["model"], ["astrbot_lora_1_1", 0])
         self.assertEqual(graph["41:22"]["inputs"]["image"], ["6", 0])
         self.assertEqual(graph["3"]["inputs"]["text"], "token, soft light")
@@ -74,17 +81,52 @@ class MossAusBossTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(WorkflowError, "框选"):
             workflow.for_task({"mode": "replace"}, None, b"fixture")
 
-    def test_jxl_can_return_preview_and_preserve_native_output_format(self):
+    def test_legacy_jxl_and_hold_settings_use_one_png_writer(self):
         data = profile()
+        data["prompt"]["13"]["class_type"] = "AUSBOSS_NODES_SaveImage"
         data["prompt"]["13"]["inputs"].update(format="jxl lossless", exact_name="bookshop", autosave=False)
         workflow = workflow_from_profile(MOSS_AUSBOSS_WORKFLOW, data)
-        self.assertEqual(workflow.outputs, ["moss_jxl_preview"])
-        self.assertIn("13", workflow.execution_outputs)
+        self.assertEqual(workflow.outputs, ["13"])
+        self.assertEqual(workflow.execution_outputs, ["13", "15"])
         graph, _ = workflow.prepare("the bookshop", image_folder="real/unevaluate/SFW", image_prefix="moss__fixture")
-        self.assertEqual(graph["13"]["inputs"]["format"], "jxl lossless")
-        self.assertEqual(graph["13"]["inputs"]["output_dir"], "real/unevaluate/SFW")
-        self.assertEqual(graph["13"]["inputs"]["exact_name"], "moss__fixture_bookshop")
-        self.assertFalse(graph["13"]["inputs"]["autosave"])
+        self.assertEqual(graph["13"]["class_type"], "SaveImage")
+        self.assertEqual(graph["13"]["inputs"], {"images": ["39:30", 0],
+                                               "filename_prefix": "real/unevaluate/SFW/moss__fixture"})
+        self.assertNotIn("moss_jxl_preview", graph)
+        self.assertEqual(data["prompt"]["13"]["inputs"]["format"], "jxl lossless")
+
+    def test_old_seedvr2_profile_exposes_installed_models_with_upscale_off(self):
+        data = profile()
+        source = data["prompt"]
+        source["105:116"] = {"class_type": "SeedVR2PostProcessing", "inputs": {"color_correction_method": "none"}}
+        source["105:110"] = {"class_type": "AUSBOSS_NODES_ImageResize", "inputs": {"scale_factor": 1.5}}
+        source["105:112"] = {"class_type": "VAEEncodeTiled", "inputs": {"tile_size": 384, "overlap": 64}}
+        source["105:115"] = {"class_type": "VAEDecodeTiled", "inputs": {"tile_size": 512, "overlap": 128}}
+        source["106"] = {"class_type": "UNETLoader", "inputs": {"unet_name": "old.safetensors"}}
+        source["107"] = {"class_type": "VAELoader", "inputs": {"vae_name": "old.vae"}}
+        workflow = workflow_from_profile(MOSS_AUSBOSS_WORKFLOW, data)
+        self.assertNotIn("106", workflow.active)
+        schemas = {
+            kind: {"input": {"required": {"model": ["COMBO", {"options": [name]}]}}}
+            for kind, name in (("SeedVR2LoadDiTModel", SEEDVR2_DIT), ("SeedVR2LoadVAEModel", SEEDVR2_VAE))
+        }
+        speed_model = source["moss_speed_8"]["inputs"]["lora_name"]
+        installed_speed_model = f"MOSS\\{speed_model}"
+        schemas["LoraLoaderModelOnly"] = {"input": {"required": {"lora_name": [[installed_speed_model], {}]}}}
+        fields = moss_fields(workflow, workflow.profile_graph, schemas)
+        for identifier, expected in (("106.model", SEEDVR2_DIT), ("107.model", SEEDVR2_VAE)):
+            self.assertEqual(fields[identifier]["choices"], [expected])
+            self.assertTrue(fields[identifier]["active"])
+        graph = workflow.for_task({"upscale": True}, None, None).graph
+        resolve_moss_speed_models(graph, schemas)
+        self.assertEqual(fields["moss_speed_8.lora_name"]["value"], installed_speed_model)
+        self.assertEqual(graph["moss_speed_8"]["inputs"]["lora_name"], installed_speed_model)
+        self.assertEqual(source["moss_speed_8"]["inputs"]["lora_name"], speed_model)
+        self.assertEqual(graph["105:110"]["inputs"]["value"], 1.5)
+        self.assertEqual(graph["107"]["inputs"]["encode_tile_size"], 384)
+        self.assertEqual(graph["105:116"]["inputs"]["color_correction"], "none")
+        self.assertEqual(graph["105:116"]["inputs"]["seed"], ["moss_seedvr2_seed", 1])
+        self.assertEqual(source["106"]["class_type"], "UNETLoader")
 
     async def test_new_task_accepts_local_and_gallery_reference(self):
         image = io.BytesIO()

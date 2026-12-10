@@ -74,20 +74,12 @@ def workflow_slug(name):
 
 
 def set_image_output(node, folder, prefix, default="image"):
-    kind, inputs = node["class_type"], node["inputs"]
-    if kind in {"SaveImage", "AUSBOSS_NODES_SaveImage"}:
-        original = inputs.get("filename_prefix")
-        filename = original.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(original, str) else ""
-        if filename.strip() in {"", ".", ".."}:
-            filename = default
-        if kind == "AUSBOSS_NODES_SaveImage":
-            inputs.update(output_dir=folder, filename_prefix=f"{prefix}_{filename}" if prefix else filename)
-            if prefix and (exact := inputs.get("exact_name")):
-                inputs["exact_name"] = f"{prefix}_{exact.replace(chr(92), '/').rsplit('/', 1)[-1]}"
-        else:
-            inputs["filename_prefix"] = f"{folder}/{prefix or filename}"
-    elif kind == "Image Saver":
-        inputs.update(path=folder, filename=f"{prefix or default}_0001", show_preview=True)
+    inputs = node["inputs"]
+    original = inputs.get("filename_prefix")
+    filename = original.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(original, str) else ""
+    if filename.strip() in {"", ".", ".."}:
+        filename = default
+    node.update(class_type="SaveImage", inputs={"images": inputs["images"], "filename_prefix": f"{folder}/{prefix or filename}"})
 
 
 def sweep_lora_family(name, settings):
@@ -265,6 +257,17 @@ class Workflow:
             raise WorkflowError(
                 "需要 SaveImage、PreviewImage、SaveVideo、SaveWEBM 或 VHS_VideoCombine 输出节点。"
             )
+        if not reverse:
+            video_outputs = [key for key in self.outputs if self.graph[key]["class_type"] in VIDEO_OUTPUT_NODES]
+            if video_outputs:
+                self.outputs = video_outputs
+            else:
+                def writer_order(key):
+                    node = self.graph[key]
+                    return (not is_link(node["inputs"].get("images")),
+                            node["class_type"] != "SaveImage", node["class_type"] == "PreviewImage")
+
+                self.outputs = [min(self.outputs, key=writer_order)]
         self.active = set()
         for node_id in self.outputs:
             self._visit(node_id, set())
@@ -453,7 +456,11 @@ class Workflow:
                 "存在多个图片输入，请通过 node_mappings 的 image 映射指定本次使用的一个字段。"
             )
         actual_seed = secrets.randbelow(seed_max + 1) if seed == -1 else seed
-        graph = copy.deepcopy(self.graph)
+        kept = {*self.outputs, *(self.execution_outputs or ()), *self.controlnet_outputs.values()}
+        graph = copy.deepcopy({
+            key: node for key, node in self.graph.items()
+            if key in kept or key in self.active or node["class_type"] not in IMAGE_OUTPUT_NODES
+        })
         for field in self.positive:
             graph[field.node]["inputs"][field.name] = prompt.strip()
         if negative is not None:
@@ -502,7 +509,7 @@ class Workflow:
             elif self.name == H3_SEED_HUNTER:
                 note = "默认保存三路候选，每路各一条视频。" + note
             return {"path": f"output/{WORKFLOW_VIDEO_ROOT}/{slug}/", "note": note}
-        note = "勾选 NSFW 或选择自定义归档标签时会换到对应子目录。启用额外保存节点可能写入额外副本。"
+        note = "最终图片统一保存为 PNG。勾选 NSFW 或选择自定义归档标签时会换到对应子目录。"
         return {"path": f"output/{image_folder}/", "note": note}
 
     def describe(self):

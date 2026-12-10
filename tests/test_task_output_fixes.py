@@ -62,10 +62,18 @@ class OutputContractTests(unittest.IsolatedAsyncioTestCase):
             await service.initialize()
             workflow = service.workflows["SDXL_Turbo_T2I_AstrBot"]
             output = workflow.outputs[0]
+            images = workflow.graph[output]["inputs"]["images"]
+            workflow = Workflow(workflow.name, {**workflow.graph,
+                "extra": {"class_type": "Image Saver", "inputs": {"images": images}},
+                "preview": {"class_type": "PreviewImage", "inputs": {"images": images}},
+            })
 
             history = {}
 
             async def submit(graph, **kwargs):
+                self.assertEqual(kwargs["outputs"], [output])
+                self.assertNotIn("extra", graph)
+                self.assertNotIn("preview", graph)
                 prefix = graph[output]["inputs"]["filename_prefix"]
                 path = root / "output" / f"{prefix}_00001_.png"
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -89,6 +97,7 @@ class OutputContractTests(unittest.IsolatedAsyncioTestCase):
                 pending = service.delivery_path(job, 0)
                 self.assertEqual(job.paths, [pending])
                 self.assertIn("unevaluate", pending.parts)
+                self.assertEqual(list((root / "output").rglob("*.png")), [pending])
                 self.assertEqual(list(service.output_dir.rglob("*.png")), [])
                 service.image_reviews.rate(f"{job.id}:1", "favourite")
                 favourite = service.delivery_path(job, 0)

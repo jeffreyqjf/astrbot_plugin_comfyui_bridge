@@ -6,10 +6,13 @@ from math import isfinite
 
 from .krea2 import power_lora_fields
 from .video_tools import sync_dynamic_combo
-from .workflow import MOSS_AUSBOSS_WORKFLOW, Workflow, WorkflowError, set_image_output
-from .workflow_fields import editable_fields
+from .workflow import MOSS_AUSBOSS_WORKFLOW, Workflow, WorkflowError
+from .workflow_fields import combo_options, editable_fields, resolve_model_choice
 
-SAVE = "AUSBOSS_NODES_SaveImage"
+SEEDVR2_DIT = "seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors"
+SEEDVR2_VAE = "ema_vae_fp16.safetensors"
+SEEDVR2_FIELDS = {"105:110", "105:116", "106", "107"}
+SPEED_LOADERS = ("moss_speed_8", "moss_speed_4")
 MODE_CHOICES = {"text": "文生图", "redraw": "参考图重绘", "replace": "局部换字"}
 STEP_CHOICES = {"50": "50 步 · 标准", "8": "8 步 · 加速", "4": "4 步 · 加速"}
 FLAGS = {"auto_prompt": "自动扩写", "layout_boxes": "布局框", "upscale": "SeedVR2 放大", "compare": "参考图对照"}
@@ -51,13 +54,50 @@ def layout_text(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-class MossWorkflow(Workflow):
-    def prepare(self, *args, image_folder=None, image_prefix=None, **kwargs):
-        graph, seed = super().prepare(*args, image_folder=image_folder, image_prefix=image_prefix, **kwargs)
-        if image_folder and "moss_jxl_preview" in graph:
-            set_image_output(graph["13"], image_folder, image_prefix, self.name)
-        return graph, seed
+def moss_plugin_graph(graph):
+    graph = dict(graph)
+    if graph["13"]["class_type"] != "SaveImage":
+        graph["13"] = {**graph["13"], "class_type": "SaveImage", "inputs": {
+            "images": graph["13"]["inputs"]["images"], "filename_prefix": "real/unevaluate/SFW/moss_image_ausboss",
+        }}
+    if graph.get("105:116", {}).get("class_type") != "SeedVR2PostProcessing":
+        return graph
+    encode, decode = (graph[key]["inputs"] for key in ("105:112", "105:115"))
+    scale = graph["105:110"]["inputs"].get("scale_factor", 2)
+    color = graph["105:116"]["inputs"].get("color_correction_method", "lab")
+    obsolete = {f"105:{key}" for key in range(111, 116)}
+    graph = {key: node for key, node in graph.items() if key not in obsolete}
 
+    def upscale_node(kind, title, **inputs):
+        return {"class_type": kind, "inputs": inputs, "_meta": {"title": title, "category": "SeedVR2 放大"}}
+
+    graph.update({
+        "106": upscale_node("SeedVR2LoadDiTModel", "SeedVR2 扩散模型", model=SEEDVR2_DIT,
+                            device="cuda:0", blocks_to_swap=36, swap_io_components=False,
+                            offload_device="cpu", cache_model=False, attention_mode="sdpa"),
+        "107": upscale_node("SeedVR2LoadVAEModel", "SeedVR2 VAE", model=SEEDVR2_VAE, device="cuda:0",
+                            encode_tiled=True, encode_tile_size=encode["tile_size"], encode_tile_overlap=encode["overlap"],
+                            decode_tiled=True, decode_tile_size=decode["tile_size"], decode_tile_overlap=decode["overlap"],
+                            tile_debug="false", offload_device="cpu", cache_model=False),
+        "105:110": upscale_node("PrimitiveFloat", "放大倍率", value=scale),
+        "moss_seedvr2_size": upscale_node("GetImageSize", "原图尺寸", image=["39:30", 0]),
+        "moss_seedvr2_resolution": upscale_node(
+            "ComfyMathExpression", "放大短边", expression="min(16384, max(16, floor(min(a, b) * c / 2) * 2))",
+            **{"values.a": ["moss_seedvr2_size", 0], "values.b": ["moss_seedvr2_size", 1], "values.c": ["105:110", 0]},
+        ),
+        "moss_seedvr2_seed": upscale_node(
+            "ComfyMathExpression", "SeedVR2 种子", expression="a % 4294967296", **{"values.a": ["4", 0]},
+        ),
+        "105:116": upscale_node(
+            "SeedVR2VideoUpscaler", "SeedVR2 放大", image=["39:30", 0], dit=["106", 0], vae=["107", 0],
+            seed=["moss_seedvr2_seed", 1], resolution=["moss_seedvr2_resolution", 1],
+            max_resolution=0, batch_size=1, uniform_batch_size=False, color_correction=color, offload_device="cpu",
+        ),
+    })
+    return graph
+
+
+class MossWorkflow(Workflow):
     def lora_model_nodes(self):
         # The SeedVR2 model has a separate sampler and must not receive MOSS LoRAs.
         return ["39:29"]
@@ -73,6 +113,7 @@ class MossWorkflow(Workflow):
 
 def moss_workflow(graph, settings, mapping=None, *, changes=None, layout=None):
     options = moss_options(settings, changes)
+    graph = moss_plugin_graph(graph)
     active = deepcopy(graph)
     mode, preset = options["mode"], options["steps_preset"]
     picture = mode != "text"
@@ -111,12 +152,10 @@ def moss_workflow(graph, settings, mapping=None, *, changes=None, layout=None):
                    cfg=["39:102" if preset == "50" else "39:103", 0])
     image = ["121:132", 0] if mode == "replace" else ["39:30", 0]
     if options["upscale"]:
-        active["105:110"]["inputs"]["image"] = image
+        active["moss_seedvr2_size"]["inputs"]["image"] = image
+        active["105:116"]["inputs"]["image"] = image
         image = ["105:116", 0]
     active["13"]["inputs"]["images"] = image
-    jxl = active["13"]["inputs"]["format"] == "jxl lossless"
-    if jxl:
-        active["moss_jxl_preview"] = {"class_type": "PreviewImage", "inputs": {"images": image}}
     bindings = {"positive": [] if mode == "replace" else ["3.text"], "negative": ["39:77.text"],
                 "seed": ["4.seed"], "image": ["6.image"] if picture else []}
     workflow = MossWorkflow(
@@ -124,8 +163,6 @@ def moss_workflow(graph, settings, mapping=None, *, changes=None, layout=None):
         mapping, require_prompt=mode != "replace",
     )
     workflow.execution_outputs = [*workflow.outputs, "15"]
-    if jxl:
-        workflow.outputs = ["moss_jxl_preview"]
     if picture and options["compare"]:
         workflow.graph["54"]["inputs"]["image_b"] = image
         workflow.execution_outputs.append("54")
@@ -146,22 +183,41 @@ def moss_task_controls(workflow):
     }
 
 
+def resolve_moss_speed_models(graph, schemas):
+    spec = schemas.get("LoraLoaderModelOnly", {}).get("input", {}).get("required", {}).get("lora_name")
+    choices = combo_options(spec)
+    for key in SPEED_LOADERS:
+        if key in graph:
+            inputs = graph[key]["inputs"]
+            inputs["lora_name"] = resolve_model_choice(inputs["lora_name"], choices)
+
+
 def moss_fields(workflow, graph, schemas):
     fields = editable_fields(graph, schemas, v40=True, anima=False)
     fields.update(power_lora_fields(workflow, graph))
     # A quick preset's compatible LoRA is still editable before activating it.
-    for key in ("moss_speed_8", "moss_speed_4"):
+    for key in SPEED_LOADERS:
         field = fields.get(f"{key}.lora_name")
-        if field and field["value"] not in field["choices"]:
-            field["choices"] = [field["value"], *field["choices"]]
+        if field and field["choices"] is not None:
+            field["value"] = resolve_model_choice(field["value"], field["choices"])
+            if field["value"] not in field["choices"]:
+                field["choices"] = [field["value"], *field["choices"]]
     for key in ("6.image", "3.text"):
         fields.pop(key, None)
     for field in fields.values():
         node = field["node"]
         field["category"] = graph[node]["_meta"]["category"]
-        field["active"] = node in workflow.active
+        field["active"] = node in workflow.active or node in SEEDVR2_FIELDS
         if field["name"] in {"layout", "loras"}:
             field["multiline"] = True
+    for key, label in (("106.model", "扩散模型"), ("107.model", "VAE"), ("105:110.value", "放大倍率")):
+        if key in fields:
+            fields[key]["label"] = label
+    if "105:110.value" in fields:
+        fields["105:110.value"]["min"] = 1
+    for key in tuple(fields):
+        if fields[key]["node"].startswith("moss_seedvr2_"):
+            del fields[key]
     for key, title, choices in (
         ("mode", "生成模式", MODE_CHOICES), ("steps_preset", "采样档", STEP_CHOICES),
         *((key, title, {}) for key, title in FLAGS.items()),

@@ -13,6 +13,7 @@ from .workflow import (
     ADVANCED_V40_WORKFLOW,
     ANIMA_DETAILER_WORKFLOW,
     DETAILER_WORKFLOW,
+    IMAGE_OUTPUT_NODES,
     Workflow,
     WorkflowError,
     is_link,
@@ -161,7 +162,8 @@ def v40_workflow(name, graph, settings, mapping=None, options=None, *, controlne
     for branch, outputs in config.get("extra_output", {}).items():
         if enabled[branch] and not (name == ADVANCED_V40_WORKFLOW and branch == "metadata_saver"):
             for key in outputs if upscale else outputs[:1]:
-                emit(key)
+                if graph[key]["class_type"] not in IMAGE_OUTPUT_NODES:
+                    emit(key)
     reference = "0" if name == ADVANCED_V40_WORKFLOW else "2"
     if reference in rendered:
         image = rendered[reference]["inputs"]["image"]

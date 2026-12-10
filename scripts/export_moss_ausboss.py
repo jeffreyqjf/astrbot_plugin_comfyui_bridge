@@ -72,7 +72,8 @@ def export(source, schemas):
     settings = {"sweep_lora_family": "MOSS", "moss": {}}
     workflow = moss_workflow(graph, settings)
     api, _ = workflow.prepare("A bookshop on a rainy evening, warm light through the windows.", seed=20261017)
-    return canvas, {"prompt": graph, "astrbot": settings}, api
+    api["13"] = {**graph["13"], "inputs": {**graph["13"]["inputs"], "images": api["13"]["inputs"]["images"]}}
+    return canvas, {"prompt": workflow.profile_graph, "astrbot": settings}, api
 
 
 def main():

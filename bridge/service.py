@@ -31,7 +31,7 @@ from .workflows.controlnet import CONTROL_BRANCHES
 from .workflows.detailer import prepare_detailer_models
 from .workflows.h3_toolbox import TOOLBOX_CUT, TOOLBOX_OUTPUTS
 from .workflows.krea2 import KreaWorkflow, krea_execution_features
-from .workflows.moss import SAVE as AUSBOSS_SAVE
+from .workflows.moss import SPEED_LOADERS, resolve_moss_speed_models
 from .workflows.regional import image_task_features, workbench_features
 from .workflows.v40 import V40_WORKFLOWS
 from .workflows.workflow import (
@@ -961,6 +961,9 @@ class ComfyService:
             acquired = True
             job.state = "running"
             video = job.kind.endswith("video")
+            if job.workflow == MOSS_AUSBOSS_WORKFLOW and any(key in graph for key in SPEED_LOADERS):
+                schemas = await self.client.node_schemas({"LoraLoaderModelOnly"}, cached=True)
+                resolve_moss_speed_models(graph, schemas)
             directory = await asyncio.to_thread(self.video_library.cache) if video else self.output_dir
             if image_folder:
                 directory = directory.resolve() / folder_name(image_folder)
@@ -1102,8 +1105,7 @@ class ComfyService:
                     await asyncio.to_thread(
                         self.favorites.remember, job.id, job.owner, job.paths, refs[:len(job.paths)], video=True,
                     )
-                elif not (graph.get("13", {}).get("class_type") == AUSBOSS_SAVE
-                          and not graph["13"]["inputs"].get("autosave", True)):
+                else:
                     links = await self._control_links(
                         job, graph, record, control_sources or {}, control_outputs or {}, control_archive,
                     )
@@ -1228,7 +1230,6 @@ class ComfyService:
                 {**portable[key], "created": created, "job_id": job.id, "index": index} if key in portable else None
                 for index, key in enumerate(output_nodes, 1)
             ],
-            preserve_infotext={index for index, key in enumerate(output_nodes, 1) if graph[key]["class_type"] == "Image Saver"},
             portable_limit=self.client.max_image_bytes,
             metadata={
                 "seed": job.seed, "preset": job.preset,

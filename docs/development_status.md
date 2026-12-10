@@ -1,5 +1,12 @@
 # 开发状态
 
+## v7.4.1 · MOSS SeedVR2 与统一图片保存
+
+- 插件内 MOSS 改用 SeedVR2 专用加载器，默认选择本机 `models/SEEDVR2/` 的 7B 混合 FP8 模型和 FP16 VAE。放大关闭时配置页仍显示两项，旧配置保留倍率及兼容的分块和色彩参数。
+- 插件统一通过标准节点归档单份最终 PNG，移除额外保存配置，保留二次采样、控制图和独立对照预览。ComfyUI 画布与独立 API 保留原有节点。
+- 用本机 ComfyUI 的节点及模型清单验证了 MOSS 的 96 种组合。68 项定向测试、JavaScript 语法检查和 Ruff 通过。本机仍缺可选的 4 步加速 LoRA。未执行 GPU 生成或替换运行中的插件。
+- Git Commit Message `fix(workbench): use installed MOSS SeedVR2 weights and save a single PNG`
+
 ## v7.4.0 · 手机 LoRA 配置与步数遍历
 
 - 窄屏图集的组卡铺满行，图集分类保持单行，当前图集用描边高亮。

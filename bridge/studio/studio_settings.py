@@ -123,7 +123,13 @@ from ..workflows.minimax_h3 import (
     h3_with_reference,
     save_h3_v3_field,
 )
-from ..workflows.moss import MossWorkflow, moss_fields, moss_sync, moss_task_controls
+from ..workflows.moss import (
+    MossWorkflow,
+    moss_fields,
+    moss_sync,
+    moss_task_controls,
+    resolve_moss_speed_models,
+)
 from ..workflows.parameter_layout import (
     preserve_parameter_layout,
     read_parameter_layout,
@@ -1475,7 +1481,8 @@ class StudioSettings:
                         described = {"revision": revision, "branches": self._workflow_branches(settings, candidate, graph)}
                     else:
                         schemas = await self._node_schemas(
-                            candidate, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS else None, cached=True,
+                            candidate, graph if name in SEGMENTED_VIDEO_WORKFLOWS | V40_WORKFLOWS | {MOSS_AUSBOSS_WORKFLOW} else None,
+                            cached=True,
                         )
                         described = self._describe(revision, settings, candidate, schemas, graph)
                 summary = self._workflow_summary(candidate, profile=(graph, settings))
@@ -1617,38 +1624,9 @@ class StudioSettings:
             "caption": job.caption,
             "caption_title": "实际送入 MOSS 的提示词" if job.workflow == MOSS_AUSBOSS_WORKFLOW else "反推结果",
             "image_comparison": list(job.image_comparison),
-            "held_previews": len(job.paths) if job.workflow == MOSS_AUSBOSS_WORKFLOW and job.configuration
-            and not job.configuration["graph"].get("13", {}).get("inputs", {}).get("autosave", True) else 0,
             "elapsed": round(job.finished - job.submitted_at, 1)
             if job.workflow == MOSS_AUSBOSS_WORKFLOW and job.finished is not None and job.submitted_at is not None else None,
         })
-
-    async def queue_result_image(self):
-        if not request.username:
-            return error_response("请登录 AstrBot 面板。", status_code=401)
-        try:
-            identity = request.query.get("id", "")
-            index = request.query.get("index", "")
-            if not re.fullmatch(r"[0-9a-fA-F]{8,32}", identity) or not re.fullmatch(r"[1-9][0-9]?", index):
-                raise WorkflowError("任务结果编号无效。")
-            job = self.service.get_job(None, identity)
-            if job.workflow != MOSS_AUSBOSS_WORKFLOW or job.state != "completed" or int(index) > len(job.paths):
-                raise WorkflowError("图片预览不可用。")
-            path = job.paths[int(index) - 1]
-            limit = self.service.client.max_image_bytes
-
-            def read():
-                with path.open("rb") as stream:
-                    return stream.read(limit + 1)
-
-            data = await asyncio.to_thread(read)
-            if len(data) > limit:
-                raise WorkflowError("图片超过预览大小上限。")
-            suffix = image_suffix(data)
-            mime = "jpeg" if suffix == ".jpg" else suffix[1:]
-            return json_response({"src": f"data:image/{mime};base64,{base64.b64encode(data).decode('ascii')}", "suffix": suffix})
-        except (OSError, ValueError, ComfyError) as exc:
-            return error_response(str(exc), status_code=400)
 
     async def queue_comparison(self):
         if not request.username:
@@ -2271,6 +2249,7 @@ class StudioSettings:
                 if not workflow.positive:
                     prompt, preset_details = "", None
                 schemas = await self._node_schemas(workflow, cached=True)
+                resolve_moss_speed_models(workflow.graph, schemas)
                 validate_graph(workflow.graph, schemas, {(field.node, field.name) for field in workflow.image_inputs})
             elif "moss" in data or "moss_layout" in data:
                 raise WorkflowError("当前工作流没有 MOSS AusBoss 任务选项。")
@@ -3267,7 +3246,7 @@ class StudioSettings:
         if name == LIGHTNING_WORKFLOW:
             add_lightning_output_nodes(graph)
         workflow = workflow_from_profile(name, data, self.service.workflow_mappings().get(name))
-        if isinstance(workflow, KreaWorkflow):
+        if isinstance(workflow, (KreaWorkflow, MossWorkflow)):
             graph = workflow.profile_graph
         return path, workflow_revision(raw), graph, settings, workflow, workflow.mapping
 
@@ -3277,6 +3256,8 @@ class StudioSettings:
         return aio_options(self._read(AIO_WORKFLOW)[3])["threshold"]
 
     async def _node_schemas(self, workflow, graph=None, *, cached=False):
+        if graph is not None and isinstance(workflow, MossWorkflow):
+            graph = workflow.profile_graph
         types = {node["class_type"] for node in (workflow.graph if graph is None else graph).values()}
         if workflow.name == WAI_WORKFLOW:
             types.add("Canny")
@@ -3457,16 +3438,19 @@ class StudioSettings:
         if isinstance(workflow, KreaWorkflow):
             return krea_fields(workflow, raw_graph if raw_graph is not None else workflow.profile_graph, schemas)
         if isinstance(workflow, MossWorkflow):
-            return moss_fields(workflow, raw_graph if raw_graph is not None else workflow.profile_graph, schemas)
+            return moss_fields(workflow, workflow.profile_graph, schemas)
         if workflow.name == H3_SEED_FULL:
             return h3_v3_fields(raw_graph, settings, workflow, schemas)
         if workflow.name in V40_WORKFLOWS and settings and "v40" in settings:
             config = settings["v40"]
             schemas = {"JPEG artifacts removal FBCNN": V40_FBCNN_SCHEMA, **schemas}
             fields = editable_fields(raw_graph, schemas, v40=True)
-            for field in fields.values():
+            for identifier, field in list(fields.items()):
                 key = field["node"]
                 branch = raw_graph[key].get("_meta", {}).get("branch")
+                if branch == "metadata_saver":
+                    del fields[identifier]
+                    continue
                 if branch:
                     row = config["branches"][branch]
                     field["category"] = row["category"] if row["category"] == "局部修复" else row["title"]
@@ -3606,6 +3590,7 @@ class StudioSettings:
                 {"id": key, "title": branch_title(workflow.name, key, row["title"]),
                  "category": row["category"], "enabled": row["enabled"]}
                 for key, row in settings["v40"]["branches"].items()
+                if key != "metadata_saver"
             ]
         if workflow.name == WAI_WORKFLOW:
             branches = wai_branches(settings)
@@ -3811,8 +3796,7 @@ class StudioSettings:
                 elif name in KREA2_WORKFLOWS:
                     validate_graph(candidate.graph, schemas)
                 elif isinstance(candidate, MossWorkflow):
-                    if "moss_jxl_preview" in candidate.active and "PreviewImage" not in schemas:
-                        schemas.update(await self.service.client.node_schemas({"PreviewImage"}, cached=True))
+                    resolve_moss_speed_models(candidate.graph, schemas)
                     validate_graph(candidate.graph, schemas, {(field.node, field.name) for field in candidate.image_inputs})
                 elif name != H3_SEED_FULL:
                     validate_graph(

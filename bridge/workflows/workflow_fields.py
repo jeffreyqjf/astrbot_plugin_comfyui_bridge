@@ -3,7 +3,7 @@
 import math
 import re
 
-from .workflow import WorkflowError, is_link
+from .workflow import IMAGE_OUTPUT_NODES, WorkflowError, is_link
 
 NODE_LABELS = {
     "22": "扩散模型",
@@ -57,10 +57,24 @@ def combo_options(spec):
     return spec[1].get("options") if len(spec) > 1 and isinstance(spec[1], dict) else None
 
 
+def resolve_model_choice(value, choices):
+    if choices is None or not isinstance(value, str) or value in choices:
+        return value
+    normalized = value.replace("\\", "/")
+    candidates = [(name, name.replace("\\", "/")) for name in choices if isinstance(name, str)]
+    matches = [name for name, path in candidates if path == normalized]
+    if not matches:
+        basename = normalized.rsplit("/", 1)[-1]
+        matches = [name for name, path in candidates if path.rsplit("/", 1)[-1] == basename]
+    return matches[0] if len(matches) == 1 else value
+
+
 def editable_fields(graph, schemas, *, v40=False, anima=True):
     fields = {}
     for key, node in graph.items():
         node_type = node["class_type"]
+        if node_type in IMAGE_OUTPUT_NODES:
+            continue
         schema = schemas.get(node_type, {})
         required, optional = widget_specs(schema, node["inputs"])
         inputs = {**required, **optional}

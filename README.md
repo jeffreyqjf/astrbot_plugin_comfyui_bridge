@@ -1,6 +1,6 @@
 # ComfyUI 工作台
 
-AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v7.4.0**。可从 v4.x、v5.x 和 v6.x 直接升级。
+AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v7.4.1**。可从 v4.x、v5.x 和 v6.x 直接升级。
 
 手机工作台支持 LoRA 配置、可恢复的训练步数垃圾堆以及同种子步数遍历。图集在窄屏按组展开，分类名称保持一行。
 
