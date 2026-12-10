@@ -78,7 +78,9 @@ from ..workflows.detailer import (
 from ..workflows.h3_toolbox import apply_panels, toolbox_panels
 from ..workflows.illustrious import (
     WAI_BRANCHES,
+    configured_training_loras,
     lora_loader_files,
+    resolve_training_loras,
     wai_branches,
     wai_generation,
     wai_prompt_modes,
@@ -99,6 +101,7 @@ from ..workflows.krea2 import (
     krea_sync_fields,
     krea_task_branches,
     krea_workflow,
+    power_lora_fields,
     save_power_loras,
 )
 from ..workflows.lightning import (
@@ -168,6 +171,7 @@ from ..workflows.workflow import (
     KREA2_WORKFLOWS,
     LIGHTNING_WORKFLOW,
     MOODY_KREA2_WORKFLOW,
+    MOSS_WORKFLOW,
     REVERSE_WORKFLOW,
     SEGMENTED_VIDEO_WORKFLOWS,
     SVI_WORKFLOW,
@@ -448,9 +452,9 @@ class StudioSettings:
                         raise WorkflowError("任务记忆的可选功能开关无效。")
                 elif (len(field) > 512
                       or (field not in {"workflow", "mode", "config"} and not field.startswith(
-                          ("field:", "lora:", "lora-preset:", "feature:", "control:", "open:")))
+                          ("field:", "lora:", "lora-preset:", "lora-version:", "feature:", "control:", "open:")))
                       or type(item) not in (str, int, float, bool)
-                      or (field.startswith("lora-preset:") and not isinstance(item, str))
+                      or (field.startswith(("lora-preset:", "lora-version:")) and not isinstance(item, str))
                       or (isinstance(item, str) and len(item) > text_limits.get(field, 8000))
                       or (isinstance(item, float) and not (-1e9 < item < 1e9))):
                     raise WorkflowError("任务记忆字段无效。")
@@ -1949,10 +1953,21 @@ class StudioSettings:
                 raise WorkflowError("此工作流未配置 LoRA 目录。")
             family = await self.lora_catalog_for(workflow.sweep_lora_family)
             catalog = await asyncio.to_thread(family.task_catalog)
+            files = None
+            if any(entry.get("versions") for entry in catalog.values()):
+                try:
+                    files = await lora_loader_files(self.service.client)
+                except ComfyError:
+                    pass
             return json_response({"entries": [
                 {**{key: entry[key] for key in ("id", "number", "title", "category", "default_strength")},
                  "preview": entry.get("preview", ""), "tag_presets": list(entry.get("tag_presets", ())),
-                 "tag_preset": entry.get("tag_preset")}
+                 "tag_preset": entry.get("tag_preset"),
+                 **({
+                     "versions": [dict(version, registered=files is None or version["id"] in files)
+                                  for version in entry["versions"]],
+                     "default_version": entry["filename"], "recommended_version": entry["recommended_version"],
+                 } if entry.get("versions") else {})}
                 for entry in catalog.values()
             ]})
         except (OSError, ValueError) as exc:
@@ -2000,6 +2015,17 @@ class StudioSettings:
         if workflow.name == DETAILER_WORKFLOW:
             return [v40_loras(workflow, rows, catalog, files) for rows in variants]
         return [workflow_loras(workflow, rows, catalog, files) for rows in variants]
+
+    async def with_configured_training_loras(self, workflow):
+        configured = configured_training_loras(workflow)
+        if not configured:
+            return workflow
+        family = "MOSS" if workflow.name == MOSS_WORKFLOW else "krea2"
+        settings = await self.lora_catalog_for(family)
+        catalog, files = await asyncio.gather(
+            asyncio.to_thread(settings.task_catalog), lora_loader_files(self.service.client),
+        )
+        return resolve_training_loras(workflow, configured, catalog, files)
 
     @staticmethod
     def with_h3_media(workflow, items):
@@ -2218,6 +2244,7 @@ class StudioSettings:
                     workflow = h3_with_reference(workflow)
                 elif controls or regional:
                     workflow = await self.v40_generation(workflow.name, regional, controlnets=controls)
+                workflow = await self.with_configured_training_loras(workflow)
                 jobs = await self.service.start_batch(
                     owner, prompt, workflow, negative, count,
                     timeout_seconds=self.service.qq_timeout_for(workflow), preset=preset_details, image_data=image,
@@ -3362,6 +3389,8 @@ class StudioSettings:
         if workflow.name == DETAILER_WORKFLOW and feet_switch(raw_graph):
             graph = {**graph, **{key: raw_graph[key] for key in FEET_NODES if key in raw_graph}}
         fields = editable_fields(graph, schemas, anima=False)
+        if workflow.name == MOSS_WORKFLOW:
+            fields.update(power_lora_fields(workflow, graph))
         if workflow.name == DETAILER_WORKFLOW:
             for field in fields.values():
                 if field["node"] in FEET_NODES:
@@ -3604,7 +3633,7 @@ class StudioSettings:
                         settings.setdefault("video_tools", {})[field["name"]] = value
                     elif field["node"] == "krea2":
                         settings.setdefault("krea2", {})[field["name"]] = value
-                    elif name in KREA2_WORKFLOWS and field["name"] == "lora_stack":
+                    elif field.get("editor") == "trained-lora-stack":
                         save_power_loras(graph[field["node"]]["inputs"], value)
                     else:
                         graph[field["node"]]["inputs"][field["name"]] = value

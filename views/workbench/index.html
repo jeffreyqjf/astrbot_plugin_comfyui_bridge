@@ -243,6 +243,10 @@
               <input id="lora-default-strength" type="number" min="-100" max="100" step="any" required>
               <small>命令省略权重时和遍历 LoRA 时使用。</small>
             </label>
+            <label class="field" id="lora-training-settings" hidden>推荐版本
+              <select id="lora-training-recommended"></select>
+              <small>选中表现稳定的步数。新任务默认使用该版本，也可单次切换。</small>
+            </label>
             <div id="lora-tag-presets" class="lora-tag-presets">
               <label class="field">默认触发词预设
                 <select id="lora-tag-preset"></select>

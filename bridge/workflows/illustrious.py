@@ -121,11 +121,31 @@ def workflow_loras(workflow, rows, catalog, files):
     tags = [workflow.positive_prefix]
     for index, row in enumerate(rows, 1):
         entry = catalog[row["id"]]
-        filename = files.get(entry["filename"])
+        version = row.get("version", entry["filename"]) if entry.get("versions") else None
+        filename = files.get(version or entry["filename"])
         if filename is None:
+            if version:
+                raise WorkflowError(f"ComfyUI 尚未加载「{version}」。请注册 AI Toolkit 输出目录并重启 ComfyUI。")
             raise WorkflowError(f"ComfyUI 未找到 LoRA「{entry['title']}」。")
         strength = row["strength"]
-        clip_strength = row.get("clip_strength", strength)
+        if version:
+            project = version.rpartition("/")[0]
+            replaced = False
+            for key in workflow.active:
+                node = graph[key]
+                if node["class_type"] == "Power Lora Loader (rgthree)":
+                    for field, item in node["inputs"].items():
+                        if not (field.startswith("lora_") and isinstance(item, dict) and item.get("on")):
+                            continue
+                        original = str(item.get("lora", "")).replace("\\", "/")
+                        if original.rpartition("/")[0] == project:
+                            item.update(lora=filename, strength=strength, strengthTwo=0)
+                            replaced = True
+            if replaced:
+                if strength:
+                    tags.append(entry["tag"])
+                continue
+        clip_strength = 0 if version else row.get("clip_strength", strength)
         clip_sources = {tuple(inputs["clip"]) for inputs in clips}
         clip = list(next(iter(clip_sources))) if len(clip_sources) == 1 else None
         if not strength and not (clip and clip_strength):
@@ -137,7 +157,7 @@ def workflow_loras(workflow, rows, catalog, files):
             if key in graph:
                 raise WorkflowError(f"工作流已使用保留节点 {key}。")
             inputs = {"model": list(model), "lora_name": filename, "strength_model": strength}
-            if position == 1 and clip is not None:
+            if not version and position == 1 and clip is not None:
                 graph[key] = {"class_type": "LoraLoader", "inputs": {
                     **inputs, "clip": clip, "strength_clip": clip_strength,
                 }}
@@ -151,6 +171,39 @@ def workflow_loras(workflow, rows, catalog, files):
     candidate = copy(workflow)
     candidate.graph = graph
     candidate.active = workflow.active | (graph.keys() - workflow.graph.keys())
+    candidate.positive_prefix = ", ".join(dict.fromkeys(filter(None, tags)))
+    return resolve_training_loras(candidate, configured_training_loras(candidate), catalog, files, task_rows=rows)
+
+
+def configured_training_loras(workflow):
+    return [
+        (key, field, item)
+        for key, node in workflow.graph.items()
+        if key in workflow.active and node["class_type"] == "Power Lora Loader (rgthree)"
+        for field, item in node["inputs"].items()
+        if field.startswith("lora_") and isinstance(item, dict)
+        and item.get("training_project") and item.get("on") and item.get("strength")
+    ]
+
+
+def resolve_training_loras(workflow, configured, catalog, files, *, task_rows=()):
+    if not configured:
+        return workflow
+    candidate = copy(workflow)
+    candidate.graph = deepcopy(workflow.graph)
+    tags = [workflow.positive_prefix]
+    task_projects = {row["id"] for row in task_rows}
+    for key, field, item in configured:
+        project = item["training_project"]
+        version = item["lora"].replace("\\", "/")
+        entry = catalog.get(project, {})
+        if version not in {row["id"] for row in entry.get("versions", ())}:
+            raise WorkflowError(f"工作流配置中的训练版本「{version}」已不可用，请重新选择。")
+        if version not in files:
+            raise WorkflowError(f"ComfyUI 尚未加载「{version}」。请注册 AI Toolkit 输出目录并重启 ComfyUI。")
+        candidate.graph[key]["inputs"][field]["lora"] = files[version]
+        if project not in task_projects:
+            tags.append(entry["tag"])
     candidate.positive_prefix = ", ".join(dict.fromkeys(filter(None, tags)))
     return candidate
 

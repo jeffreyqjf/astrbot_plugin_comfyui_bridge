@@ -12,6 +12,7 @@ from weakref import WeakValueDictionary
 from astrbot.api.web import error_response, json_response, request
 
 from .image_archive import MANUAL_ID
+from .trained_loras import DEFAULT_TRAINING_OUTPUT, TrainingOutputs
 from .workflows.workflow import WorkflowError
 from .workflows.workflow_store import atomic_write
 
@@ -46,6 +47,7 @@ class LoraSettings:
         self.family = family
         self.title = title
         self.workspace = Path(service.config.get("anima_workspace", r"G:\ComfyUI"))
+        self.training = TrainingOutputs(service.config.get("ai_toolkit_output_directory", DEFAULT_TRAINING_OUTPUT))
         filename = "lora_order.json" if family == "anima" else f"lora_order_{family}.json"
         self.lora_order_path = service.data_dir / filename
         self.lora_lock = Lock()
@@ -57,12 +59,10 @@ class LoraSettings:
 
     def directory_names(self):
         root = (self.workspace / "models/loras").resolve()
-        if not root.is_dir():
-            return []
-        return sorted(
-            (path.name for path in root.iterdir() if path.is_dir() and path.resolve() == path),
-            key=str.casefold,
-        )
+        names = {path.name for path in root.iterdir() if path.is_dir() and path.resolve() == path} if root.is_dir() else set()
+        if self.training.root and self.training.root.is_dir():
+            names.update(name for name in ("krea2", "MOSS") if name.casefold() not in {value.casefold() for value in names})
+        return sorted(names, key=str.casefold)
 
     def validate_sweep_directory(self, family, previous):
         if not isinstance(family, str) or (family != previous and family not in self.directory_names()):
@@ -150,7 +150,7 @@ class LoraSettings:
             raise WorkflowError("请选择有效的 LoRA 图集预览图。")
         return value
 
-    def _write_lora_settings(self, order, legacy, tags, categories, strengths, *, previews, presets):
+    def _write_lora_settings(self, order, legacy, tags, categories, strengths, *, previews, presets, training_versions=None):
         directory = self.lora_order_path.parent
         if directory.resolve() != directory.absolute():
             raise WorkflowError("LoRA 设置临时文件必须位于插件数据目录。")
@@ -165,7 +165,14 @@ class LoraSettings:
             data["default_strengths"] = strengths
         if legacy:
             data["tags"] = legacy
+        if training_versions:
+            data["training_versions"] = training_versions
         atomic_write(self.lora_order_path, json.dumps(data, ensure_ascii=False).encode("utf-8"))
+
+    @staticmethod
+    def _training_versions(saved):
+        raw = saved.get("training_versions")
+        return {key: value for key, value in raw.items() if isinstance(value, str)} if isinstance(raw, dict) else {}
 
     @staticmethod
     def _lora_file_version(path):
@@ -285,16 +292,30 @@ class LoraSettings:
             preset_row = presets.get(key)
             catalog[key].update(tag_presets=preset_row["items"] if preset_row else {},
                                 tag_preset=preset_row["active"] if preset_row else None)
+        training_versions = self._training_versions(saved)
+        for key, project in self.training.projects(self.family).items():
+            choices = project["versions"]
+            pinned = training_versions.get(key)
+            selected = next((row for row in choices if row["id"] == pinned), choices[0])
+            preset_row = presets.get(key)
+            catalog[key] = {
+                **project, "id": key, "filename": selected["id"], "sha256": "", "recommended_version": pinned or "",
+                "project_tag": legacy.get(key), "default_strength": strengths.get(key, 1),
+                "category": categories.get(key) or "O", "preview": previews.get(key, ""),
+                "tag_presets": preset_row["items"] if preset_row else {}, "tag_preset": preset_row["active"] if preset_row else None,
+            }
+            versions[key] = [choices, pinned, project["default_tag"]]
         self.lora_headers = {path: item for path, item in self.lora_headers.items() if path in scanned}
         self.lora_versions = versions
         if hash_files is True:
             self.lora_hashes = {path: self.lora_hashes[path] for path in files}
-        migrated = legacy.keys() & catalog.keys() if hash_files is True else set()
+        migrated = {key for key in legacy.keys() & catalog.keys() if not catalog[key].get("versions")} if hash_files is True else set()
         if migrated:
             for key in catalog:
                 if key in migrated:
                     tags.setdefault(catalog[key]["sha256"], legacy.pop(key))
-            self._write_lora_settings(order, legacy, tags, categories, strengths, previews=previews, presets=presets)
+            self._write_lora_settings(order, legacy, tags, categories, strengths, previews=previews, presets=presets,
+                                      training_versions=training_versions)
         ordered = dict.fromkeys(key for key in order if isinstance(key, str) and key in catalog)
         ordered.update(dict.fromkeys(catalog))
         return {key: catalog[key] for key in ordered}, order, legacy, tags, categories, strengths
@@ -305,7 +326,7 @@ class LoraSettings:
         for entry in catalog.values():
             code = entry["category"]
             counts[code] += 1
-            override = tags.get(entry["sha256"])
+            override = entry.get("project_tag") if entry.get("versions") else tags.get(entry["sha256"])
             active = entry.get("tag_preset")
             tag = entry["default_tag"] if override is None else override
             if active:
@@ -332,7 +353,7 @@ class LoraSettings:
                 selected.update(key for key, row in catalog.items() if row["category"] == "C")
             catalog, _, legacy, tags, _, _ = self._load_lora_catalog(hash_files=selected)
             for key in selected:
-                if key in legacy and key in catalog:
+                if key in legacy and key in catalog and not catalog[key].get("versions"):
                     tags.setdefault(catalog[key]["sha256"], legacy[key])
             return self._decorate_catalog(catalog, tags)
 
@@ -398,6 +419,7 @@ class LoraSettings:
             saved = self._read_lora_file()
             previews = self._previews(saved)
             presets = self._tag_presets(saved)
+            training_versions = self._training_versions(saved)
             if check_revision and data.get("revision") != self._lora_order_snapshot(catalog, tags, light=light, legacy=legacy)["revision"]:
                 return None
             imported = None
@@ -420,8 +442,20 @@ class LoraSettings:
                 catalog = {key: catalog[key] for key in order}
             else:
                 key = data.get("id")
-                if not isinstance(key, str) or key not in catalog or not {"tag", "tag_presets", "category", "default_strength", "preview"} & data.keys():
+                if (not isinstance(key, str) or key not in catalog
+                        or not {"tag", "tag_presets", "category", "default_strength", "preview", "recommended_version"} & data.keys()):
                     raise WorkflowError("请选择目录中的 LoRA，并指定要修改的设置。")
+                if "recommended_version" in data:
+                    pin = data["recommended_version"]
+                    choices = catalog[key].get("versions", [])
+                    if not choices or (pin is not None and (not isinstance(pin, str) or pin not in {row["id"] for row in choices})):
+                        raise WorkflowError("请选择此训练项目的版本。")
+                    if pin is None:
+                        training_versions.pop(key, None)
+                    else:
+                        training_versions[key] = pin
+                    catalog[key].update(recommended_version=pin or "", filename=pin or choices[0]["id"])
+                    self.lora_versions[key][1] = pin
                 if "category" in data:
                     code = data["category"]
                     if not isinstance(code, str) or code not in LORA_CATEGORIES:
@@ -441,11 +475,15 @@ class LoraSettings:
                     catalog[key]["preview"] = preview
                 if "tag" in data:
                     sha256 = catalog[key]["sha256"]
-                    legacy.pop(key, None)
+                    target, identity = (legacy, key) if catalog[key].get("versions") else (tags, sha256)
+                    if target is tags:
+                        legacy.pop(key, None)
                     if data["tag"] is None:
-                        tags.pop(sha256, None)
+                        target.pop(identity, None)
                     else:
-                        tags[sha256] = self._lora_tag(data["tag"])
+                        target[identity] = self._lora_tag(data["tag"])
+                    if target is legacy:
+                        catalog[key]["project_tag"] = target.get(identity)
                 if "tag_presets" in data:
                     row = self._tag_preset_settings(data["tag_presets"])
                     if row["items"]:
@@ -453,7 +491,8 @@ class LoraSettings:
                     else:
                         presets.pop(key, None)
                     catalog[key].update(tag_presets=row["items"], tag_preset=row["active"])
-            self._write_lora_settings(order, legacy, tags, categories, strengths, previews=previews, presets=presets)
+            self._write_lora_settings(order, legacy, tags, categories, strengths, previews=previews, presets=presets,
+                                      training_versions=training_versions)
             snapshot = self._lora_order_snapshot(catalog, tags, light=light, legacy=legacy)
             if imported is not None:
                 snapshot["imported"] = imported
@@ -516,6 +555,13 @@ class LoraSettings:
             if type(strength) not in (int, float) or not -100 <= strength <= 100:
                 raise WorkflowError("LoRA 强度必须是 -100 到 100 的数值。")
             row = {"id": key, "strength": strength}
+            if versions := catalog[key].get("versions"):
+                choice = item.get("version", catalog[key]["filename"])
+                if not isinstance(choice, str) or choice not in {version["id"] for version in versions}:
+                    raise WorkflowError(f"训练项目「{catalog[key]['title']}」的步数文件已不可用，请重新选择。")
+                row["version"] = choice
+            elif "version" in item:
+                raise WorkflowError("此 LoRA 没有训练版本。")
             if "tag_preset" in item:
                 preset = item["tag_preset"]
                 if not isinstance(preset, str) or preset not in catalog[key].get("tag_presets", {}):

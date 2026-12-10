@@ -88,6 +88,7 @@ const names = {
   SDXL_Turbo_T2I_AstrBot: "SDXL Turbo",
   Krea2_T2I_AstrBot: "Krea 2 · 文生图与图像反推",
   Krea2_Moody_4K_HD_AstrBot: "Krea 2 Moody · 4K 高清",
+  MOSS_Image_T2I_AstrBot: "MOSS Image · 文生图",
 };
 let studio;
 let persona;
@@ -378,6 +379,7 @@ function fieldControl(field, registry = controls) {
   } else {
     label.append(name, source, input);
   }
+  if (field.editor === "trained-lora-stack") label.insertBefore(trainedLoraEditor(field, input), input);
   if (field.name === "loras") {
     const help = document.createElement("small");
     help.textContent = '例如 [{"name":"LoRA 文件名","strength":0.8,"active":true}]';
@@ -385,6 +387,99 @@ function fieldControl(field, registry = controls) {
   }
   registry.set(`${field.node}.${field.name}`, { field, input, original: input.value, name });
   return label;
+}
+
+function trainingVersionOptions(select, entry, defaultLabel) {
+  select.replaceChildren(...(defaultLabel ? [new Option(defaultLabel, "")] : []));
+  for (const version of entry.versions) {
+    const filename = version.id.split("/").at(-1);
+    const step = version.step == null ? "步数未知" : `${version.step} 步`;
+    const label = version.step == null ? filename : step + (version.numbered ? "" : " · 保存版");
+    const status = (entry.recommended_version === version.id ? " · 推荐" : "")
+      + (version.registered === false ? " · 未注册" : "");
+    const option = new Option(label + status, version.id);
+    option.title = filename;
+    select.add(option);
+  }
+}
+
+function selectTrainingVersion(select, entry, value) {
+  trainingVersionOptions(select, entry);
+  if (value && !entry.versions.some(version => version.id === value)) {
+    select.add(new Option(`已失效 · ${value.split("/").at(-1)}`, value));
+  }
+  select.value = value || entry.default_version;
+}
+
+function trainedLoraEditor(field, input) {
+  const details = document.createElement("details");
+  details.className = "trained-lora-editor";
+  const summary = document.createElement("summary");
+  summary.textContent = "选择自训版本";
+  const picker = document.createElement("div");
+  picker.className = "queue-lora-picker";
+  const projectLabel = document.createElement("label");
+  const versionLabel = document.createElement("label");
+  projectLabel.className = versionLabel.className = "field";
+  const projects = document.createElement("select");
+  const versions = document.createElement("select");
+  const apply = document.createElement("button");
+  const status = document.createElement("small");
+  status.setAttribute("role", "status");
+  apply.type = "button";
+  apply.textContent = "应用";
+  apply.disabled = true;
+  projectLabel.append("训练项目", projects);
+  versionLabel.append("步数", versions);
+  picker.append(projectLabel, versionLabel, apply);
+  details.append(summary, picker, status);
+  let entries;
+  details.addEventListener("toggle", async () => {
+    if (!details.open || entries) return;
+    status.textContent = "正在读取训练项目…";
+    try {
+      const result = await bridge.apiGet("studio/queue/loras", {workflow: field.workflow});
+      entries = result.entries.filter(entry => entry.versions?.length);
+      projects.replaceChildren(new Option("请选择", ""), ...entries.map(entry => new Option(entry.title, entry.id)));
+      status.textContent = entries.length ? "" : "当前 LoRA 目录没有匹配的训练项目。";
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  });
+  const activeProject = () => entries?.find(entry => entry.id === projects.value);
+  projects.addEventListener("change", () => {
+    const entry = activeProject();
+    if (entry) selectTrainingVersion(versions, entry);
+    else versions.replaceChildren();
+    apply.disabled = !entry;
+    status.textContent = "";
+  });
+  apply.addEventListener("click", () => {
+    const entry = activeProject();
+    if (!entry || !versions.value) return;
+    try {
+      const rows = JSON.parse(input.value);
+      if (!Array.isArray(rows) || rows.some(row => typeof row?.lora !== "string")) {
+        throw new Error("请先修正 LoRA 列表格式。");
+      }
+      const folderOf = name => name.replaceAll("\\", "/").split("/").slice(0, -1).join("/");
+      const folder = folderOf(versions.value);
+      const row = {
+        on: true, lora: versions.value, strength: entry.default_strength, strengthTwo: 0, training_project: entry.id,
+      };
+      const index = rows.findIndex(item => folderOf(item.lora) === folder);
+      if (index < 0) rows.push(row);
+      else rows[index] = row;
+      input.value = JSON.stringify(rows, null, 2);
+      input.dispatchEvent(new Event("input", {bubbles: true}));
+      status.textContent = entry.versions.find(version => version.id === versions.value)?.registered === false
+        ? "已填入。使用前请注册 AI Toolkit 目录并重启 ComfyUI。"
+        : "已填入 LoRA 列表，保存配置后生效。";
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  });
+  return details;
 }
 
 function parameterGroup(fields, title = "", branchId) {
@@ -1307,6 +1402,12 @@ function renderLoraOrder(locked = false) {
     list.setAttribute("aria-label", heading.textContent);
     const items = indices.map((index) => {
       const row = entries[index];
+      if (row.versions) {
+        const pinned = row.versions.find(version => version.id === row.recommended_version);
+        const status = pinned ? `推荐 · ${pinned.step == null ? pinned.id.split("/").at(-1) : pinned.step + " 步"}`
+          : row.recommended_version ? "推荐版本已失效" : "默认用最新步数";
+        return {...row, detail: `自训 · ${row.versions.length} 个版本 · ${status}`};
+      }
       const tagStatus = row.tag_preset ? `触发词 · ${row.tag_preset}` :
         !row.sha256 ? "点击查看附带词" : row.tag ? "已启用附带词" : "无附带词";
       return { ...row, detail: `${row.filename} · 默认权重 ${row.default_strength ?? 1} · ${tagStatus}` };
@@ -1361,7 +1462,7 @@ async function moveLora(indices, from, to) {
 async function editLoraTag(index) {
   if (loading) return;
   let row = loraOrder.entries[index];
-  if (!row.sha256) {
+  if (!row.versions && !row.sha256) {
     const id = row.id;
     loading = true;
     message("正在读取所选 LoRA 的哈希和附带词…");
@@ -1382,7 +1483,16 @@ async function editLoraTag(index) {
   get("lora-tag-name").textContent = `${row.number} · ${row.title}`;
   get("lora-category").value = row.category;
   get("lora-default-strength").value = row.default_strength ?? 1;
-  get("lora-tag-hash").textContent = `SHA-256 · ${row.sha256}`;
+  get("lora-tag-hash").textContent = row.versions ? `${row.versions.length} 个版本 · 共用此项目配置` : `SHA-256 · ${row.sha256}`;
+  get("lora-training-settings").hidden = !row.versions;
+  const recommended = get("lora-training-recommended");
+  if (row.versions) {
+    trainingVersionOptions(recommended, row, "最新步数（自动）");
+    if (row.recommended_version && !row.versions.some(version => version.id === row.recommended_version)) {
+      recommended.add(new Option("已失效 · 请重新选择", row.recommended_version));
+    }
+    recommended.value = row.recommended_version || "";
+  }
   loraTagDraft = {
     base: row.tag_override ?? null,
     modelTag: row.default_tag || "",
@@ -1468,6 +1578,9 @@ async function saveLoraTag({reset = false} = {}) {
       ...loraOrderQuery(), id: loraTagId, tag: reset ? null : loraTagDraft.base,
       tag_presets: {items: Object.fromEntries(loraTagDraft.presets), active: reset ? null : loraTagDraft.selected || null},
       ...(reset ? {} : {category: get("lora-category").value, default_strength: get("lora-default-strength").valueAsNumber}),
+      ...(reset || get("lora-training-settings").hidden ? {} : {
+        recommended_version: get("lora-training-recommended").value || null,
+      }),
       preview: loraPreview, revision: loraOrder.revision,
     });
     dialog.close();
@@ -2905,7 +3018,7 @@ function renderQueueLoraChoices() {
   const previous = queueLoraChoice.value;
   const entries = (queueLoraEntries ?? []).filter(({ id }) => !queueLoras.has(id));
   queueLoraChoice.replaceChildren(new Option("请选择", ""), ...entries.map(
-    ({ id, number, title }) => new Option(`${number} · ${title}`, id)
+    ({ id, number, title, versions }) => new Option(`${number} · ${title}${versions ? " · 自训" : ""}`, id)
   ));
   if (entries.some(({ id }) => id === previous)) queueLoraChoice.value = previous;
   queueLoraAdd.disabled = !queueLoraChoice.value;
@@ -2934,7 +3047,10 @@ async function loadQueueLoras() {
     queueLoraEntries = entries;
     for (const entry of entries) {
       const selected = queueLoras.get(entry.id);
-      if (selected) renderQueueLoraPreset(selected.preset, entry);
+      if (selected) {
+        renderQueueLoraPreset(selected.preset, entry);
+        if (selected.version) selectTrainingVersion(selected.version, entry, selected.version.value);
+      }
     }
     renderQueueLoraChoices();
     queueLoraStatus.textContent = entries.length ? "" : "此目录没有可用的 LoRA。";
@@ -3039,7 +3155,16 @@ queueLoraAdd.addEventListener("click", () => {
   label.append("触发词预设", preset);
   renderQueueLoraPreset(preset, entry);
   row.append(title, slider, number, remove, label);
-  queueLoras.set(entry.id, {number, preset});
+  let version;
+  if (entry.versions) {
+    version = document.createElement("select");
+    selectTrainingVersion(version, entry);
+    const versionLabel = document.createElement("label");
+    versionLabel.className = "field queue-lora-version";
+    versionLabel.append("训练步数", version);
+    row.append(versionLabel);
+  }
+  queueLoras.set(entry.id, {number, preset, version});
   queueLoraRows.append(row);
   renderQueueLoraChoices();
 });
@@ -3541,9 +3666,10 @@ function saveTaskDraft(mode = queueMode.value) {
     if (!taskInputs.presets && queuePresetFields.includes(id)) continue;
     value[`field:${id}`] = get(id).value;
   }
-  for (const [id, {number, preset}] of queueLoras) {
+  for (const [id, {number, preset, version}] of queueLoras) {
     if (Number.isFinite(number.valueAsNumber)) value[`lora:${id}`] = number.valueAsNumber;
     if (preset?.value) value[`lora-preset:${id}`] = preset.value;
+    if (version?.value) value[`lora-version:${id}`] = version.value;
   }
   for (const [branch, settings] of taskControlnets) for (const field of ["type", "profile", "mode"]) value[`control:${branch}:${field}`] = settings[field].value;
   value["open:queue-lora"] = queueLora.open;
@@ -3699,6 +3825,9 @@ async function restoreTaskDraft(presetSelection) {
           entry.number.value = strength;
           entry.number.dispatchEvent(new Event("input", {bubbles: true}));
           restore(entry.preset, value[`lora-preset:${id}`] ?? "");
+          if (entry.version) selectTrainingVersion(
+            entry.version, queueLoraEntries.find(item => item.id === id), value[`lora-version:${id}`],
+          );
         } else notify(`已保存的 LoRA「${id}」不再可用，请重新选择。`, true);
       }
     }
@@ -3848,8 +3977,9 @@ get("queue-form").addEventListener("submit", async (event) => {
     ]));
   }
   if (!queueLora.hidden) {
-    const loras = [...queueLoras].map(([id, {number, preset}]) => ({
+    const loras = [...queueLoras].map(([id, {number, preset, version}]) => ({
       id, strength: number.valueAsNumber, ...(preset?.value ? {tag_preset: preset.value} : {}),
+      ...(version?.value ? {version: version.value} : {}),
     }));
     if (loras.some(({ strength }) => !(strength >= -100 && strength <= 100))) {
       queueLora.open = true;

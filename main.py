@@ -485,6 +485,8 @@ class ComfyUIBridge(Star):
                 workflow = workflow_loras(
                     workflow, family.parse_loras(rows, catalog), catalog, await lora_loader_files(self.service.client),
                 )
+            else:
+                workflow = await self.studio.with_configured_training_loras(workflow)
             return workflow, data
         if workflow.name == AIO_WORKFLOW:
             if set(anima_options) - {"denoise", "img2img"}:
@@ -525,6 +527,8 @@ class ComfyUIBridge(Star):
                 workflow = workflow_loras(
                     workflow, family.parse_loras(rows, catalog), catalog, await lora_loader_files(self.service.client),
                 )
+            else:
+                workflow = await self.studio.with_configured_training_loras(workflow)
             return workflow, None
         if anima_options and not anima:
             raise WorkflowError("此工作流不支持这些单次参数。详见 /comfy help gen。")

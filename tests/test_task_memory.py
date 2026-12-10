@@ -40,6 +40,7 @@ class TaskMemoryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await call(invalid)).status_code, 400)
 
             for fields in ({"featureOverrides": {}}, {"lora-preset:style": "轮廓"},
+                           {"lora-version:trained/moss/portrait": "portrait/portrait_000003000.safetensors"},
                            {"featureOverrides": {"role_ref_kv": True, "sampling.hires_pre": False}}):
                 data["value"].update(fields)
                 reply = await call(data)
@@ -58,7 +59,8 @@ class TaskMemoryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(json.loads(restored.body)["memory"][data["key"]], data["value"])
             self.assertEqual((await call({"key": "workflow:test", "value": {"field:queue-positive": "x" * 8001}})).status_code, 400)
             for invalid in ({"featureOverrides": {"role_ref_kv": 1}}, {"featureOverrides": []},
-                            {"lora-preset:style": True}, {"field:queue-command-text": "x" * 16001},
+                            {"lora-preset:style": True}, {"lora-version:trained/moss/portrait": 3000},
+                            {"field:queue-command-text": "x" * 16001},
                             {"field:queue-positive": "x" * 32001}):
                 self.assertEqual((await call({"key": data["key"], "value": invalid})).status_code, 400)
             self.assertEqual(json.loads((await call()).body)["memory"][data["key"]], data["value"])

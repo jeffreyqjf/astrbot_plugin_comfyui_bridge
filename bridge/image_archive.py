@@ -292,7 +292,7 @@ class ImageReviews:
 
     @staticmethod
     def pending_state(workflow):
-        return "real/unevaluate" if workflow_slug(workflow).startswith("krea2_") else "unevaluate"
+        return "real/unevaluate" if workflow_slug(workflow).startswith(("krea2_", "moss_image_")) else "unevaluate"
 
     @staticmethod
     def filename_prefix(workflow, job_id):

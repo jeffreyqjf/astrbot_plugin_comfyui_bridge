@@ -201,16 +201,24 @@ def krea_execution_features(workflow):
     return rows, {**workflow.task_branch_nodes, "reference": (REF_NODE[workflow.name],)}
 
 
-def krea_fields(workflow, graph, schemas):
-    fields = editable_fields(graph, schemas, v40=True, anima=False)
+def power_lora_fields(workflow, graph):
+    fields = {}
     for key, node in graph.items():
         if node["class_type"] != "Power Lora Loader (rgthree)":
             continue
         rows = [value for name, value in node["inputs"].items() if name.startswith("lora_")]
         fields[f"{key}.lora_stack"] = {
-            "title": node["_meta"]["title"], "name": "lora_stack", "node": key, "kind": "STRING",
+            "title": node.get("_meta", {}).get("title", "LoRA"), "name": "lora_stack",
+            "label": "LoRA 列表", "node": key, "kind": "STRING", "editor": "trained-lora-stack",
+            "workflow": workflow.name, "active": key in workflow.active, "category": "LoRA",
             "value": json.dumps(rows, ensure_ascii=False, indent=2), "multiline": True,
         }
+    return fields
+
+
+def krea_fields(workflow, graph, schemas):
+    fields = editable_fields(graph, schemas, v40=True, anima=False)
+    fields.update(power_lora_fields(workflow, graph))
     for identifier, field in list(fields.items()):
         node, name = field["node"], field["name"]
         if (node, name) in LAYOUT_ONLY or (node == REF_NODE[workflow.name] and name == "image"):
@@ -245,8 +253,12 @@ def save_power_loras(inputs, text):
     for row in rows:
         if (
             not isinstance(row, dict) or not {"lora", "on", "strength"} <= row.keys() <=
-            {"lora", "on", "strength", "strengthTwo"} or type(row["on"]) is not bool
+            {"lora", "on", "strength", "strengthTwo", "training_project"} or type(row["on"]) is not bool
             or not isinstance(row["lora"], str) or not row["lora"]
+            or ("training_project" in row and (
+                not isinstance(row["training_project"], str) or not row["training_project"].startswith("trained/")
+                or len(row["training_project"]) > 1024
+            ))
             or any(type(value) not in (float, int) or not isfinite(value) or not -100 <= value <= 100
                    for value in (row["strength"], row.get("strengthTwo", row["strength"])) if value is not None)
             or row["strength"] is None

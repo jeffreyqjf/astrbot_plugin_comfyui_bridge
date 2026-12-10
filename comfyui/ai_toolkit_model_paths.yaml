@@ -1,0 +1,3 @@
+ai_toolkit_loras:
+  base_path: "G:/ai-toolkit"
+  loras: "output"

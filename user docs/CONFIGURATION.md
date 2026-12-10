@@ -1,8 +1,19 @@
 # AstrBot ComfyUI Bridge 配置说明
 
-适用插件 v7.1.0。表中的工作流节点和参数以随包 API 图为基准。插件面板的全局配置、工作台里的工作流参数、QQ 会话设置是不同层级。在本机保存后以实际值为准。
+适用插件 v7.2.0。表中的工作流节点和参数以随包 API 图为基准。插件面板的全局配置、工作台里的工作流参数、QQ 会话设置是不同层级。在本机保存后以实际值为准。
 
 Krea 2 的分支、模型、蒙版、分辨率与保存设置见 [Krea 2 使用说明](KREA2.md)。
+
+## AI Toolkit 自训 LoRA
+
+默认扫描 `G:\ai-toolkit\output`。在 AstrBot 插件的「连接与权限」中可以修改训练输出目录，清空可关闭扫描。Krea 2（含 Moody）和 MOSS Image 根据权重记录的基础模型信息筛选项目。插件优先使用权重记录的真实训练步数，例如没有步数后缀的最终保存文件也可以显示为 6000 步。
+
+1. 将 [AI Toolkit 模型路径配置](../comfyui/ai_toolkit_model_paths.yaml) 的三行追加到 `G:\ComfyUI\extra_model_paths.yaml`，然后重启 ComfyUI。也可在启动参数中追加 `--extra-model-paths-config "<绝对路径>/ai_toolkit_model_paths.yaml"`。若训练输出目录不同，同步修改 YAML 中的目录。注册后，ComfyUI 直接读取训练权重。
+2. 在「LoRA 编号」选择 `krea2` 或 `MOSS`，点击自训项目，统一设置分类、默认权重、附带提示词、预览图和推荐版本。测试通过的步数可设为「推荐」，未设置时新加入的 LoRA 默认选最高步数。
+3. 在「新建任务 → LoRA」添加项目，选择本次训练步数。单次切换不会改变项目设置。任务草稿保留所选步数。带「未注册」标记的版本需先完成第 1 步。
+4. 要长期固定某个步数，在对应工作流配置的 LoRA 列表展开「选择自训版本」，选项目和步数，点击「应用」，再保存配置。固定到工作流的版本按文件名保存。
+
+MOSS Image 文生图使用 `moss_image_base_bf16.safetensors`、`qwen3.5_9b_int8_convrot.safetensors`、`flux2-vae.safetensors` 和 rgthree 的 Power LoRA Loader。可以在工作流配置中调整模型、分辨率和采样参数。
 
 ## 动作迁移和视频转深度
 
@@ -95,7 +106,7 @@ Krea 2 的分支、模型、蒙版、分辨率与保存设置见 [Krea 2 使用�
 
 H3 双采接续与 PH3 图像编辑使用 ComfyUI 已安装的 Toolbox，工作台中的素材项目和片段状态来自该实例。使用步骤见 [H3 双采与 PH3](H3_TOOLBOX.md)。
 
-AstrBot 画布和随包 API 使用相同的默认保存前缀。普通图片默认放在 `output/animes/unevaluate/SFW/`，Krea 2 放在 `output/real/unevaluate/SFW/`，普通视频放在 `output/videos/<工作流>/`。ComfyUI 画布直接运行时由保存节点添加序号，插件提交的图片任务还会在文件名中加入任务 ID，并按本次设置选择归档分类。Advanced Gemma V40 由 #501 保存最终图，启用后置放大时保存放大结果。
+AstrBot 画布和随包 API 使用相同的默认保存前缀。普通图片默认放在 `output/animes/unevaluate/SFW/`，Krea 2 和 MOSS Image 放在 `output/real/unevaluate/SFW/`，普通视频放在 `output/videos/<工作流>/`。ComfyUI 画布直接运行时由保存节点添加序号，插件提交的图片任务还会在文件名中加入任务 ID，并按本次设置选择归档分类。Advanced Gemma V40 由 #501 保存最终图，启用后置放大时保存放大结果。
 
 下表的 `#数字` 是 ComfyUI API 节点 ID，可在工作台按编号搜索。正向词、参考图和种子等入口由插件在提交时按映射填写。
 
