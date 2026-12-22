@@ -188,6 +188,9 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
                     [f"astrbot_bridge/fixture_{i}.png" for i in (1, 2, 3)],
                 )
                 self.assertEqual((job.state, job.image_count), ("completed", 1))
+                await service.thumbnail_worker
+                record = service.image_reviews._record(job.id)
+                self.assertTrue(service.image_reviews._thumbnail_path(record, 1).is_file())
                 item = service.image_reviews.pending(5)["jobs"][0]["images"][0]
                 expected_prompts = {"positive": ["fixture, entire positive prompt"], "negative": ["default negative"]}
                 self.assertEqual(service.image_reviews._record(job.id)["generation"]["prompts"], expected_prompts)

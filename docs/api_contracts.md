@@ -234,11 +234,11 @@ POST studio/model-links/open 仅注册到 AstrBot 面板，未加入独立远程
 
 studio/model-links 的 save 和导入模型行增加可选 note 字符串，最多 4000 字，允许空字符串覆盖为空，拒绝非字符串与 NUL。读取模型清单时覆盖对应卡片 note；导出模型行包含当前有效 note。旧版 version:1 文档不含 note 时保留已有简介，缺省沿用随包说明。字段为兼容扩展，接口路径和格式版本不变；链接、下载直链与实际模型文件不受影响。
 
-## 图集页码记忆（v3.18.0）
+## 工作台记忆（v7.5.0）
 
-GET studio/gallery-pages 返回当前登录身份的 `{pages:{context_key:page}}`。POST 接受 `{key,page}`，key 以 comfy-gallery-page: 开头且最长 4096 字，page 为 1..1000000 的整数，正文最多 8192 字节。未登录 401、非法／读取错误 400。记录按账号摘要隔离，使用 state_lock 和原子写入，保留最近 1000 个上下文并限制数据 5 MiB。前端成功加载有效页后写入，当前页未变不重复写入；保存失败保留本地记忆并提示。
+`GET studio/gallery-pages` 返回当前账号的 `pages`、`selections`、`ttl` 和 `remaining`。前两个字典保持原有类型，后两个字段分别为总有效期秒数、按页码键列出的剩余秒数。GET 不续期。页码库不可读时返回空页码并继续提供长期偏好。
 
-v3.25.0 扩展 `GET studio/gallery-pages`，新增 `selections` 字典。POST 支持 `{key,selection}`，key 为 `comfy-gallery-selection:<scope>`，scope 和 selection 按选图入口白名单校验。图集选择与旧页码记录共用原子保存文件。前端在用户切换图集时写入，打开时以当前账号记录和入口可用选项恢复。
+POST 接受 `{key,page}` 或 `{key,selection}`。页码键使用 `comfy-gallery-page:` 前缀，页码为 1–1000000 的整数，每账号最多 1000 个位置。选择键使用 `comfy-gallery-selection:` 前缀并按入口验证值。键不超过 4096 字符，正文上限 8192 字节。未登录返回 401，参数或写入错误返回 400。短时与长期写入独立，浏览器延后重试失败项。
 
 `GET studio` 的工作流能力新增可空的 `task_inputs.video_duration`。对象包含 `default`、`min`、`max`（秒），H3 v3 另有 `continuation`。简易 `POST studio/queue` 接受可选的数字 `video_duration`，超范围或图不支持时返回 400。普通 WAN／H3 简化版换算为模型帧数，分段图沿用配置和顺序重新构建，H3 v3 写入当前模式的时长滑块。覆盖仅应用于当次队列提交。
 

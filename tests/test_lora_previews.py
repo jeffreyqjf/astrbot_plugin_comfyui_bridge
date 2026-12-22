@@ -25,6 +25,25 @@ from bridge.workflows.workflow_store import workflow_from_profile
 
 
 class LoraPreviewTests(unittest.TestCase):
+    def test_restart_uses_cached_headers_and_digests_until_file_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            service = SimpleNamespace(config={"anima_workspace": directory}, data_dir=root)
+            path = root / "models/loras/custom/model.safetensors"
+            path.parent.mkdir(parents=True)
+            header = json.dumps({"lora_test": {}}).encode()
+            path.write_bytes(len(header).to_bytes(8, "little") + header)
+            expected = LoraSettings(service, "custom", "custom").lora_catalog()
+            restarted = LoraSettings(service, "custom", "custom")
+            with patch.object(restarted, "_hash_weights", side_effect=AssertionError("reread weights")), patch.object(
+                restarted, "_read_header", side_effect=AssertionError("reread header")
+            ):
+                self.assertEqual(restarted.lora_catalog(), expected)
+            path.write_bytes(path.read_bytes() + b"changed")
+            self.assertNotEqual(restarted.lora_catalog(), expected)
+            restarted.lora_index.write_bytes(b"broken")
+            self.assertEqual(LoraSettings(service, "custom", "custom").lora_catalog(), restarted.lora_catalog())
+
     def test_training_versions_share_settings_and_keep_explicit_step(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

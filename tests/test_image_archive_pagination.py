@@ -62,6 +62,23 @@ class ImageReviewPaginationTests(unittest.TestCase):
             "lora_name": lora["name"], "strength_model": lora["model"], "strength_clip": lora["clip"], **links,
         }}
 
+    def test_sql_pages_refresh_after_moves_and_preserve_ties(self):
+        source = self.review.root.parent / "original.png"
+        job = "c" * 32
+        self.review.remember(job, "owner", "current", "SFW", [source] * 52, [None] * 52)
+        state = "unevaluate"
+        with patch.object(self.review, "_flat_page", return_value=None):
+            original = [self.review.gallery("SFW", i, state=state) for i in (1, 2, 3)]
+        with patch.object(self.review, "_scan_gallery", side_effect=AssertionError("full scan")):
+            self.assertEqual([self.review.gallery("SFW", i, state=state) for i in (1, 2, 3)], original)
+            self.review.rate(job + ":1", "favourite")
+            changed = self.review.gallery("SFW", 1, state=state)
+            self.assertEqual(changed["total"], original[0]["total"] - 1)
+            self.assertNotIn(job + ":1", [item["id"] for item in changed["images"]])
+            self.assertFalse(self.review.gallery("SFW", 200, state=state)["images"])
+        with patch.object(self.review, "_flat_page", return_value=None):
+            self.assertEqual(changed, self.review.gallery("SFW", 1, state=state))
+
     def test_gallery_reuses_disk_index_and_refreshes_changed_files(self):
         def page():
             return self.review.gallery("SFW", 1, state="unevaluate")

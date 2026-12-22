@@ -1,82 +1,83 @@
-"""Disposable SQLite read index. Archive mutations always use the original files."""
+"""Incrementally synchronize gallery rows and paginate by creation time."""
 
 import json
+import os
 import sqlite3
-from contextlib import suppress
+
+from .file_index import FileIndex
 
 
-def file_version(stat):
-    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+def gallery_files(root, image_types, job_id):
+    """Use directory entry attributes on Windows. Delegate legacy layouts to the original scanner."""
+    pending = [root]
+    while pending:
+        parent = pending.pop()
+        if parent.resolve() != parent or job_id.fullmatch(parent.name):
+            raise OSError("Linked or legacy gallery directory")
+        with os.scandir(parent) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(parent / entry.name)
+                elif os.path.splitext(entry.name)[1].lower() in image_types:
+                    if not entry.is_file(follow_symlinks=False) or getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0):
+                        raise OSError("Linked or non-regular gallery entry")
+                    yield parent, entry.name
 
 
-class GalleryIndex:
-    """One connection per listing. Never hold a write transaction during a scan."""
-
+class GalleryIndex(FileIndex):
     def __init__(self, path):
-        self.path = path
-        self.db = None
-        self.pending = []
+        super().__init__(path)
         self.records = {}
         self.directories = {}
 
-    def __enter__(self):
+    def page(self, scope, candidates, describe, start, size, oldest):
+        """Update changed paths only, then read one ordered window of lightweight rows."""
+        self.open()
+        db = self.db
+        if db is None:
+            return None
         try:
-            self.db = sqlite3.connect(self.path, timeout=0.05)
-            # Bound disk use even when files are frequently renamed outside the plugin.
-            page_size = self.db.execute("PRAGMA page_size").fetchone()[0]
-            self.db.execute(f"PRAGMA max_page_count={512 * 1024**2 // page_size}")
-            self.db.execute(
-                "CREATE TABLE IF NOT EXISTS gallery_v1 ("
-                "path TEXT PRIMARY KEY, version TEXT NOT NULL, payload BLOB NOT NULL)"
-            )
-            self.db.execute("BEGIN")
-        except sqlite3.Error:
-            self._close()
-        return self
-
-    def _close(self):
-        if self.db is not None:
-            with suppress(sqlite3.Error):
-                self.db.close()
-            self.db = None
-
-    def __exit__(self, exc_type, exc, tb):
-        if exc_type is None:
+            db.execute("CREATE TABLE IF NOT EXISTS gallery_rows (scope TEXT, path TEXT, version TEXT, "
+                       "created REAL, identity TEXT, item TEXT, PRIMARY KEY(scope, path))")
+            db.execute("CREATE INDEX IF NOT EXISTS gallery_newest ON gallery_rows(scope, created DESC, identity)")
+            db.execute("CREATE INDEX IF NOT EXISTS gallery_oldest ON gallery_rows(scope, created, identity)")
+            db.commit()
+            previous = dict(db.execute("SELECT path, version FROM gallery_rows WHERE scope=?", (scope,)))
+            updates = []
+            db.execute("BEGIN")
+            for path, (version, source) in candidates.items():
+                if previous.pop(path, None) == version:
+                    continue
+                item = describe(source)
+                if item is None or self.db is None:
+                    return None
+                created = item.get("created", item.get("file_modified"))
+                updates.append((scope, path, version, created, item["id"], json.dumps(item)))
             self._flush()
-        self._close()
-
-    def _flush(self):
-        if self.db is None or not self.pending:
-            return
-        try:
-            self.db.commit()
-            with self.db:
-                self.db.executemany("INSERT OR REPLACE INTO gallery_v1 VALUES (?, ?, ?)", self.pending)
-            self.db.execute("BEGIN")
-        except sqlite3.Error:
+            if self.db is None:
+                return None
+            db.commit()
+            with db:
+                if previous:
+                    db.executemany("DELETE FROM gallery_rows WHERE scope=? AND path=?",
+                                   ((scope, path) for path in previous))
+                if updates:
+                    db.executemany("INSERT OR REPLACE INTO gallery_rows VALUES (?,?,?,?,?,?)", updates)
+                order = "created, identity" if oldest else "created DESC, identity"
+                rows = db.execute(f"SELECT item FROM gallery_rows WHERE scope=? ORDER BY {order} LIMIT ? OFFSET ?",
+                                  (scope, size, start)).fetchall()
+                items = [json.loads(row[0]) for row in rows]
+                if len(items) != min(size, max(0, len(candidates) - start)):
+                    return None
+                for item in items:
+                    if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+                        return None
+                    if item["id"].startswith("manual:"):
+                        if "file_modified" not in item:
+                            return None
+                    elif not {"name", "created", "index"} <= item.keys():
+                        return None
+                return items
+        except (sqlite3.Error, ValueError, TypeError, OverflowError):
             self._close()
-        self.pending.clear()
-
-    def read(self, path, stat, load):
-        if self.db is None:
-            return load()
-        key = str(path), str(file_version(stat))
-        try:
-            row = self.db.execute("SELECT payload FROM gallery_v1 WHERE path=? AND version=?", key).fetchone()
-        except (sqlite3.Error, UnicodeError):
-            self._close()
-            return load()
-        if row:
-            with suppress(ValueError, TypeError, RecursionError):
-                value = json.loads(row[0])
-                if isinstance(value, dict):
-                    return value
-        value = load()
-        if value is not None:
-            with suppress(ValueError, TypeError, RecursionError):
-                raw = json.dumps(value, separators=(",", ":")).encode()
-                if len(raw) <= 256 * 1024:
-                    self.pending.append((*key, raw))
-                    if len(self.pending) >= 128:
-                        self._flush()
-        return value
+            return None

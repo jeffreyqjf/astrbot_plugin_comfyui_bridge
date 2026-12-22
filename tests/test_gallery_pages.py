@@ -4,10 +4,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from astrbot.api.web import PluginRequest, bind_request_context
 from starlette.requests import Request
 
+from bridge.studio.page_memory import PAGE_TTL
 from bridge.studio.studio_settings import StudioSettings
 
 
@@ -48,3 +50,16 @@ class GalleryPageTests(unittest.IsolatedAsyncioTestCase):
             saved = json.loads((await call()).body)
             self.assertEqual(saved["pages"], {key: 3})
             self.assertEqual(saved["selections"], {item["key"]: item["selection"] for item in (selection, other, order, {**group, "selection": ""})})
+            self.assertTrue(0 < saved["remaining"][key] <= PAGE_TTL)
+            profile = next((Path(folder) / "gallery_pages").glob("*.json"))
+            self.assertNotIn(key, json.loads(profile.read_bytes()))
+            profile.write_text(json.dumps({**saved["selections"], key: 99}), encoding="utf8")
+            with patch("bridge.studio.page_memory.time.time", return_value=4102444800):
+                expired = json.loads((await call()).body)
+                self.assertEqual(expired["pages"], {})
+                self.assertEqual(expired["selections"], saved["selections"])
+                await call({"key": key, "page": 5}, method="POST")
+            with patch("bridge.studio.page_memory.time.time", return_value=4102444800 + PAGE_TTL - 1):
+                self.assertEqual(json.loads((await call()).body)["remaining"][key], 1)
+            with patch("bridge.studio.page_memory.time.time", return_value=4102444800 + PAGE_TTL):
+                self.assertEqual(json.loads((await call()).body)["pages"], {})

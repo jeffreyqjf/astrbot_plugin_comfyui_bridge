@@ -54,3 +54,22 @@ allowControls = true;
 memory.restoreGallerySelection("reference", select, "images/favourite");
 assert.equal(select.value, "controls/pass", "temporary fallback keeps the remembered selection");
 console.log("PASS: page memory and per-entry gallery selection, including unavailable options and disabled storage");
+
+const realNow = Date.now;
+let now = 100000;
+Date.now = () => now;
+try {
+  memory = await import(moduleUrl + "#expiry");
+  await memory.initializePageMemory({
+    apiGet: async () => ({pages:{[favourite]: 9}, remaining:{[favourite]: 2}, ttl: 1800,
+      selections:{[selection.key]: selection.selection}}),
+    apiPost: async () => {},
+  });
+  assert.equal(memory.readPage(favourite), 9);
+  now += 2000;
+  assert.equal(memory.readPage(favourite), 1, "reloading does not extend the server deadline");
+  memory.savePage(favourite, 5);
+  now += 1800000;
+  assert.equal(memory.readPage(favourite), 1);
+  assert.equal(memory.readGallerySelection("reference"), "controls/pass");
+} finally { Date.now = realNow; }

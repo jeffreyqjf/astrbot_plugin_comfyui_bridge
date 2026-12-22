@@ -21,7 +21,8 @@ from PIL import Image, ImageOps
 
 from .client import image_suffix, output_refs, video_suffix
 from .controlnet_archive import ASSET_ID, CONTROL_TOKEN
-from .gallery_index import GalleryIndex, file_version
+from .file_index import file_version
+from .gallery_index import GalleryIndex, gallery_files
 from .image_metadata import (
     embed_image_metadata,
     generation_prompts,
@@ -1286,7 +1287,7 @@ class ImageReviews:
         item["generation"] = info
         return item
 
-    def _legacy_metadata(self, record):
+    def _legacy_metadata(self, record, listing=None):
         if "generation" in record:
             return None
         job_id = record["id"]
@@ -1294,14 +1295,26 @@ class ImageReviews:
             path = self.metadata_dir / f"{job_id}.json"
             if not JOB_ID.fullmatch(job_id) or path.is_symlink():
                 return None
-            stamp = path.stat().st_mtime_ns
+            stat = path.stat()
+            stamp = file_version(stat)
             cached = self.legacy_metadata.get(job_id)
             if cached and cached[0] == stamp:
                 self.legacy_metadata.move_to_end(job_id)
                 return cached[1]
-            data = self._read_trace(path)
+            trace = (listing.read(path, stat, lambda: self._trace_summary(path))
+                     if listing is not None else self._trace_summary(path))
         except (OSError, ValueError, RecursionError):
             return None
+        if trace is None:
+            return None
+        self.legacy_metadata[job_id] = (stamp, trace)
+        self.legacy_metadata.move_to_end(job_id)
+        if len(self.legacy_metadata) > 1024:
+            self.legacy_metadata.popitem(last=False)
+        return trace
+
+    def _trace_summary(self, path):
+        data = self._read_trace(path)
         if not isinstance(data, dict):
             return None
         trace = {"preset": data.get("preset"), "seed": data.get("seed")}
@@ -1315,10 +1328,6 @@ class ImageReviews:
                 trace["loras"] = [loras[ref["output_node"]] for ref in refs]
             except (KeyError, TypeError, AttributeError, RecursionError):
                 pass
-        self.legacy_metadata[job_id] = (stamp, trace)
-        self.legacy_metadata.move_to_end(job_id)
-        if len(self.legacy_metadata) > 1024:
-            self.legacy_metadata.popitem(last=False)
         return trace
 
     def _verified_image_path(self, record, index, state):
@@ -1715,7 +1724,7 @@ class ImageReviews:
         expose_sources = include_sources and not group_sources
         entries = []
         for record in self._records(state, rating, listing=listing):
-            legacy = self._legacy_metadata(record) if filters else None
+            legacy = self._legacy_metadata(record, listing) if filters else None
             for index, path in self._files(record, state, rating, listing=listing):
                 if not expose_sources and path.relative_to(root).as_posix() in hidden:
                     continue
@@ -1825,16 +1834,96 @@ class ImageReviews:
             ids.insert(ids.index(anchor) + (placement == "after"), identity)
             self._write_order(path, "custom", ids)
 
+    def _flat_page(self, state, rating, start, size, oldest):
+        """Fast path for ordinary flat archives. Leave legacy and recovery rules to the full scan."""
+        root = self._path(state)
+        candidates = {}
+        versions = {}
+        try:
+            for parent, name in gallery_files(root, IMAGE_TYPES, JOB_ID):
+                relative = parent.relative_to(root)
+                key = (relative / name).as_posix()
+                match = FLAT_IMAGE.fullmatch(name)
+                if not match:
+                    path = parent / name
+                    stat = path.lstat()
+                    if not S_ISREG(stat.st_mode) or getattr(stat, "st_reparse_tag", 0):
+                        return None
+                    if UNSAFE_MANUAL_PATH.search(key):
+                        continue
+                    item = self._manual_item(state, relative / name, stat)
+                    if not rating or item["rating"] == rating:
+                        candidates[key] = str(file_version(stat)), (None, item, (path, stat))
+                    continue
+                if (len(relative.parts) not in (1, 2) or relative.parts[0] not in REVIEW_RATINGS
+                        or (state in PENDING_STATES and name.endswith("_.png"))):
+                    return None
+                if rating and relative.parts[0] != rating:
+                    continue
+                job = match[1]
+                if not JOB_ID.fullmatch(job):
+                    return None
+                if job not in versions:
+                    versions[job] = str(file_version((self.index / job[:2] / f"{job}.json").stat()))
+                candidates[key] = versions[job], (job, name, relative.as_posix())
+        except OSError:
+            return None
+        if len(candidates) < 48:
+            return None
+
+        with GalleryIndex(self.gallery_db) as listing:
+            def describe(source):
+                job, name, directory = source
+                if job is None:
+                    _, item, (path, stat) = source
+                    item.update(self._manual_generation(path, stat, listing))
+                    if path not in self.embedded_metadata:
+                        return None
+                    return item
+                record = self._listing_record(job, listing)
+                if (not record or record.get("layout") != "flat" or record.get("id") != job
+                        or name not in record["files"] or self._image_directory(record, name) != directory):
+                    return None
+                return self._item(record, record["files"].index(name) + 1, include_generation=False)
+
+            scope = json.dumps([str(root), rating or ""])
+            items = listing.page(scope, candidates, describe, start, size, oldest)
+            if items is None:
+                return None
+            rows = []
+            for item in items:
+                if item["id"].startswith("manual:"):
+                    rows.append((item.get("created", item["file_modified"]), item, None))
+                    continue
+                job = item["id"].split(":")[0]
+                if job not in versions:
+                    return None
+                record = self._listing_record(job, listing)
+                index = item["index"]
+                if (not record or type(index) is not int or not 1 <= index <= len(record["files"])
+                        or record["files"][index - 1] != item["name"] or item["id"] != f"{job}:{index}"):
+                    return None
+                rows.append((item["created"], item, record))
+            return rows, len(candidates)
+
     def gallery(self, rating, page, size=24, *, state="favourite", filters=None, lora_match="any",
                 include_sources=False, group_sources=False, sort=None):
         with self.lock:
             start = (page - 1) * size
-            entries, hidden = self._gallery_entries(state, rating, filters, lora_match, include_sources, group_sources)
-            order = self._gallery_order(state, self._order_path(state))[1] if sort == "custom" else ()
-            self._sort_entries(entries, oldest=sort == "oldest" or (sort == "custom" and state in PENDING_STATES), order=order)
+            window = None
+            if not filters and sort != "custom" and state not in HD_STATES:
+                window = self._flat_page(state, rating, start, size, sort == "oldest")
+            if window is None:
+                entries, hidden = self._gallery_entries(state, rating, filters, lora_match, include_sources, group_sources)
+                order = self._gallery_order(state, self._order_path(state))[1] if sort == "custom" else ()
+                self._sort_entries(entries, oldest=sort == "oldest" or (sort == "custom" and state in PENDING_STATES), order=order)
+                window = entries[start:start + size], len(entries)
+            else:
+                hidden = set()
+            page_entries, total = window
             page_metadata = {}
             rows = []
-            for _, item, record in entries[start:start + size]:
+            for _, item, record in page_entries:
                 if record and not filters:
                     job_id = record["id"]
                     if job_id not in page_metadata:
@@ -1881,8 +1970,8 @@ class ImageReviews:
                                 except (OSError, ValueError, Image.DecompressionBombError):
                                     pass
             result = {
-                "images": rows, "has_more": len(entries) > start + size,
-                "total": len(entries), "page": page, "page_size": size,
+                "images": rows, "has_more": total > start + size,
+                "total": total, "page": page, "page_size": size,
             }
             if sort == "custom":
                 end = start + size
@@ -1898,7 +1987,7 @@ class ImageReviews:
             root = self._path(state)
             facets = {key: {} for key in IMAGE_FILTERS}
             for record in self._records(state, rating, listing=listing):
-                legacy = self._legacy_metadata(record)
+                legacy = self._legacy_metadata(record, listing)
                 for index, path in self._files(record, state, rating, listing=listing):
                     if not include_sources and path.relative_to(root).as_posix() in hidden:
                         continue
@@ -2214,6 +2303,17 @@ class ImageReviews:
                 return path, True
         except (OSError, ValueError, Image.DecompressionBombError):
             return None, False
+
+    def warm_thumbnail(self, job_id, state, index):
+        with self.lock:
+            record = self._record(job_id)
+            if not record or not (1 <= index <= len(record["files"])):
+                return
+            name = record["files"][index - 1]
+            if name:
+                source = self._path(f"{state}/{self._image_directory(record, name)}/{name}")
+                if source.is_file():
+                    self._thumbnail(record, index, source)
 
     def generate_gallery_thumbnails(self, state="favourite"):
         with self.lock:

@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import subprocess
 import sys
 import uuid
@@ -223,6 +224,7 @@ from .image_task_copy import ImageTaskCopy
 from .input_library import InputLibrary, InputUnavailable
 from .job_details import describe_configuration
 from .mask_image import apply_mask, reference_body_limit
+from .page_memory import PAGE_TTL, page_memory
 from .prompt_library import PromptLibrary
 from .regional_presets import RegionalPresets
 
@@ -540,7 +542,7 @@ class StudioSettings:
         if not request.username:
             return error_response("请登录 AstrBot 面板。", status_code=401)
         try:
-            import hashlib
+            ttl = 60 * number(getattr(self.service, "config", {}), "page_memory_minutes", PAGE_TTL // 60, 1, 1440)
             owner = hashlib.sha256(str(request.username).encode()).hexdigest()
             path = self.service.data_dir / "gallery_pages" / f"{owner}.json"
             if path.resolve() != path.absolute():
@@ -553,12 +555,16 @@ class StudioSettings:
                 data = json.loads(path.read_bytes())
                 if not isinstance(data, dict):
                     raise WorkflowError("图集记忆格式无效。")
-                return data
+                return {key: value for key, value in data.items() if key.startswith("comfy-gallery-selection:")}
+
             if request.method == "GET":
                 saved = await asyncio.to_thread(read)
+                try:
+                    pages, remaining = await asyncio.to_thread(page_memory, self.service.data_dir, owner, ttl=ttl)
+                except (sqlite3.Error, OSError, ValueError):
+                    pages, remaining = {}, {}
                 return json_response({
-                    "pages": {key: value for key, value in saved.items() if key.startswith("comfy-gallery-page:")},
-                    "selections": {key: value for key, value in saved.items() if key.startswith("comfy-gallery-selection:")},
+                    "pages": pages, "selections": saved, "remaining": remaining, "ttl": ttl,
                 })
             body = await request.body()
             if len(body) > 8192:
@@ -590,25 +596,18 @@ class StudioSettings:
                 value = data.get("page")
                 if not key.startswith("comfy-gallery-page:") or type(value) is not int or not 1 <= value <= 1000000:
                     raise WorkflowError("页码记忆参数无效。")
+                await asyncio.to_thread(page_memory, self.service.data_dir, owner, key, value, ttl=ttl)
+                return json_response({})
             async with self.service.state_lock:
                 saved = await asyncio.to_thread(read)
-                saved.pop(key, None)
                 saved[key] = value
-                pages = [key for key in saved if key.startswith("comfy-gallery-page:")]
-                for old_key in pages[:-1000]:
-                    del saved[old_key]
                 raw = profile_bytes(saved)
-                for oldest_page in pages[-1000:]:
-                    if len(raw) <= 5 * 1024**2:
-                        break
-                    del saved[oldest_page]
-                    raw = profile_bytes(saved)
                 if len(raw) > 5 * 1024**2:
                     raise WorkflowError("图集记忆数据过大。")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 await asyncio.to_thread(atomic_write, path, raw)
             return json_response({})
-        except (OSError, ValueError, AttributeError) as exc:
+        except (OSError, ValueError, AttributeError, sqlite3.Error) as exc:
             return error_response(str(exc), status_code=400)
 
     async def model_catalog(self):

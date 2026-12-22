@@ -12,7 +12,7 @@ import { inPresetGroup, mountJobDetails, mountPresetRecommendations, mountPreset
 import { mountImageTaskCopy } from "./image_task_copy.js";
 import { mountReverseHistory } from "./reverse_history.js";
 import { mountModelCatalog } from "./model_catalog.js";
-import { initializePageMemory, readGallerySelection, saveGallerySelection } from "./page_memory.js";
+import { initializePageMemory, pageKey, readPage, savePage, readGallerySelection, saveGallerySelection } from "./page_memory.js";
 import { createTaskMemory } from "./task_memory.js";
 
 const remote = !window.AstrBotPluginView;
@@ -2659,6 +2659,7 @@ function renderQueueJobs(id, jobs, empty) {
 
 const activeQueueJob = job => job.state === "queued" || job.state === "running";
 const activeQueuePageSize = 6;
+const activeQueueKey = pageKey("active-queue");
 let activeQueuePage = 1;
 
 function renderActiveQueue() {
@@ -2672,8 +2673,8 @@ function renderActiveQueue() {
   get("queue-active-prev").disabled = activeQueuePage === 1;
   get("queue-active-next").disabled = activeQueuePage === pages;
 }
-get("queue-active-prev").onclick = () => { activeQueuePage--; renderActiveQueue(); };
-get("queue-active-next").onclick = () => { activeQueuePage++; renderActiveQueue(); };
+get("queue-active-prev").onclick = () => { activeQueuePage--; renderActiveQueue(); savePage(activeQueueKey, activeQueuePage); };
+get("queue-active-next").onclick = () => { activeQueuePage++; renderActiveQueue(); savePage(activeQueueKey, activeQueuePage); };
 function renderRecentQueue() {
   if (!get("queue-recent-disclosure").open) return;
   renderQueueJobs("queue-recent", queueJobs.filter(job => !activeQueueJob(job)).reverse().slice(0, 30), "暂无最近任务。");
@@ -4033,6 +4034,7 @@ function openCreateTask() {
 
 function openQueue() {
   if (!studio || loading || get("save").disabled || !get("queue").hidden) return;
+  activeQueuePage = readPage(activeQueueKey);
   showPanel("queue", get("open-queue"));
   if (matchMedia("(max-width: 710px)").matches) {
     get("queue-top").scrollIntoView({block: "start", behavior: "instant"});

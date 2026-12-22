@@ -59,6 +59,7 @@
     "description": "媒体回传与归档",
     "type": "object",
     "items": {
+      "page_memory_minutes": {"description": "工作台页码短时记忆（分钟）", "type": "int", "default": 30, "hint": "范围 1–1440。每个浏览位置单独计时，过期后重新打开回到第 1 页。不会清除图集选择、排序、预设或任务草稿。"},
       "review_task_limit": {"description": "网页同时显示的待评价任务数", "type": "int", "default": 5, "hint": "范围 1–50。一个任务的图片全部评价后，下一项待评价任务会补位。", "slider": {"min": 1, "max": 50, "step": 1}},
       "favorites_directory": {"description": "旧版归档与视频收藏文件夹路径", "type": "string", "default": "", "hint": "填写 AstrBot 所在电脑的完整路径。留空使用 ComfyUI 的 output/Favorites，远程或本机输出目录不可用时用插件的 outputs/Favorites。修改后重载插件。"},
       "max_images": {"description": "单任务最多回传图片数", "type": "int", "default": 4, "hint": "范围 1–16，不改变 batch_size；超出部分可在待评价页面查看。"},

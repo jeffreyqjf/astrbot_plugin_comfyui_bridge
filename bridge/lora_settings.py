@@ -11,6 +11,7 @@ from weakref import WeakValueDictionary
 
 from astrbot.api.web import error_response, json_response, request
 
+from .file_index import FileIndex
 from .image_archive import MANUAL_ID
 from .trained_loras import DEFAULT_TRAINING_OUTPUT, TrainingOutputs
 from .workflows.workflow import WorkflowError
@@ -64,6 +65,7 @@ class LoraSettings:
         filename = "lora_order.json" if family == "anima" else f"lora_order_{family}.json"
         self.lora_order_path = service.data_dir / filename
         self.lora_lock = Lock()
+        self.lora_index = service.data_dir / "lora_index.sqlite3"
         self.lora_hashes = {}
         self.lora_headers = {}
         self.lora_versions = {}
@@ -203,19 +205,25 @@ class LoraSettings:
         stat = path.stat()
         return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
-    def _lora_sha256(self, path, version):
+    def _lora_sha256(self, path, version, index):
         cached = self.lora_hashes.get(path)
         if cached is not None and cached[0] == version:
             return cached[1]
+        row = index.read_version(f"digest:{path}", version, lambda: {"sha256": self._hash_weights(path, version)})
+        sha256 = row.get("sha256")
+        if not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+            sha256 = self._hash_weights(path, version)
+        self.lora_hashes[path] = (version, sha256)
+        return sha256
+
+    def _hash_weights(self, path, version):
         digest = hashlib.sha256()
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
         if self._lora_file_version(path) != version:
             raise OSError("LoRA 文件在计算哈希时发生变化。")
-        sha256 = digest.hexdigest()
-        self.lora_hashes[path] = (version, sha256)
-        return sha256
+        return digest.hexdigest()
 
     @staticmethod
     def _default_category(relative, metadata):
@@ -230,10 +238,16 @@ class LoraSettings:
             return "C"
         return "O"
 
-    def _lora_metadata(self, path, version):
+    def _lora_metadata(self, path, version, index):
         cached = self.lora_headers.get(path)
         if cached is not None and cached[0] == version:
             return cached[1]
+        meta = index.read_version(path, version, lambda: self._read_header(path))
+        self.lora_headers[path] = (version, meta)
+        return meta
+
+    @staticmethod
+    def _read_header(path):
         with path.open("rb") as stream:
             size = int.from_bytes(stream.read(8), "little")
             if not 0 < size <= 16 * 1024 * 1024:
@@ -247,10 +261,15 @@ class LoraSettings:
             meta = {key: source.get(key, "") for key in (
                 "modelspec.title", "modelspec.trigger_phrase", "modelspec.architecture", "ss_base_model_version",
             )}
-        self.lora_headers[path] = (version, meta)
         return meta
 
-    def _load_lora_catalog(self, *, hash_files=True, cached_hashes=False, candidates=None):
+    def _load_lora_catalog(self, *, hash_files=True, cached_hashes=False, candidates=None, index=None):
+        if index is not None:
+            return self._scan_catalog(hash_files, cached_hashes, candidates, index)
+        with FileIndex(self.lora_index) as index:
+            return self._scan_catalog(hash_files, cached_hashes, candidates, index)
+
+    def _scan_catalog(self, hash_files, cached_hashes, candidates, index):
         saved = self._read_lora_file()
         order, legacy, tags, categories, strengths = self._lora_settings(saved)
         previews = self._previews(saved)
@@ -267,7 +286,7 @@ class LoraSettings:
                     continue
                 version = self._lora_file_version(resolved)
                 scanned.add(resolved)
-                meta = self._lora_metadata(resolved, version)
+                meta = self._lora_metadata(resolved, version, index)
             except (OSError, ValueError):
                 continue
             if meta is None:
@@ -300,7 +319,7 @@ class LoraSettings:
             try:
                 cached = self.lora_hashes.get(resolved)
                 if hash_files is True or isinstance(hash_files, set) and key in hash_files:
-                    sha256 = self._lora_sha256(resolved, version)
+                    sha256 = self._lora_sha256(resolved, version, index)
                 else:
                     sha256 = cached[1] if cached_hashes and cached and cached[0] == version else ""
             except OSError:
@@ -374,9 +393,9 @@ class LoraSettings:
             return self._decorate_catalog(catalog, {})
 
     def generation_catalog(self, loras, sweep=False, *, task_only=False):
-        with self.lora_lock:
+        with self.lora_lock, FileIndex(self.lora_index) as index:
             candidates = {}
-            catalog, _, legacy, tags, _, _ = self._load_lora_catalog(hash_files=False, candidates=candidates)
+            catalog, _, legacy, tags, _, _ = self._load_lora_catalog(hash_files=False, candidates=candidates, index=index)
             rows = self.parse_loras(loras, self._decorate_catalog(catalog, {}), task_only=task_only)
             selected = {row["id"] for row in rows}
             if sweep and not any(catalog[key]["category"] == "C" for key in selected):
@@ -391,7 +410,7 @@ class LoraSettings:
                     continue
                 path, version = candidates[key]
                 try:
-                    digest = self._lora_sha256(path, version)
+                    digest = self._lora_sha256(path, version, index)
                 except OSError as exc:
                     raise WorkflowError(f"LoRA 文件不可用或已变更，请刷新后重试 {key}") from exc
                 entry["sha256"] = digest

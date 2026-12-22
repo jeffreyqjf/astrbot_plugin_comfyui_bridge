@@ -7,6 +7,7 @@ import re
 import secrets
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -170,6 +171,8 @@ class ComfyService:
         self.workflows, self.errors, self.selections, self.jobs = {}, {}, {}, {}
         self.ready = False
         self.closed = False
+        self.thumbnail_queue = deque(maxlen=64)
+        self.thumbnail_worker = None
         self.caption_pending = 0
         self.last_cleanup = 0
 
@@ -1246,11 +1249,24 @@ class ComfyService:
                 **({"controlnets": [controlnets] * len(refs)} if controlnets else {}),
             },
         )
+        if not self.closed:
+            state = self.image_reviews.pending_state(job.workflow)
+            self.thumbnail_queue.extend((job.id, state, i) for i in range(1, len(refs) + 1))
+            if self.thumbnail_worker is None or self.thumbnail_worker.done():
+                self.thumbnail_worker = asyncio.create_task(self._warm_thumbnails())
         missing = [index for index, key in enumerate(output_nodes, 1) if key not in portable]
         if missing or skipped:
             logger.warning("Could not embed generation metadata for %s, image(s) %s", job.short_id, sorted(missing + (skipped or [])))
             if not job.error:
                 job.error = "部分图片未能嵌入生成详情，原图及图集记录已保留。"
+
+    async def _warm_thumbnails(self):
+        while self.thumbnail_queue and not self.closed:
+            job_id, state, index = self.thumbnail_queue.popleft()
+            try:
+                await asyncio.to_thread(self.image_reviews.warm_thumbnail, job_id, state, index)
+            except (OSError, ValueError, KeyError, IndexError, Image.DecompressionBombError) as exc:
+                logger.debug("Could not precompute preview for %s: %s", job_id, exc)
 
     def delivery_path(self, job, index):
         if not job.kind.endswith("video") and self.image_reviews.local_output is not None:
@@ -1366,4 +1382,7 @@ class ComfyService:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        self.thumbnail_queue.clear()
+        if self.thumbnail_worker is not None:
+            await asyncio.gather(self.thumbnail_worker, return_exceptions=True)
         await self.client.close()
