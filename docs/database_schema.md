@@ -1,5 +1,9 @@
 # 持久数据结构
 
+## v7.7.0 工作台持久记录
+
+`workbench.sqlite3` 的 `records(kind,owner,id,created,detail,retry)` 保存工作台已结束任务和图片回收单。owner 是带 studio 前缀的账号摘要。按账号与类型分页，单页 20 条。仅支持重试的失败任务存储请求正文，可能含原始上传素材。历史与回收站无定时清理，手动移除。旧任务不推断归属。回收原图在输出根目录的 `.astrbot-trash/<随机ID>`，先保存文件和清单再移除原路径。恢复校验来源、内容和目标冲突。完整执行图和图集归档 JSON 仍沿用原路径。
+
 ## 图集读取索引（v7.4.2）
 
 `bridge/gallery_index.py` 使用 Python 标准库 SQLite，在插件数据目录创建 `gallery_index.sqlite3`。表 `gallery_v1` 以文件路径 `path` 为主键，`version` 记录设备、文件标识、大小及纳秒级修改和状态时间，`payload` 保存任务归档 JSON 或手动图片的生成摘要。该文件可能包含本地路径和生成信息，按插件私有数据保管。

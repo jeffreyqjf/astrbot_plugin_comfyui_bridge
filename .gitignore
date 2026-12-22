@@ -2,6 +2,8 @@ __pycache__/
 .ruff_cache/
 *.pyc
 tests/*
+!tests/test_workbench_records.py
+!tests/test_workbench_tools.mjs
 !tests/test_queue_scope.py
 !tests/test_queue_ui.mjs
 !tests/test_image_archive_pagination.py

@@ -43,6 +43,7 @@ def register_workbench_routes(plugin, context, plugin_name):
     shared("studio/presets/import", post=studio.preview_preset_import)
     shared("studio/prompt-tags", get=studio.prompt_tags)
     shared("studio/prompt-tags/preview", get=studio.prompt_preview)
+    shared("studio/records", get=studio.records, post=studio.records)
     shared("studio/queue", get=studio.queue, post=studio.add_jobs)
     shared("studio/queue/video-source", post=studio.upload_video_source)
     shared("studio/queue/details", get=studio.queue_details)

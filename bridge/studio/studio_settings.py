@@ -48,6 +48,7 @@ from ..service import (
     GENERATION_TIMEOUT_MIN,
     IMAGE_TIMEOUT_MAX,
     VIDEO_TIMEOUT_MAX,
+    Job,
     number,
 )
 from ..workflows.anima_aio import (
@@ -2020,7 +2021,7 @@ class StudioSettings:
             return error_response(str(exc), status_code=400)
 
     async def _queue_lora_variants(self, workflow, loras, sweep, count, controls, *, step_sweep=None,
-                                   has_reference=False, regional=None):
+                                   has_reference=False, regional=None, selections=None):
         if workflow.sweep_lora_family is None:
             raise WorkflowError("此工作流未配置 LoRA 目录。")
         family = await self.lora_catalog_for(workflow.sweep_lora_family)
@@ -2053,6 +2054,8 @@ class StudioSettings:
         else:
             variants = [rows]
         self.service.check_queue_capacity(workflow.name, count * len(variants))
+        if selections is not None:
+            selections.extend(variants)
         if workflow.name == ANIMA_WORKFLOW:
             base = await self.anima.for_generation(workflow, {"loras": [], **(regional or {})}, has_reference, {}, controlnets=controls)
             return await self.anima.apply_lora_variants(base, variants, catalog)
@@ -2092,18 +2095,64 @@ class StudioSettings:
             media_view(row["file"])
         return selected
 
-    async def add_jobs(self):
+    async def records(self):
+        if not request.username:
+            return error_response("请先登录", status_code=401)
+        owner = f"studio:{request.username}"
+        reviews = self.service.image_reviews
+        records = reviews.records
+        try:
+            if request.method == "GET":
+                kind = request.query.get("kind")
+                if kind == "diagnostics":
+                    return json_response(await asyncio.to_thread(records.diagnostics, reviews),
+                                         headers={"Cache-Control": "no-store"})
+                if kind not in ("history", "trash"):
+                    raise ValueError("记录类型无效")
+                page = int(request.query.get("page", "1"))
+                return json_response(await asyncio.to_thread(records.listing, kind, owner, page),
+                                     headers={"Cache-Control": "no-store"})
+            data = json.loads(await request.body())
+            identity, action = data.get("id"), data.get("action")
+            if action in ("restore", "purge"):
+                await asyncio.to_thread(reviews.trash_action, owner, identity, action == "restore")
+            elif action == "retry":
+                _, body = await asyncio.to_thread(records.get, "history", owner, identity)
+                if not body:
+                    raise ValueError("该记录不支持直接重试")
+                return await self.add_jobs(retry_body=body)
+            elif action == "forget":
+                await asyncio.to_thread(records.get, "history", owner, identity)
+                await asyncio.to_thread(records.forget, "history", owner, identity)
+            else:
+                raise ValueError("操作无效")
+            return json_response({})
+        except (ValueError, OSError, KeyError, AttributeError, sqlite3.Error) as exc:
+            return error_response(str(exc), status_code=400)
+
+    async def add_jobs(self, *, retry_body=None):
         if not request.username:
             return error_response("请登录 AstrBot 面板。", status_code=401)
         try:
             if not self.service.config.get("enabled", True):
                 raise ComfyError("ComfyUI 插件已在面板禁用。")
-            body = await request.body()
+            body = retry_body if retry_body is not None else await request.body()
             if len(body) > reference_body_limit(self.service.client.max_image_bytes, controls=6):
                 raise WorkflowError("任务数据过大。")
             data = json.loads(body)
             if not isinstance(data, dict):
                 raise WorkflowError("任务格式无效。")
+
+            selections = []
+
+            def accepted(jobs, **extra):
+                for index, job in enumerate(jobs):
+                    if isinstance(job, Job):
+                        job.retry_body = body
+                        if selections:
+                            job.retry_loras = selections[index % len(selections)]
+                return json_response({"jobs": [self._queue_row(job) for job in jobs], **extra})
+
             name = data.get("workflow")
             prompt, negative, preset = (data.get(key, "") for key in ("positive", "negative", "preset"))
             if not all(isinstance(value, str) for value in (name, prompt, negative, preset)):
@@ -2136,7 +2185,7 @@ class StudioSettings:
                         f"studio:{request.username}", "", workflow,
                         timeout_seconds=self.service.qq_timeout_for(workflow),
                     )
-                    return json_response({"jobs": [self._queue_row(job)]})
+                    return accepted([job])
             if "video_duration" in data:
                 limits = inputs.get("video_duration")
                 if limits is None:
@@ -2159,7 +2208,7 @@ class StudioSettings:
                     schemas = await self._node_schemas(workflow, cached=True)
                     validate_graph(graph, schemas, {(image_node, "image")})
                 job = self.service.start_caption_job(f"studio:{request.username}", workflow, image, validate)
-                return json_response({"jobs": [self._queue_row(job)], "queued": True})
+                return accepted([job], queued=True)
             final_seed = None
             if "h3_final" in data:
                 workflow = h3_final_inputs(workflow, data["h3_final"])
@@ -2277,7 +2326,7 @@ class StudioSettings:
             if loras or sweep or step_sweep is not None:
                 variants = await self._queue_lora_variants(
                     workflow, loras, sweep, count, controls, step_sweep=step_sweep,
-                    has_reference=image is not None, regional=regional,
+                    has_reference=image is not None, regional=regional, selections=selections,
                 )
                 settings = {
                     "timeout_seconds": self.service.qq_timeout_for(workflow), "image_data": image,
@@ -2297,7 +2346,7 @@ class StudioSettings:
                     jobs = await self.service.start_batch(
                         owner, prompt, variants[0], negative, count, preset=preset_details, **settings,
                     )
-                return json_response({"jobs": [self._queue_row(job) for job in jobs]})
+                return accepted(jobs)
             catalog = self.anima if workflow.name == ANIMA_WORKFLOW else (
                 self.lora_families["illustrious"] if workflow.name == WAI_WORKFLOW else None
             )
@@ -2334,7 +2383,7 @@ class StudioSettings:
                 )
                 if pending is not None and catalog.pending_loras.get(reservation) is pending:
                     catalog.pending_loras.pop(reservation)
-            return json_response({"jobs": [self._queue_row(job) for job in jobs]})
+            return accepted(jobs)
         except (ComfyError, OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
 
@@ -2759,9 +2808,9 @@ class StudioSettings:
             data = json.loads(body)
             if not isinstance(data, dict) or not all(isinstance(data.get(key), str) for key in ("id", "state")):
                 raise WorkflowError("图片删除格式无效。")
-            await asyncio.to_thread(self.service.image_reviews.delete, data["id"], data["state"])
+            await asyncio.to_thread(self.service.image_reviews.delete, data["id"], data["state"], owner=f"studio:{request.username}")
             return json_response({})
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, sqlite3.Error) as exc:
             return error_response(str(exc), status_code=400)
 
     async def batch_images(self):
@@ -2798,6 +2847,8 @@ class StudioSettings:
                 elif destination == source or destination not in (CONTROL_ASSET_STATES if control else GALLERY_STATES):
                     raise WorkflowError("目标图集无效。")
 
+            owner = f"studio:{request.username}"
+
             def apply():
                 archive = self._control_archive() if control else self.service.image_reviews
                 completed, failed = [], []
@@ -2807,12 +2858,12 @@ class StudioSettings:
                             if control:
                                 archive.delete(identity, source=source)
                             else:
-                                archive.delete(identity, source)
+                                archive.delete(identity, source, owner=owner)
                         elif rating is not None:
                             archive.reclassify(identity, source, rating)
                         else:
                             archive.rate(identity, destination, source=source)
-                    except (OSError, ValueError) as exc:
+                    except (OSError, ValueError, sqlite3.Error) as exc:
                         failed.append({"id": identity, "message": str(exc)})
                     else:
                         completed.append(identity)
@@ -2821,7 +2872,7 @@ class StudioSettings:
             return json_response(await asyncio.to_thread(apply))
         except InputUnavailable as exc:
             return error_response(str(exc), status_code=503)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, sqlite3.Error) as exc:
             return error_response(str(exc), status_code=400)
 
     async def generate_thumbnails(self):
@@ -3038,6 +3089,7 @@ class StudioSettings:
         try:
             return json_response(await asyncio.to_thread(
                 self.service.image_reviews.details, request.query.get("id"), request.query.get("state"),
+                compare=request.query.get("compare") == "1",
             ))
         except (OSError, ValueError, KeyError) as exc:
             return error_response(str(exc), status_code=400)

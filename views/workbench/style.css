@@ -1191,3 +1191,61 @@ button.image-download {
   #queue-add { flex: 1; }
   #queue-form :is(input, textarea, select) { scroll-margin-bottom: 88px; }
 }
+
+/* Shared workbench controls and responsive surfaces */
+:root {
+  --wb-radius: 12px;
+  --wb-gap: 12px;
+  --wb-control: 38px;
+  --wb-border: 1px solid var(--line);
+}
+:is(#queue, #create-task, #image-gallery, #image-review, #wb-dialog) :is(button, select, input[type=search]):not(.review-preview, .nsfw-cover button, .image-delete-action) {
+  border-radius: 9px;
+}
+:is(#queue, #create-task, #image-gallery, #image-review) .row-actions > button,
+#wb-dialog button { min-height: var(--wb-control); }
+:is(#queue, #create-task, #image-gallery, #image-review, #wb-dialog) button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+:is(#queue, #create-task, #image-gallery, #image-review) .compact-disclosure {
+  border-radius: var(--wb-radius); border: var(--wb-border); background: var(--surface);
+}
+#image-gallery-grid > .review-card, #image-review-jobs .review-card {
+  content-visibility: auto; contain-intrinsic-block-size: auto 310px;
+}
+#image-gallery-grid > .review-card:is(:focus-within, .is-selected) { content-visibility: visible; }
+#wb-dialog {
+  width: min(94vw, 820px); max-width: 94vw; max-height: 89dvh; padding: 0;
+  background: var(--surface); color: inherit; border: var(--wb-border); border-radius: 18px;
+  box-shadow: 0 20px 70px #11182730;
+}
+#wb-dialog[open] { display: flex; flex-direction: column; }
+#wb-dialog::backdrop { background: #10152588; }
+#wb-dialog header { display: flex; align-items: center; justify-content: space-between; padding: 15px 20px; border-bottom: var(--wb-border); }
+#wb-dialog h2 { font-size: 1.15rem; margin: 0; }
+#wb-status { margin: 0; padding: 10px 20px; color: var(--muted); background: var(--soft); font-size: .9rem; overflow-wrap: anywhere; }
+#wb-status:empty { display: none; }
+#wb-content { overflow: auto; overscroll-behavior: contain; padding: 16px 20px; overflow-wrap: anywhere; }
+.wb-record { display: grid; gap: 6px; border: var(--wb-border); padding: var(--wb-gap); border-radius: var(--wb-radius); margin-bottom: var(--wb-gap); }
+.wb-record small, .wb-fields dt { color: var(--muted); }
+.wb-record .job-error, #wb-dialog .wb-danger { color: var(--error); }
+.wb-record .job-error { margin: 0; white-space: pre-wrap; }
+.wb-fields { display: grid; grid-template-columns: minmax(90px, 33%) 1fr; margin: 0; }
+.wb-fields > * { padding: 10px 6px; margin: 0; border-bottom: var(--wb-border); white-space: pre-wrap; }
+.wb-compare, .wb-compare section { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.wb-compare { margin-top: var(--wb-gap); }
+.wb-compare > strong { position: sticky; top: -16px; background: var(--surface); padding: 10px 4px; font-size: .9rem; }
+.wb-compare section, .wb-compare section strong { grid-column: 1/-1; }
+.wb-compare section { padding: 10px; border-radius: var(--wb-radius); border: var(--wb-border); }
+.wb-compare .changed { background: var(--tint); border-color: var(--accent); }
+.wb-compare section div { white-space: pre-wrap; font-size: .9rem; line-height: 1.55; }
+.wb-compare.different .same { display: none; }
+@media(max-width:710px) {
+  :root { --wb-control: 44px; --wb-gap: 9px; }
+  #wb-dialog { max-height: 92dvh; }
+  #wb-content { padding: 12px 10px max(14px, env(safe-area-inset-bottom)); }
+  .wb-compare > strong { top: -12px; }
+  #queue-top .row-actions { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); width: 100%; }
+  #queue-top #queue-open-create { grid-column: 1/-1; }
+  #queue-form #submit-note:not(:empty) { flex-basis: 100%; order: -1; }
+}

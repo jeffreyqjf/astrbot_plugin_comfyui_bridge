@@ -15,8 +15,10 @@ import { mountModelCatalog } from "./model_catalog.js";
 import { initializePageMemory, pageKey, readPage, savePage, readGallerySelection, saveGallerySelection } from "./page_memory.js";
 import { createTaskMemory } from "./task_memory.js";
 
+import { meter, mountTools, taskSummary } from "./workbench_tools.js";
+
 const remote = !window.AstrBotPluginView;
-const bridge = window.AstrBotPluginView || (await import("./remote.js")).bridge;
+const bridge = meter(window.AstrBotPluginView || (await import("./remote.js")).bridge);
 const get = (id) => document.getElementById(id);
 const h3GalleryOptions = {galleryScope: "h3-media", title: "从图集导入 H3 参考图"};
 const h3Toolbox = mountH3Toolbox({
@@ -1179,7 +1181,16 @@ function showPanel(id, tab) {
   get("remote-workflow").value = id === "settings" ? selected?.name ?? "" : "";
 }
 
+const workbenchTools = mountTools(bridge, () => refreshQueue());
+get("wb-summary").onclick = () => workbenchTools.summary(taskSummary({
+  loras: queueLora.hidden ? new Map() : queueLoras,
+  entries: queueLoraEntries || [], steps: queueStepSelection, mode: queueLora.hidden ? "stack" : queueLoraMode.value,
+  usesReference: taskInputs.reference && mossTask.mode() !== "text",
+  caption: studio.workflows.find(item => item.name === queueWorkflow.value)?.kind === "image_to_text",
+  inputs: taskInputs,
+}));
 const imageReviews = mountImageReviews({
+  compare: workbenchTools.compare,
   get, bridge, showPanel, message, notify, workflowTitle,
   openPreset: openImagePreset, openQueue, copyTask: (query) => imageTaskCopy.open(query),
   onReferenceChange: () => { scheduleCommandControls(); queueDraftSave(); },

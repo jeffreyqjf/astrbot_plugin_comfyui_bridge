@@ -1,5 +1,9 @@
 # API 契约
 
+## v7.7.0 工作台工具
+
+`GET studio/records` 接受 kind 为 history、trash 或 diagnostics。前两项按当前账号返回 page、total、items，page 从 1 开始。诊断返回本机文件和缓存统计。POST 正文为 id 和 action，支持 retry、forget、restore、purge。重试沿用新建任务校验和回执。图片详情可传 compare=1 获取采样节点的字面字段。
+
 Advanced Gemma V40 的 `studio/queue` 和 `studio/queue/command` 可提交 `ip_adapters`。键为 `style_composition` 或 `advanced`。值为 `null` 时关闭对应分支，值为 `{fields,images}` 时启用并应用节点字段及 Base64 图片覆盖。`GET studio/queue/ip-adapter?branch=…` 返回该分支的节点 schema 字段和选图槽。
 
 `GET studio/images/copy-task?id=…&state=…` 根据归档图原执行记录返回工作流、源修订号、可编辑字段和输入图位置。字段按节点定义限制原图可用的标量、提示词和下拉选项。`GET studio/images/copy-task/input` 追加 `node` 获取对应输入图预览和可编辑的原遮罩。POST 接受 `{id,state,revision,changes,images}`，只应用字段差异和输入图替换。替换图可来自上传、图集或控制图集，支持的参考输入接受 PNG 遮罩。入队与「复现」共用原执行图和选定输出。

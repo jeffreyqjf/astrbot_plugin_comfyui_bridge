@@ -658,6 +658,7 @@
                     <small id="image-batch-count" role="status"></small>
                     <button type="button" id="image-batch-page">全选本页</button>
                     <button type="button" id="image-batch-clear">清空选择</button>
+                    <button type="button" id="wb-compare" disabled>对比两张</button>
                     <button type="button" id="image-batch-move" class="primary">移动</button>
                     <button type="button" id="image-batch-delete" class="image-delete-action">删除</button>
                   </div>
@@ -701,6 +702,7 @@
                 <button type="button" id="observe-image-gallery">观赏</button>
                 <div id="image-gallery-filter-slot"></div>
                 <label class="field">排序<select id="image-gallery-sort"><option value="newest">最新优先</option><option value="oldest">最早优先</option><option value="custom">自定义排序</option></select></label>
+                <button type="button" id="wb-trash">回收站</button>
                 <button type="button" id="image-gallery-thumbnails">生成缺失缩略图</button>
                 <details id="image-gallery-maintenance">
                   <summary>维护</summary>
@@ -887,11 +889,15 @@
             </footer>
           </form>
         </dialog>
+        <dialog id="wb-dialog" aria-labelledby="wb-title">
+          <header><h2 id="wb-title"></h2><button type="button" id="wb-close" autofocus>关闭</button></header>
+          <p id="wb-status" role="status"></p>
+          <div id="wb-content"></div>
+        </dialog>
         <dialog id="image-delete-dialog" aria-labelledby="image-delete-title">
           <h2 id="image-delete-title">删除图片</h2>
           <p id="image-delete-name"></p>
-          <p>删除范围为已选图片。</p>
-          <p>删除归档中的原图后无法在工作台恢复。</p>
+          <p id="wb-delete-tip"></p>
           <p id="image-delete-status" role="status"></p>
           <footer>
             <form method="dialog"><button id="image-delete-cancel">取消</button></form>
@@ -1077,7 +1083,7 @@
               </template>
               <small class="section-note">多批次会分别入队，任务可单独取消。提示词按原文提交，生成完成后自动归档。</small>
               <section id="queue-video-tool" hidden aria-label="视频任务素材"></section>
-              <footer class="task-submit"><span id="submit-note" role="status"></span><button type="submit" class="primary" id="queue-add">加入队列</button></footer>
+              <footer class="task-submit"><button type="button" id="wb-summary">参数摘要</button><span id="submit-note" role="status"></span><button type="submit" class="primary" id="queue-add">加入队列</button></footer>
             </form>
             <section id="queue-h3-prompt" class="h3-task-prompt wide" hidden aria-label="H3 提示词编辑器">
               <details class="h3-task-disclosure">
@@ -1181,6 +1187,8 @@
             <h2>任务队列</h2>
             <div class="row-actions">
               <button type="button" id="queue-open-create" class="primary">新建任务</button>
+              <button type="button" id="wb-history">任务历史</button>
+              <button type="button" id="wb-diagnostics">性能诊断</button>
               <button type="button" id="queue-refresh">刷新队列</button>
               <button type="button" id="queue-cancel-all" disabled>取消全部任务</button>
             </div>

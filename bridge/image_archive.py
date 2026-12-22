@@ -31,6 +31,7 @@ from .image_metadata import (
     portable_inheritance,
     read_image_metadata,
 )
+from .records import Records
 from .reference_images import file_digest as _file_digest
 from .video_layout import moved_video_path
 from .workflows.controlnet import CONTROL_BRANCHES
@@ -276,6 +277,7 @@ class ImageReviews:
         self.root = (self.local_output or output_dir).resolve()
         self.reference_images = reference_images
         self.index = data_dir / "image_reviews"
+        self.records = Records(data_dir)
         self.gallery_db = data_dir / "gallery_index.sqlite3"
         self.order_dir = data_dir / "gallery_orders"
         self.order_cache = {}
@@ -1403,7 +1405,7 @@ class ImageReviews:
             return next(iter(matches)) if len(matches) == 1 else None
         return refs[index - 1]["output_node"] if index <= len(refs) else None
 
-    def details(self, image_id, state):
+    def details(self, image_id, state, *, compare=False):
         if state is not None and state not in REVIEW_STATES:
             raise WorkflowError("请选择有效的图集。")
         with self.lock:
@@ -1472,6 +1474,18 @@ class ImageReviews:
                     if values:
                         prompts["historical"] = list(dict.fromkeys(values))[:8]
                 item["prompts"] = prompts
+            if compare:
+                if record:
+                    trace = self._read_trace(self.metadata_dir / f"{record['id']}.json")
+                    if trace:
+                        graph = trace.get("prompt", graph)
+                fields = ("sampler_name", "scheduler", "steps", "cfg", "denoise", "start_at_step", "end_at_step")
+                item["samplers"] = [
+                    {"type": node.get("class_type"), **{key: inputs[key] for key in fields
+                        if isinstance(inputs.get(key), (str, int, float))}}
+                    for node in (graph or {}).values() if isinstance(node, dict)
+                    and isinstance(inputs := node.get("inputs"), dict) and any(key in inputs for key in fields)
+                ] if isinstance(graph, dict) else []
             return item
 
     @staticmethod
@@ -2169,7 +2183,7 @@ class ImageReviews:
                     target.unlink(missing_ok=True)
                 raise
 
-    def delete(self, image_id, state):
+    def delete(self, image_id, state, *, owner=None):
         if state not in REVIEW_STATES:
             raise WorkflowError("请选择有效的图片图集。")
         with self.lock:
@@ -2187,7 +2201,31 @@ class ImageReviews:
                 thumbnail = self._thumbnail_path(record, index)
             thumbnail.unlink(missing_ok=True)
             thumbnail.with_suffix(".alpha.webp").unlink(missing_ok=True)
-            path.unlink()
+            if owner is None:
+                path.unlink()
+            else:
+                digest = _file_digest(path) if image_id.startswith("manual:") else record["digests"][name]
+                self.records.recycle(self, owner, path, state, digest, _place_file)
+
+    def trash_action(self, owner, identity, restore):
+        with self.lock:
+            item, _ = self.records.get("trash", owner, identity)
+            source = self._path(f".astrbot-trash/{identity}")
+            if restore:
+                relative = item["relative"]
+                if (item["state"] not in REVIEW_STATES or UNSAFE_MANUAL_PATH.search(relative)
+                        or any(part in ("", ".", "..") for part in relative.split("/"))
+                        or Path(relative).suffix.lower() not in IMAGE_TYPES):
+                    raise WorkflowError("回收站路径无效")
+                target = self._path(f"{item['state']}/{relative}")
+                if target.exists():
+                    raise WorkflowError("原位置已有同名文件，未覆盖。请先移开该文件。")
+                if not _matches_digest(source, item["digest"]):
+                    raise WorkflowError("回收站文件已变化或缺失")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _place_file(source, target, item["digest"])
+            source.unlink(missing_ok=True)
+            self.records.forget("trash", owner, identity)
 
     def _rate_manual(self, image_id, state, source_state):
         current, source, item = self._manual_lookup(image_id)

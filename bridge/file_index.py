@@ -2,7 +2,22 @@
 
 import json
 import sqlite3
+from collections import Counter
 from contextlib import suppress
+from threading import Lock
+
+_CACHE = Counter()
+_LOCK = Lock()
+
+
+def cache_stats():
+    with _LOCK:
+        return dict(_CACHE)
+
+
+def _count(key):
+    with _LOCK:
+        _CACHE[key] += 1
 
 
 def file_version(stat):
@@ -36,6 +51,7 @@ class FileIndex:
             )
             self.db.execute("BEGIN")
         except sqlite3.Error:
+            _count("errors")
             self._close()
 
     def _close(self):
@@ -58,6 +74,7 @@ class FileIndex:
                 self.db.executemany("INSERT OR REPLACE INTO gallery_v1 VALUES (?, ?, ?)", self.pending)
             self.db.execute("BEGIN")
         except sqlite3.Error:
+            _count("errors")
             self._close()
         self.pending.clear()
 
@@ -78,7 +95,9 @@ class FileIndex:
             with suppress(ValueError, TypeError, RecursionError):
                 value = json.loads(row[0])
                 if isinstance(value, dict):
+                    _count("hits")
                     return value
+        _count("misses")
         value = load()
         if value is not None:
             with suppress(ValueError, TypeError, RecursionError):

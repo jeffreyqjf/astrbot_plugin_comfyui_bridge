@@ -28,6 +28,7 @@ def build(target=None):
         "bridge/qq/qq_commands.py",
         "bridge/qq/qq_messages.py",
         "bridge/qq/reference.py",
+        "bridge/records.py",
         "bridge/service.py",
         "bridge/video_library.py",
         "bridge/video_layout.py",

@@ -105,6 +105,8 @@ class Job:
     error: str = ""
     paths: list[Path] = field(default_factory=list)
     image_count: int = 0
+    retry_body: bytes | None = field(default=None, repr=False)
+    retry_loras: list | None = field(default=None, repr=False)
     sent_count: int = 0
     delivery_state: str = "waiting"
     delivery_error: str = ""
@@ -530,6 +532,7 @@ class ComfyService:
             finally:
                 job.submission_done.set()
                 job.finished = time.monotonic()
+                await self._save_history(job)
         job.task = asyncio.create_task(run())
         self.jobs[job.id] = job
         return job
@@ -1180,6 +1183,7 @@ class ComfyService:
                 await self.client.delete_queued(job.prompt_id)
             if acquired:
                 self.slots.release()
+            await self._save_history(job)
             if time.monotonic() - self.last_cleanup > 3600:
                 await asyncio.to_thread(self._cleanup)
 
@@ -1375,6 +1379,16 @@ class ComfyService:
         if owner is None:
             raise ComfyError("没有找到此插件任务，可能已过期。")
         raise ComfyError("没有找到属于当前用户和会话的任务；插件重载后旧任务不可查询。")
+
+    async def _save_history(self, job):
+        if not job.owner.startswith("studio:"):
+            return
+        try:
+            await asyncio.to_thread(self.image_reviews.records.finish, job, job.retry_body)
+        except Exception:
+            logger.exception("Could not persist history for %s", job.short_id)
+        finally:
+            job.retry_body = job.retry_loras = None
 
     async def close(self):
         self.closed = True

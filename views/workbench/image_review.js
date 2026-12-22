@@ -1,3 +1,4 @@
+import {galleryLoader, prepareFirstTiles} from "./gallery_loading.js";
 import { mountImageReorder, setImageReorderEnabled } from "./image_reorder.js";
 import { pageKey, readPage, restoreGallerySelection, saveGallerySelection, savePage } from "./page_memory.js";
 
@@ -60,7 +61,7 @@ export function mountSelectedImage(image, onRemove, onZoom) {
 }
 
 export function mountImageReviews({
-  get, bridge, showPanel, message, notify, canOpen, workflowTitle, openPreset, openQueue, copyTask, onReferenceChange,
+  get, bridge, showPanel, message, notify, canOpen, workflowTitle, openPreset, openQueue, copyTask, onReferenceChange, compare,
 }) {
   const pending = get("image-review");
   const gallery = get("image-gallery");
@@ -433,46 +434,23 @@ export function mountImageReviews({
   let chooseFavourite;
   let mask = null;
 
-  const galleryThumbnails = new Map();
-  const thumbKey = (id, state) => `${state ?? ""}:${id}`;
-  function galleryThumbnail(id, state) {
-    const key = thumbKey(id, state);
-    const cached = galleryThumbnails.get(key);
-    if (cached) {
-      galleryThumbnails.delete(key);
-      galleryThumbnails.set(key, cached);
-      return cached.request;
-    }
-    const row = {};
-    row.request = bridge.apiGet("studio/images/file", {id, ...(state ? {state} : {})})
-      .then(result => { row.src = result.src; return result; })
-      .catch(error => {
-        if (galleryThumbnails.get(key) === row) galleryThumbnails.delete(key);
-        throw error;
-      });
-    galleryThumbnails.set(key, row);
-    if (galleryThumbnails.size > 96) galleryThumbnails.delete(galleryThumbnails.keys().next().value);
-    return row.request;
-  }
-
-  async function decodeThumbnail(src) {
-    const image = new Image();
-    image.src = src;
-    await image.decode();
-  }
-
-  async function prepareFirstTiles(requests) {
-    // Keep decoding in the background when the network or one file is slow.
-    let timer;
-    try {
-      await Promise.race([Promise.allSettled(requests), new Promise(resolve => { timer = setTimeout(resolve, 250); })]);
-    } finally { clearTimeout(timer); }
-  }
+  const {galleryThumbnail, prefetch} = galleryLoader(bridge);
+  document.addEventListener("wb-restored", () => {
+    if (!galleryList.panel.hidden) void refreshList(galleryList, galleryList.page);
+  });
 
   const previews = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting) continue;
-      previews.unobserve(target);
+      const virtual = target.dataset.virtual === "1";
+      if (!isIntersecting) {
+        if (virtual) {
+          target.removeAttribute("src");
+          delete target.dataset.visible;
+        }
+        continue;
+      }
+      if (virtual) target.dataset.visible = "1";
+      else previews.unobserve(target);
       const {image, state, controlAsset} = target.dataset;
       const request = () => controlAsset
         ? bridge.apiGet("studio/control-assets/preview", {id: image, ...(state ? {state} : {})})
@@ -484,7 +462,7 @@ export function mountImageReviews({
           if (!target.isConnected || target.dataset.image !== image) throw error;
           return request();
         })
-        .then(({ src }) => { if (target.dataset.image === image) target.src = src; })
+        .then(({ src }) => { if (target.dataset.image === image && (!virtual || target.dataset.visible)) target.src = src; })
         .catch(() => { target.alt += "（缩略图不可用）"; });
     }
   }, { rootMargin: "120px" });
@@ -1084,8 +1062,14 @@ export function mountImageReviews({
     renderBatch();
   }
 
+  get("wb-compare").onclick = () => {
+    if (batch.list === galleryList && batch.selected.size === 2) compare([...batch.selected.keys()], batch.state);
+  };
+
   function renderBatch() {
     const {list, active, selected} = batch;
+    get("wb-compare").hidden = list !== galleryList;
+    get("wb-compare").disabled = selected.size !== 2 || list.loading;
     list.panel.classList.toggle("is-image-batch", active);
     syncOrderHandles(list);
     batchToggle.setAttribute("aria-expanded", String(active));
@@ -2185,6 +2169,8 @@ export function mountImageReviews({
   function openDeletion(items, state, list, multiple) {
     if (!items.length) return;
     imageToDelete = {items, state, list, multiple};
+    const control = list === controlList || Boolean(items[0].asset_id);
+    get("wb-delete-tip").textContent = control ? "删除控制图后无法恢复。" : "图片将移入当前账号的回收站，可在图集恢复。";
     get("image-delete-name").textContent = multiple ? `将删除 ${items.length} 张图片` : imageOperationLabel(items[0], list);
     deleteStatus.textContent = "";
     deleteDialog.showModal();
@@ -2461,9 +2447,8 @@ export function mountImageReviews({
     frame.append(media, footer);
     addBatchCheckbox(frame, item, item.name || imageLabel(item));
     cards.set(key, frame);
-    const cached = galleryThumbnails.get(thumbKey(item.id, state))?.src;
-    if (cached) image.src = cached;
-    else previews.observe(image);
+    image.dataset.virtual = "1";
+    previews.observe(image);
     return frame;
   }
 
@@ -2577,6 +2562,11 @@ export function mountImageReviews({
       list.sortInput.value = list.sort;
       list.orderRevision = order.revision;
       list.orderNeighbors = data.order_neighbors ?? {};
+      if (list === galleryList && !background) {
+        const adjacent = list.page < oldPage ? list.page - 1 : list.page + 1;
+        prefetch(query, adjacent >= 1 && adjacent <= last ? adjacent : 0,
+          () => list.version === version && !list.panel.hidden && !batch.active);
+      }
       if (snapshot !== list.snapshot) {
         list.snapshot = snapshot;
         list.items = items;
