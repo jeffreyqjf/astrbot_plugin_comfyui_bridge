@@ -13,6 +13,21 @@ from urllib.parse import quote, urlsplit
 import aiohttp
 
 
+class ImageDigests:
+    """Keep immutable input buffers and their digests together for one job."""
+
+    def __init__(self):
+        self._entries = {}
+
+    async def get(self, data):
+        if isinstance(data, bytes) and id(data) in self._entries:
+            return self._entries[id(data)][1]
+        digest = await asyncio.to_thread(lambda: hashlib.sha256(data).hexdigest())
+        if isinstance(data, bytes):
+            self._entries[id(data)] = (data, digest)
+        return digest
+
+
 class ComfyError(RuntimeError):
     pass
 
@@ -168,11 +183,11 @@ class ComfyClient:
         finally:
             self.schema_requests.pop(name, None)
 
-    async def upload_image(self, data, *, source=None):
+    async def upload_image(self, data, *, source=None, _digest=None):
         if not data or len(data) > self.max_image_bytes:
             raise ComfyError("参考图为空或超过单张图片大小上限。")
         suffix = image_suffix(data)
-        digest = await asyncio.to_thread(lambda: hashlib.sha256(data).hexdigest())
+        digest = _digest or await asyncio.to_thread(lambda: hashlib.sha256(data).hexdigest())
         if self.reference_images:
             try:
                 target = await asyncio.to_thread(self.reference_images.put, data, digest, suffix, source=source)

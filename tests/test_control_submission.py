@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import io
 import json
 import tempfile
@@ -46,7 +47,9 @@ class TestClient:
         self.missing_input = False
         self.submitted_outputs = None
 
-    async def upload_image(self, data):
+    async def upload_image(self, data, *, _digest=None):
+        if _digest != hashlib.sha256(data).hexdigest():
+            raise AssertionError("incorrect upload digest")
         self.upload_calls.append(data)
         return f"astrbot_bridge/fixture_{len(self.upload_calls)}.png"
 

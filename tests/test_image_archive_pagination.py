@@ -62,6 +62,35 @@ class ImageReviewPaginationTests(unittest.TestCase):
             "lora_name": lora["name"], "strength_model": lora["model"], "strength_clip": lora["clip"], **links,
         }}
 
+    def test_gallery_reuses_disk_index_and_refreshes_changed_files(self):
+        def page():
+            return self.review.gallery("SFW", 1, state="unevaluate")
+
+        original = page()
+        self.assertTrue((self.review.index.parent / "gallery_index.sqlite3").is_file())
+        self.review.embedded_metadata.clear()
+        with patch.object(self.review, "_record", side_effect=AssertionError("reread JSON")), patch.object(
+            self.review, "_embedded_summary", side_effect=AssertionError("reopened image")
+        ):
+            self.assertEqual(page(), original)
+        record = self.review._record(self.new_id)
+        record["workflow"] = "changed-workflow"
+        self.review._write_record(self.new_id, record)
+        self.assertIn("changed-workflow", str(page()))
+        manual = self.review.root / "animes/unevaluate/SFW/manual.png"
+        Image.new("RGB", (15, 17)).save(manual)
+        with patch.object(self.review, "_embedded_summary", wraps=self.review._embedded_summary) as read:
+            page()
+            read.assert_called_once_with(manual)
+        manual.unlink()
+        self.assertNotIn("manual.png", str(page()))
+
+    def test_gallery_survives_broken_database(self):
+        original = self.review.gallery("SFW", 1, state="unevaluate")
+        (self.review.index.parent / "gallery_index.sqlite3").write_bytes(b"broken database")
+        self.review.embedded_metadata.clear()
+        self.assertEqual(self.review.gallery("SFW", 1, state="unevaluate"), original)
+
     def test_gallery_upgrade_preserves_manual_identity_and_routes_real_images(self):
         root = self.review.root.parent / "previous-layout"
         previous = root / "favourite" / "SFW" / "old.png"

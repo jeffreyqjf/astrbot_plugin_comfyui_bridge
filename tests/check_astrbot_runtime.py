@@ -943,7 +943,7 @@ async def check_gallery_export(instance, root):
     pixels = result.getvalue()
     reviews = instance.service.image_reviews
     for state in ("favourite", "pass", "unevaluate", "hd", "repair"):
-        file = reviews.root / state / "NSFW" / "自定义" / "原图.png"
+        file = reviews._path(state) / "NSFW" / "自定义" / "原图.png"
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(pixels)
         if state == "hd":
@@ -989,8 +989,8 @@ async def check_gallery_export(instance, root):
     assert (await export("invalid", "favourite")).status_code == 400
     workflow = instance.service.resolve("test", "v40").name
     for state in ("favourite", "pass", "unevaluate", "hd", "repair"):
-        manual = reviews.root / state / "NSFW" / "自定义" / "原图.png"
-        identity = reviews._manual_item(state, manual.relative_to(reviews.root / state), manual.stat())["id"]
+        manual = reviews._path(state) / "NSFW" / "自定义" / "原图.png"
+        identity = reviews._manual_item(state, manual.relative_to(reviews._path(state)), manual.stat())["id"]
         for mode in ("direct", "preprocess"):
             binding = {"type": "canny", "mode": mode, "gallery": {"id": identity, "state": state}}
             bindings, sources, archive = instance.studio.prepare_controls(workflow, {"any": binding})
@@ -1008,7 +1008,7 @@ async def check_gallery_export(instance, root):
     for control_type in ("canny", "depth"):
         page = control_archive.list("unevaluated", 1, 1, control_type=control_type)
         assert page["total"] == 1 and page["assets"][0]["type"] == control_type
-    (reviews.root / "animes/pass" / "NSFW" / "自定义" / "原图.png").unlink()
+    (reviews._path("pass") / "NSFW" / "自定义" / "原图.png").unlink()
     assert (await export("images", "pass")).status_code == 400
 
     async def batch(data, username="test"):

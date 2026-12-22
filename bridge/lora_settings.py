@@ -250,7 +250,7 @@ class LoraSettings:
         self.lora_headers[path] = (version, meta)
         return meta
 
-    def _load_lora_catalog(self, *, hash_files=True, cached_hashes=False):
+    def _load_lora_catalog(self, *, hash_files=True, cached_hashes=False, candidates=None):
         saved = self._read_lora_file()
         order, legacy, tags, categories, strengths = self._lora_settings(saved)
         previews = self._previews(saved)
@@ -307,6 +307,8 @@ class LoraSettings:
                 continue
             files.add(resolved)
             versions[key] = version
+            if candidates is not None:
+                candidates[key] = resolved, version
             catalog[key] = {
                 "id": key, "title": title, "filename": f"{self.family}/{relative}", "sha256": sha256,
                 "default_tag": tag, "category": categories.get(key) or self._default_category(relative, meta),
@@ -373,16 +375,28 @@ class LoraSettings:
 
     def generation_catalog(self, loras, sweep=False, *, task_only=False):
         with self.lora_lock:
-            catalog, *_ = self._load_lora_catalog(hash_files=False)
+            candidates = {}
+            catalog, _, legacy, tags, _, _ = self._load_lora_catalog(hash_files=False, candidates=candidates)
             rows = self.parse_loras(loras, self._decorate_catalog(catalog, {}), task_only=task_only)
             selected = {row["id"] for row in rows}
             if sweep and not any(catalog[key]["category"] == "C" for key in selected):
                 selected.update(key for key, row in catalog.items()
                                 if row["category"] == "C" and (not task_only or task_lora_filename(row)))
-            catalog, _, legacy, tags, _, _ = self._load_lora_catalog(hash_files=selected)
             for key in selected:
-                if key in legacy and key in catalog and not catalog[key].get("versions"):
-                    tags.setdefault(catalog[key]["sha256"], legacy[key])
+                entry = catalog[key]
+                if entry.get("versions"):
+                    continue
+                # Task consumers only need the digest to resolve saved trigger overrides.
+                if task_only and not tags and not legacy:
+                    continue
+                path, version = candidates[key]
+                try:
+                    digest = self._lora_sha256(path, version)
+                except OSError as exc:
+                    raise WorkflowError(f"LoRA 文件不可用或已变更，请刷新后重试 {key}") from exc
+                entry["sha256"] = digest
+                if key in legacy:
+                    tags.setdefault(digest, legacy[key])
             return self._decorate_catalog(catalog, tags)
 
     def _lora_order_snapshot(self, catalog, tags, *, light=False, legacy=None):

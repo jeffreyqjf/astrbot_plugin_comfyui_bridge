@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 from PIL import Image
 
-from bridge.client import ComfyClient
+from bridge.client import ComfyClient, ImageDigests
 from bridge.reference_images import LEASE_SECONDS, ReferenceImages
 
 
@@ -27,6 +27,19 @@ class ReferenceImageTests(unittest.IsolatedAsyncioTestCase):
         (self.root / "input").mkdir()
         self.assets = ReferenceImages(self.root / "input")
         self.assets.root.mkdir()
+
+    async def test_job_reuses_digest_for_upload_and_metadata(self):
+        data = png("blue")
+        expected = hashlib.sha256(data).hexdigest()
+        digests = ImageDigests()
+        client = ComfyClient("http://localhost:8188")
+        with patch("bridge.client.hashlib.sha256", wraps=hashlib.sha256) as compute, patch.object(
+            client, "_upload_input", new=AsyncMock(return_value="ok")
+        ):
+            digest = await digests.get(data)
+            await client.upload_image(data, _digest=digest)
+            self.assertEqual(await digests.get(data), expected)
+            compute.assert_called_once_with(data)
 
     async def test_verified_uploads_share_a_gallery_file(self):
         source = self.root / "gallery.png"

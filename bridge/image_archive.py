@@ -21,6 +21,7 @@ from PIL import Image, ImageOps
 
 from .client import image_suffix, output_refs, video_suffix
 from .controlnet_archive import ASSET_ID, CONTROL_TOKEN
+from .gallery_index import GalleryIndex, file_version
 from .image_metadata import (
     embed_image_metadata,
     generation_prompts,
@@ -274,6 +275,7 @@ class ImageReviews:
         self.root = (self.local_output or output_dir).resolve()
         self.reference_images = reference_images
         self.index = data_dir / "image_reviews"
+        self.gallery_db = data_dir / "gallery_index.sqlite3"
         self.order_dir = data_dir / "gallery_orders"
         self.order_cache = {}
         self.metadata_dir = data_dir / "generation_metadata"
@@ -491,6 +493,20 @@ class ImageReviews:
             return json.loads(path.read_bytes())
         except FileNotFoundError:
             return None
+
+    def _listing_record(self, job_id, listing):
+        if listing is None:
+            return self._record(job_id)
+        if job_id not in listing.records:
+            path = self.index / job_id[:2] / f"{job_id}.json"
+            try:
+                stat = path.stat()
+            except FileNotFoundError:
+                record = None
+            else:
+                record = listing.read(path, stat, lambda: self._record(job_id))
+            listing.records[job_id] = record
+        return listing.records[job_id]
 
     def _write_record(self, job_id, record):
         path = self.index / job_id[:2] / f"{job_id}.json"
@@ -1141,9 +1157,9 @@ class ImageReviews:
             relation["hidden_previews"] = sorted(slots)
             self._write_record(record["id"], record)
 
-    def _hd_source_paths(self, state="hd"):
+    def _hd_source_paths(self, state="hd", *, listing=None):
         hidden = set()
-        for record in self._records(state):
+        for record in self._records(state, listing=listing):
             relation = record.get("generation", {}).get("refinement", {})
             if not relation:
                 continue
@@ -1156,13 +1172,21 @@ class ImageReviews:
                     digest = _file_digest(self._refinement_file(record, relation))
                 except (OSError, ValueError):
                     continue
-            if any(self._refinement(record, index) for index, _ in self._files(record, state)) and self._matches_reference(
+            if any(self._refinement(record, index) for index, _ in self._files(record, state, listing=listing)) and self._matches_reference(
                 self._path(f"{state}/{relative}"), digest,
             ):
                 hidden.add(relative)
         return hidden
 
-    def _records(self, state, rating=None):
+    def _listing_directory(self, state, record, name, listing):
+        relative = f"{state}/{self._image_directory(record, name)}"
+        if listing is None:
+            return self._path(relative)
+        if relative not in listing.directories:
+            listing.directories[relative] = self._path(relative)
+        return listing.directories[relative]
+
+    def _records(self, state, rating=None, *, listing=None):
         seen = set()
         for section in (rating,) if rating else REVIEW_RATINGS:
             root = self._path(f"{state}/{section}")
@@ -1171,16 +1195,19 @@ class ImageReviews:
                 job = flat[1] if flat else path.name
                 if job in seen or not JOB_ID.fullmatch(job):
                     continue
-                record = self._record(job)
                 if state in PENDING_STATES and flat and path.name.endswith("_.png"):
-                    record = self._recover_pending_save(job, path.parent, record, state)
+                    record = self._recover_pending_save(job, path.parent, self._record(job), state)
                     if not record:
                         continue
+                    if listing is not None:
+                        listing.records[job] = record
+                else:
+                    record = self._listing_record(job, listing)
                 if not record:
                     seen.add(job)
                     continue
                 if (flat and path.name in record["files"] and path.is_file() and
-                        self._path(f"{state}/{self._image_directory(record, path.name)}") == path.parent
+                        self._listing_directory(state, record, path.name, listing) == path.parent
                         or not flat and path.is_dir() and any(
                             self._path(f"{state}/{self._image_directory(record, name)}") == path
                             for name in record["files"] if name
@@ -1188,11 +1215,23 @@ class ImageReviews:
                     seen.add(job)
                     yield record
 
-    def _files(self, record, state, rating=None):
+    def _files(self, record, state, rating=None, *, listing=None):
         for index, name in enumerate(record["files"], 1):
             if name:
                 directory = self._image_directory(record, name)
                 if rating and directory.split("/", 1)[0] != rating:
+                    continue
+                if listing is not None and FLAT_IMAGE.fullmatch(name):
+                    path = self._listing_directory(state, record, name, listing) / name
+                    try:
+                        stat = path.lstat()
+                    except FileNotFoundError:
+                        continue
+                    if not S_ISREG(stat.st_mode) or getattr(stat, "st_reparse_tag", 0):
+                        path = self._path(f"{state}/{directory}/{name}")
+                        if not path.is_file():
+                            continue
+                    yield index, path
                     continue
                 path = self._path(f"{state}/{directory}/{name}")
                 if path.is_file():
@@ -1475,7 +1514,7 @@ class ImageReviews:
             return set(previous["files"])
         return ()
 
-    def _indexed_flat_file(self, state, path, records=None):
+    def _indexed_flat_file(self, state, path, records=None, listing=None):
         match = FLAT_IMAGE.fullmatch(path.name)
         if not match:
             return False
@@ -1491,7 +1530,7 @@ class ImageReviews:
             record = records[identity]
         if not record:
             return False
-        directory = self._path(f"{state}/{self._image_directory(record, path.name)}")
+        directory = self._listing_directory(state, record, path.name, listing)
         if record.get("layout") == "flat":
             return directory == path.parent and path.name in record["files"]
         return directory == path.parent / identity
@@ -1504,11 +1543,23 @@ class ImageReviews:
             "index": 1, "rating": rating, "name": relative.name, "file_modified": stat.st_mtime,
         }
 
-    def _manual_generation(self, path, stat):
-        stamp = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+    def _manual_generation(self, path, stat, listing=None):
+        stamp = file_version(stat)
         if (cached := self.embedded_metadata.get(path)) and cached[0] == stamp:
             self.embedded_metadata.move_to_end(path)
             return cached[1]
+        summary = (listing.read(path, stat, lambda: self._embedded_summary(path))
+                   if listing is not None else self._embedded_summary(path))
+        if summary is None:
+            return {}
+        self.embedded_metadata[path] = (stamp, summary)
+        self.embedded_metadata.move_to_end(path)
+        if len(self.embedded_metadata) > 2048:
+            self.embedded_metadata.popitem(last=False)
+        return summary
+
+    @staticmethod
+    def _embedded_summary(path):
         summary = {}
         try:
             with Image.open(path) as image:
@@ -1521,11 +1572,7 @@ class ImageReviews:
                 if portable["created"] is not None:
                     summary["created"] = portable["created"]
         except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
-            pass
-        self.embedded_metadata[path] = (stamp, summary)
-        self.embedded_metadata.move_to_end(path)
-        if len(self.embedded_metadata) > 2048:
-            self.embedded_metadata.popitem(last=False)
+            return None  # Retry transient read errors on the next listing.
         return summary
 
     def save_character_sheet(self, data, rating):
@@ -1548,9 +1595,9 @@ class ImageReviews:
             atomic_write(path, data)
             return self._manual_item(CHARACTER_SHEETS, Path(relative), path.stat())
 
-    def _manual_files(self, state, rating=None, *, include_generation=False):
+    def _manual_files(self, state, rating=None, *, include_generation=False, listing=None):
         root = self._path(state)
-        records = {}
+        records = listing.records if listing is not None else {}
         for directory, subdirs, files in os.walk(root):
             parent = Path(directory)
             indexed = self._indexed_names(state, parent)
@@ -1562,7 +1609,7 @@ class ImageReviews:
             ]
             for name in files:
                 path = parent / name
-                if (path.suffix.lower() not in IMAGE_TYPES or name in indexed or self._indexed_flat_file(state, path, records)
+                if (path.suffix.lower() not in IMAGE_TYPES or name in indexed or self._indexed_flat_file(state, path, records, listing)
                         or path.is_symlink() or path.resolve() != path):
                     continue
                 relative = path.relative_to(root)
@@ -1577,7 +1624,7 @@ class ImageReviews:
                 item = self._manual_item(state, relative, stat)
                 if not rating or item["rating"] == rating:
                     if include_generation:
-                        item.update(self._manual_generation(path, stat))
+                        item.update(self._manual_generation(path, stat, listing))
                     yield item.get("created", stat.st_mtime), item, path
 
     def _manual_lookup(self, image_id):
@@ -1659,20 +1706,24 @@ class ImageReviews:
                     "has_more": len(entries) > start + size}
 
     def _gallery_entries(self, state, rating, filters, lora_match, include_sources, group_sources):
-        hidden = self._hd_source_paths(state) if state in HD_STATES else set()
+        with GalleryIndex(self.gallery_db) as listing:
+            return self._scan_gallery(listing, state, rating, filters, lora_match, include_sources, group_sources)
+
+    def _scan_gallery(self, listing, state, rating, filters, lora_match, include_sources, group_sources):
+        hidden = self._hd_source_paths(state, listing=listing) if state in HD_STATES else set()
         root = self._path(state)
         expose_sources = include_sources and not group_sources
         entries = []
-        for record in self._records(state, rating):
+        for record in self._records(state, rating, listing=listing):
             legacy = self._legacy_metadata(record) if filters else None
-            for index, path in self._files(record, state, rating):
+            for index, path in self._files(record, state, rating, listing=listing):
                 if not expose_sources and path.relative_to(root).as_posix() in hidden:
                     continue
                 item = self._item(record, index, legacy, include_generation=bool(filters))
                 if not filters or self._matches_filters(item, filters, lora_match):
                     entries.append((record["created"], item, record))
         entries.extend(
-            (created, item, None) for created, item, path in self._manual_files(state, rating, include_generation=True)
+            (created, item, None) for created, item, path in self._manual_files(state, rating, include_generation=True, listing=listing)
             if (expose_sources or path.relative_to(root).as_posix() not in hidden)
             and (not filters or self._matches_filters(item, filters, lora_match))
         )
@@ -1842,13 +1893,14 @@ class ImageReviews:
             return result
 
     def filter_options(self, state, rating, *, include_sources=False):
-        with self.lock:
-            hidden = self._hd_source_paths(state) if state in HD_STATES else set()
+        with self.lock, GalleryIndex(self.gallery_db) as listing:
+            hidden = self._hd_source_paths(state, listing=listing) if state in HD_STATES else set()
+            root = self._path(state)
             facets = {key: {} for key in IMAGE_FILTERS}
-            for record in self._records(state, rating):
+            for record in self._records(state, rating, listing=listing):
                 legacy = self._legacy_metadata(record)
-                for index, path in self._files(record, state, rating):
-                    if not include_sources and path.relative_to(self._path(state)).as_posix() in hidden:
+                for index, path in self._files(record, state, rating, listing=listing):
+                    if not include_sources and path.relative_to(root).as_posix() in hidden:
                         continue
                     item = self._item(record, index, legacy)
                     for key, values in self._filter_values(item).items():

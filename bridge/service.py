@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from astrbot.api import logger
 from PIL import Image
 
-from .client import VIDEO_MIME, ComfyCancelled, ComfyClient, ComfyError, output_refs
+from .client import VIDEO_MIME, ComfyCancelled, ComfyClient, ComfyError, ImageDigests, output_refs
 from .image_archive import (
     DEFAULT_ARCHIVE,
     ImageArchive,
@@ -949,8 +949,7 @@ class ComfyService:
             "id": job.id, "workflow": job.workflow, "kind": job.kind, "seed": job.seed,
             "preset": job.preset, "timeout_seconds": job.timeout_seconds, "started_at_unix": time.time(),
             "workflow_config": (job.configuration or {}).get("workflow_config"),
-            "reference_sha256": (hashlib.sha256(image_data).hexdigest() if image_data
-                                 else (job.configuration or {}).get("reference_sha256")),
+            "reference_sha256": (job.configuration or {}).get("reference_sha256"),
         }
         input_digests = dict((job.configuration or {}).get("image_input_digests", {}))
         if replayed_from := (job.configuration or {}).get("replayed_from"):
@@ -981,22 +980,27 @@ class ComfyService:
                     folder, _, filename = name.rpartition("/")
                     original = await self.client.image_bytes({"filename": filename, "subfolder": folder, "type": match[2] or "input"})
                 refinement = await asyncio.to_thread(self.image_reviews.capture_refinement, original, job.owner)
+            digests = ImageDigests()
             if image_data:
+                trace["reference_sha256"] = await digests.get(image_data)
                 origin = reference_origin or (refinement or {}).get("source")
                 source = await asyncio.to_thread(self.image_reviews.reference_file, origin) if origin and self.reference_images else None
-                filename = await self.client.upload_image(image_data, **({"source": source} if source else {}))
+                filename = await self.client.upload_image(
+                    image_data, _digest=trace["reference_sha256"], **({"source": source} if source else {}),
+                )
                 for target in image_fields:
                     graph[target.node]["inputs"][target.name] = filename
                     input_digests[target.node] = trace["reference_sha256"]
             for branch, source in (control_sources or {}).items():
                 image_node = CONTROL_BRANCHES[job.workflow][branch].image
-                graph[image_node]["inputs"]["image"] = await self.client.upload_image(source["data"])
-                input_digests[image_node] = hashlib.sha256(source["data"]).hexdigest()
+                digest = await digests.get(source["data"])
+                graph[image_node]["inputs"]["image"] = await self.client.upload_image(source["data"], _digest=digest)
+                input_digests[image_node] = digest
             uploaded = {}
             for node, data in (input_images or {}).items():
-                digest = hashlib.sha256(data).hexdigest()
+                digest = await digests.get(data)
                 if digest not in uploaded:
-                    uploaded[digest] = await self.client.upload_image(data)
+                    uploaded[digest] = await self.client.upload_image(data, _digest=digest)
                 graph[node]["inputs"]["image"] = uploaded[digest]
                 input_digests[node] = digest
             if not video:
@@ -1107,7 +1111,7 @@ class ComfyService:
                     )
                 else:
                     links = await self._control_links(
-                        job, graph, record, control_sources or {}, control_outputs or {}, control_archive,
+                        job, graph, record, control_sources or {}, control_outputs or {}, control_archive, digests,
                     )
                     if replayed_from:
                         links = [*(job.configuration or {}).get("replay_control_links", ()), *links]
@@ -1176,7 +1180,7 @@ class ComfyService:
             if time.monotonic() - self.last_cleanup > 3600:
                 await asyncio.to_thread(self._cleanup)
 
-    async def _control_links(self, job, graph, record, sources, outputs, archive):
+    async def _control_links(self, job, graph, record, sources, outputs, archive, digests):
         links = []
         for branch, source in sources.items():
             details = {"branch": branch, "type": source["type"]}
@@ -1199,7 +1203,7 @@ class ComfyService:
                     asset = await asyncio.to_thread(
                         archive.record, job.id, branch, slot, data, control_type=source["type"],
                         source_kind=source["kind"], source_label=source["label"],
-                        source_sha256=hashlib.sha256(source["data"]).hexdigest(), preprocessor=metadata,
+                        source_sha256=await digests.get(source["data"]), preprocessor=metadata,
                     )
                     links.append({**details, "asset_id": asset["asset_id"], "new": True})
             except (OSError, ValueError, ComfyError) as exc:
