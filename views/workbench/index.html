@@ -1077,7 +1077,7 @@
               </template>
               <small class="section-note">多批次会分别入队，任务可单独取消。提示词按原文提交，生成完成后自动归档。</small>
               <section id="queue-video-tool" hidden aria-label="视频任务素材"></section>
-              <footer><button type="submit" class="primary" id="queue-add">加入队列</button></footer>
+              <footer class="task-submit"><span id="submit-note" role="status"></span><button type="submit" class="primary" id="queue-add">加入队列</button></footer>
             </form>
             <section id="queue-h3-prompt" class="h3-task-prompt wide" hidden aria-label="H3 提示词编辑器">
               <details class="h3-task-disclosure">
@@ -1185,9 +1185,11 @@
               <button type="button" id="queue-cancel-all" disabled>取消全部任务</button>
             </div>
           </div>
+          <div id="queue-sync-warning" role="status" hidden></div>
           <p id="queue-status" role="status" aria-live="polite"></p>
           <details class="compact-disclosure" open>
             <summary><strong id="queue-summary" aria-live="polite">当前队列</strong></summary>
+            <div id="queue-activity" hidden></div>
             <div id="queue-active"></div>
             <nav id="queue-active-pages" class="image-pages" aria-label="当前队列分页" hidden><button type="button" id="queue-active-prev">上一页</button><span id="queue-active-page"></span><button type="button" id="queue-active-next">下一页</button></nav>
           </details>
@@ -1208,7 +1210,19 @@
           </details>
           <details id="queue-recent-disclosure" class="compact-disclosure">
             <summary><strong>最近任务</strong></summary>
+            <div class="queue-search">
+              <input type="search" id="recent-search" placeholder="搜索工作流、任务 ID、种子或文件名" aria-label="搜索最近任务">
+              <select id="recent-state" aria-label="按任务状态筛选">
+                <option value="">全部状态</option><option value="failed">失败</option>
+                <option value="completed">已完成</option><option value="cancelled">已取消</option>
+              </select>
+            </div>
             <div id="queue-recent"></div>
+            <nav id="recent-pages" class="image-pages" aria-label="最近任务分页" hidden>
+              <button type="button" id="recent-prev">上一页</button>
+              <span id="recent-count" aria-live="polite"></span>
+              <button type="button" id="recent-next">下一页</button>
+            </nav>
           </details>
           </div>
           <section id="collage" hidden aria-labelledby="collage-title">
@@ -1352,7 +1366,7 @@
           </dialog>
           <dialog id="queue-cancel-dialog" aria-labelledby="queue-cancel-title">
             <h2 id="queue-cancel-title">取消全部任务？</h2>
-            <p>将取消当前队列中等待和处理中的任务。</p>
+            <p id="cancel-scope"></p>
             <form method="dialog"><footer>
               <button value="" autofocus>返回</button>
               <button value="cancel-all" class="primary">确认取消</button>

@@ -1134,3 +1134,60 @@ button.image-download {
   .model-link-tools { display: flex; flex-flow: row wrap; gap: 6px; }
   .model-link-tools button { width: auto; flex: 1 0 auto; padding: 8px 10px; }
 }
+
+/* Queue and task actions */
+#queue .queue-row {
+  --job-color: var(--muted);
+  margin-block: 9px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--job-color);
+  border-radius: 12px;
+  background: var(--surface);
+}
+#queue .queue-row[data-state="running"] { --job-color: var(--accent); }
+#queue .queue-row[data-state="completed"] { --job-color: light-dark(#126947, #75deb4); }
+#queue .queue-row[data-state="failed"] { --job-color: var(--error); }
+#queue .queue-heading .pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--job-color);
+  background: color-mix(in srgb, var(--job-color) 10%, var(--surface));
+  font-weight: 600;
+}
+#queue .queue-heading .pill::before {
+  content: ""; width: 7px; height: 7px; background: currentColor; border-radius: 50%;
+}
+#queue .queue-row small { color: var(--muted); line-height: 1.6; user-select: text; }
+#queue .queue-row .job-error, #queue-sync-warning {
+  margin-block: 8px; padding: 9px 12px; border-radius: 8px;
+  background: color-mix(in srgb, var(--error) 8%, var(--surface)); color: var(--error);
+}
+#queue .queue-stop, #queue-cancel-all:not(:disabled) { color: var(--error); }
+#queue-cancel-dialog button[value="cancel-all"] { background: var(--error); color: var(--surface); }
+#queue-activity, #recent-count, #submit-note { font-size: .9rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+#queue-activity { padding-block: 8px 2px; }
+.queue-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-block: 12px; }
+.queue-search > * { min-width: 0; }
+#recent-pages, #queue-active-pages { justify-content: center; }
+#queue-form .task-submit { align-items: center; }
+#queue-add { min-width: 9rem; min-height: 44px; }
+#queue-add[aria-busy=true] { cursor: progress; }
+:is(#queue, #create-task, .image-pages, .review-card) :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 3px;
+}
+@media (hover:hover) {
+  #queue .queue-row:hover, .review-card:hover { box-shadow: var(--shadow); border-color: var(--accent); }
+}
+@media (max-width:710px) {
+  #queue .queue-row { padding: 10px; }
+  #queue .queue-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  #queue .queue-heading button { margin: 0; }
+  #queue .queue-heading .pill { justify-self: end; }
+  #queue :is(button, select, input), .review-card-actions button, .image-pages button { min-height: 42px; }
+  #queue-form .task-submit {
+    position: sticky; bottom: 0; z-index: 3; background: var(--surface);
+    border-top: 1px solid var(--line); padding: 8px 0 max(8px, env(safe-area-inset-bottom));
+  }
+  #queue-add { flex: 1; }
+  #queue-form :is(input, textarea, select) { scroll-margin-bottom: 88px; }
+}

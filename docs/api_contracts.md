@@ -93,7 +93,7 @@ v3.20.0：图片列表 generation 增加可选 workflow_config 字符串，表�
 | `GET studio/input`、`GET studio/input/preview` | 用 `directory`、`page` 浏览受限的本机 ComfyUI input，`id` 指定要预览的图片 |
 | `POST studio/input/pick` | AstrBot 内嵌工作台登录后发送空对象，在 Windows 主机的 ComfyUI input 中打开文件选择窗口。选图返回 `id`（input 相对路径），取消返回 `cancelled: true`。已有文件窗口返回 409，超时返回 408，窗口或目录不可用返回 503。远程工作台使用目录和预览查询 |
 | `GET/POST studio/control-assets`、`GET studio/control-assets/preview` | 按控制图状态分页，查询可传 `type` 在分页前限定控制类型。按稳定 ID 预览或设置独立评价状态，预览返回 `src` 和 `asset` |
-| `POST studio/queue/cancel`、`POST studio/queue/cancel-all` | 取消指定插件任务或插件任务队列，区分已提交和本地排队 |
+| `POST studio/queue/cancel`、`POST studio/queue/cancel-all` | 单项取消沿用原接口。批量取消可传 `{"ids":[完整任务ID]}`，仅取消列出的活动任务。空数组不取消任务，错误格式返回 400。空正文或 `{}` 兼容旧客户端，取消请求到达时的全部活动任务。 |
 | `GET studio/images` | `state` 默认 `unevaluate`，图库用 `favourite` 或 `pass`。可传 `rating`、JSON `filters`、`facets=1` 或 `lora_match=all`。页码 `page` 从 1 开始，待评按任务计数，图库按图片计数 |
 | `POST studio/images`、`POST studio/images/delete` | JSON 提供 `id` 和 `state`。评价的可选 `source` 默认 `unevaluate` |
 | `POST studio/images/batch` | 提供 `kind`（`images` 或 `controls`）、`source`、`action`（`move` 或 `delete`）和最多 100 个去重的 `ids`。移动附带 `destination`，归档图片可使用 `rating:SFW` 或 `rating:NSFW`。响应的 `completed` 是已完成 ID，`failed` 包含各失败项的 `id` 和 `message`。 |

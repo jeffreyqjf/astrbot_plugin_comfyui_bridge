@@ -1930,6 +1930,8 @@ function clearQueueWorkflowOptions() {
   savedQQTimeout = undefined;
   queueSnapshot = "";
   queueJobs = [];
+  queueRenderKeys.delete(get("queue-active"));
+  queueRenderKeys.delete(get("queue-recent"));
 }
 
 function archiveRow(rule = { tag: "", folder: "" }) {
@@ -2591,8 +2593,12 @@ function createTaskMessage(text, error = false) {
   setStatus("create-task-status", text, error);
 }
 
+const queueRenderKeys = new WeakMap();
 function renderQueueJobs(id, jobs, empty) {
   const list = get(id);
+  const signature = JSON.stringify([jobs, empty]);
+  if (queueRenderKeys.get(list) === signature) return;
+  queueRenderKeys.set(list, signature);
   list.replaceChildren();
   if (!jobs.length) {
     const note = document.createElement("p");
@@ -2603,6 +2609,7 @@ function renderQueueJobs(id, jobs, empty) {
   for (const job of jobs) {
     const row = document.createElement("article");
     row.className = "queue-row";
+    row.dataset.state = job.state;
     const heading = document.createElement("div");
     heading.className = "queue-heading";
     const title = document.createElement("strong");
@@ -2619,12 +2626,13 @@ function renderQueueJobs(id, jobs, empty) {
     inspect.addEventListener("click", () => jobDetails.open(job.id));
     heading.append(inspect);
     row.addEventListener("click", event => {
-      if (!event.target.closest("button, a")) jobDetails.open(job.id);
+      if (!event.target.closest("button, a") && !window.getSelection()?.toString()) jobDetails.open(job.id);
     });
     if (job.can_cancel) {
       const cancel = document.createElement("button");
       cancel.type = "button";
       cancel.textContent = "取消任务";
+      cancel.className = "queue-stop";
       cancel.addEventListener("click", () => changeQueue(
         "studio/queue/cancel", { id: job.id }, cancel,
         (result) => result.state === "cancelled" ? "任务已取消。" : "任务已结束。",
@@ -2639,6 +2647,7 @@ function renderQueueJobs(id, jobs, empty) {
     for (const text of [job.error, ...outputs].filter(Boolean)) {
       const detail = document.createElement("small");
       detail.textContent = text;
+      if (text === job.error) detail.className = "job-error";
       row.append(detail);
     }
     if (job.video_previews?.length) {
@@ -2675,14 +2684,48 @@ function renderActiveQueue() {
 }
 get("queue-active-prev").onclick = () => { activeQueuePage--; renderActiveQueue(); savePage(activeQueueKey, activeQueuePage); };
 get("queue-active-next").onclick = () => { activeQueuePage++; renderActiveQueue(); savePage(activeQueueKey, activeQueuePage); };
+const recentState = get("recent-state"), recentSearch = get("recent-search");
+const recentKey = pageKey("recent-queue");
+let recentPage = 1;
 function renderRecentQueue() {
   if (!get("queue-recent-disclosure").open) return;
-  renderQueueJobs("queue-recent", queueJobs.filter(job => !activeQueueJob(job)).reverse().slice(0, 30), "暂无最近任务。");
+  const query = recentSearch.value.trim().toLowerCase();
+  const rows = queueJobs.filter(job => {
+    if (activeQueueJob(job) || (recentState.value && job.state !== recentState.value)) return false;
+    if (!query) return true;
+    const names = job.outputs.map((path) => path.split(/[\\/]/).at(-1));
+    return [job.workflow, workflowTitle(job.workflow), job.id, job.seed, job.error, ...names]
+      .some(value => String(value ?? "").toLowerCase().includes(query));
+  }).reverse();
+  const pages = Math.max(1, Math.ceil(rows.length / 10));
+  recentPage = Math.max(1, Math.min(recentPage, pages));
+  renderQueueJobs("queue-recent", rows.slice((recentPage - 1) * 10, recentPage * 10),
+    query || recentState.value ? "没有匹配的任务，请调整关键词或状态。" : "暂无最近任务。");
+  get("recent-pages").hidden = !rows.length;
+  get("recent-count").textContent = `共 ${rows.length} 项 · ${recentPage} / ${pages} 页`;
+  get("recent-prev").disabled = recentPage === 1;
+  get("recent-next").disabled = recentPage === pages;
 }
-get("queue-recent-disclosure").addEventListener("toggle", renderRecentQueue);
+recentSearch.oninput = recentState.onchange = () => { recentPage = 1; renderRecentQueue(); };
+function stepRecent(delta) {
+  recentPage += delta;
+  renderRecentQueue();
+  if (!recentState.value && !recentSearch.value.trim()) savePage(recentKey, recentPage);
+}
+get("recent-prev").onclick = () => stepRecent(-1);
+get("recent-next").onclick = () => stepRecent(1);
+get("queue-recent-disclosure").addEventListener("toggle", () => {
+  if (!recentState.value && !recentSearch.value.trim()) recentPage = readPage(recentKey);
+  renderRecentQueue();
+});
 
 function updateQueueJobs(jobs) {
   queueJobs = jobs;
+  const activity = get("queue-activity");
+  const waiting = jobs.filter(job => job.state === "queued").length;
+  const running = jobs.filter(job => job.state === "running").length;
+  activity.hidden = !waiting && !running;
+  activity.textContent = `处理中 ${running}　·　等待中 ${waiting}`;
   get("queue-cancel-all").disabled = !jobs.some(activeQueueJob);
   renderActiveQueue();
   renderRecentQueue();
@@ -2716,6 +2759,8 @@ async function refreshQueue(reportError = false) {
       queueMessage("");
       notify("队列已刷新。");
     }
+    get("queue-sync-warning").hidden = true;
+    get("queue-cancel-all").disabled = !data.jobs.some(activeQueueJob);
     const snapshot = JSON.stringify(data);
     if (snapshot === queueSnapshot) return;
     queueSnapshot = snapshot;
@@ -2726,9 +2771,12 @@ async function refreshQueue(reportError = false) {
     summary.textContent = `当前队列 · ${data.active} / ${data.limit}`;
     updateQueueJobs(data.jobs);
   } catch (error) {
-    if (!panel.hidden && mutation === queueMutation
-        && (reportError || (!queueSnapshot && !get("queue-status").textContent))) {
-      queueMessage(error.message, true);
+    if (!panel.hidden && mutation === queueMutation) {
+      const warning = get("queue-sync-warning");
+      warning.hidden = false;
+      warning.textContent = (queueSnapshot ? "当前显示上次同步的队列。" : "队列读取失败。") + "正在自动重试。";
+      get("queue-cancel-all").disabled = true;
+      if (reportError) notify(error.message);
     }
   } finally {
     queueReading = false;
@@ -4035,6 +4083,7 @@ function openCreateTask() {
 function openQueue() {
   if (!studio || loading || get("save").disabled || !get("queue").hidden) return;
   activeQueuePage = readPage(activeQueueKey);
+  if (!recentState.value && !recentSearch.value.trim()) recentPage = readPage(recentKey);
   showPanel("queue", get("open-queue"));
   if (matchMedia("(max-width: 710px)").matches) {
     get("queue-top").scrollIntoView({block: "start", behavior: "instant"});
@@ -4061,13 +4110,17 @@ get("queue-preset-account").addEventListener("change", () => {
 });
 get("queue-refresh").addEventListener("click", () => refreshQueue(true));
 const cancelQueueDialog = get("queue-cancel-dialog");
+let cancelIds = [];
 get("queue-cancel-all").addEventListener("click", () => {
+  cancelIds = queueJobs.filter(activeQueueJob).map(job => job.id);
+  if (!cancelIds.length) return;
+  get("cancel-scope").textContent = `将取消当前的 ${cancelIds.length} 个任务，包括正在处理的任务。之后加入的任务不受影响。`;
   cancelQueueDialog.returnValue = "";
   cancelQueueDialog.showModal();
 });
 cancelQueueDialog.addEventListener("close", () => {
   if (cancelQueueDialog.returnValue !== "cancel-all") return;
-  changeQueue("studio/queue/cancel-all", {}, get("queue-cancel-all"), ({ cancelled, finished, failed }) =>
+  changeQueue("studio/queue/cancel-all", {ids: cancelIds}, get("queue-cancel-all"), ({ cancelled, finished, failed }) =>
     [`已取消 ${cancelled} 项 · 已结束 ${finished} 项 · 未确认取消 ${failed.length} 项`,
       ...failed.map((job) => `ID ${job.id} · ${job.message}`)].join("\n"));
 });
@@ -4088,9 +4141,31 @@ get("queue-qq-timeout-form").addEventListener("submit", (event) => {
       : `${title} 已保存 QQ 提醒时间。`;
   });
 });
-get("queue-form").addEventListener("submit", async (event) => {
+let preparingTask = false;
+get("queue-form").addEventListener("submit", async event => {
   event.preventDefault();
-  if (applyingQueuePreset) return;
+  const button = get("queue-add"), note = get("submit-note");
+  if (preparingTask || queueWriting || applyingQueuePreset || button.disabled) return;
+  preparingTask = true;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  note.textContent = "正在准备任务…";
+  try {
+    await submitTask(queueWorkflow.value, queueConfig.value);
+  } catch (error) {
+    createTaskMessage(error.message, true);
+  } finally {
+    preparingTask = false;
+    button.removeAttribute("aria-busy");
+    note.textContent = "";
+    button.disabled = queueWriting || Boolean(queueConfigError) || queueWorkflow.disabled || !queueWorkflow.options.length;
+  }
+});
+
+async function submitTask(initialWorkflow, initialConfig) {
+  const originalLoad = queueConfigReady;
+  const configurationChanged = () => originalLoad !== queueConfigReady || initialWorkflow !== queueWorkflow.value ||
+    initialConfig !== queueConfig.value || get("queue-form").hidden || get("create-task").hidden;
   await queueConfigReady;
   if (queueConfigError) { createTaskMessage(queueConfigError, true); return; }
   let toolboxPayload;
@@ -4099,6 +4174,10 @@ get("queue-form").addEventListener("submit", async (event) => {
     toolboxPayload = await h3Toolbox.payload();
   }
   catch (error) { createTaskMessage(error.message, true); return; }
+  if (configurationChanged()) {
+    createTaskMessage("任务配置已切换，请确认后重新提交。", true);
+    return;
+  }
   const mossMode = mossTask.mode();
   const usesPresets = taskInputs.presets && mossMode !== "replace";
   const preset = usesPresets ? get("queue-preset").value : "";
@@ -4155,7 +4234,7 @@ get("queue-form").addEventListener("submit", async (event) => {
     if (queueLoraMode.value === "sweep") data.lora_sweep = true;
     if (stepMode) data.lora_step_sweep = queueStepSelection;
   }
-  changeQueue("studio/queue", async () => {
+  await changeQueue("studio/queue", async () => {
     const files = withReference ? [...get("queue-reference-file").files] : [];
     const multiple = files.length > 1;
     if (multiple) {
@@ -4170,6 +4249,10 @@ get("queue-form").addEventListener("submit", async (event) => {
       taskFeatures.payload(),
       videoTask.payload(),
     ]);
+    if (configurationChanged()) {
+      throw new Error("任务配置已切换，请确认后重新提交。");
+    }
+    get("submit-note").textContent = "正在提交…";
     const payload = {...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...features, ...videoSources, ...mossTask.payload()};
     return multiple ? files.map(file => async () => ({...payload, count: 1, ...await queueReferencePayload(false, file)})) : payload;
   }, get("queue-add"), (result) => {
@@ -4177,7 +4260,7 @@ get("queue-form").addEventListener("submit", async (event) => {
     if (toolboxPayload.h3_toolbox) void h3Toolbox.watch(result.jobs);
     return `已加入 ${result.jobs.length} 项任务，可在任务队列查看进度。`;
   }, { create: true, opensQueue: (result) => !toolboxPayload.h3_toolbox && result.jobs.length > 0 });
-});
+}
 setInterval(() => { if (!document.hidden) void refreshQueue(); }, 2500);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) void refreshQueue(); });
 

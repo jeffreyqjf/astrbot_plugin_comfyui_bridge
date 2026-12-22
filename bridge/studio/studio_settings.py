@@ -2451,7 +2451,19 @@ class StudioSettings:
     async def cancel_all(self):
         if not request.username:
             return error_response("请登录 AstrBot 面板。", status_code=401)
-        return json_response(await self.service.cancel_all())
+        try:
+            body = await request.body()
+            data = json.loads(body or b"{}")
+            if data == {}:
+                return json_response(await self.service.cancel_all())
+            if not isinstance(data, dict) or set(data) != {"ids"} or not isinstance(data["ids"], list):
+                raise ValueError("取消任务列表无效。")
+            ids = data["ids"]
+            if any(not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) for key in ids):
+                raise ValueError("取消任务 ID 无效。")
+            return json_response(await self.service.cancel_all(set(ids)))
+        except (ValueError, RecursionError):
+            return error_response("取消任务列表无效，请刷新后重试。", status_code=400)
 
     async def input_entries(self):
         if not request.username:

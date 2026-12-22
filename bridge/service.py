@@ -1334,8 +1334,9 @@ class ComfyService:
             job.submission_done.set()
         return job
 
-    async def cancel_all(self):
-        jobs = [job for job in self.queue_jobs() if job.state in {"queued", "running"}]
+    async def cancel_all(self, ids=None):
+        jobs = [job for job in self.queue_jobs() if job.state in {"queued", "running"}
+                and (ids is None or job.id in ids)]
         for job in jobs:
             if job.state == "queued":
                 await self.cancel_job(job.id)

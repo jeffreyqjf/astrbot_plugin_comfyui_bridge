@@ -438,7 +438,11 @@ export function mountImageReviews({
   function galleryThumbnail(id, state) {
     const key = thumbKey(id, state);
     const cached = galleryThumbnails.get(key);
-    if (cached) return cached.request;
+    if (cached) {
+      galleryThumbnails.delete(key);
+      galleryThumbnails.set(key, cached);
+      return cached.request;
+    }
     const row = {};
     row.request = bridge.apiGet("studio/images/file", {id, ...(state ? {state} : {})})
       .then(result => { row.src = result.src; return result; })
@@ -457,16 +461,30 @@ export function mountImageReviews({
     await image.decode();
   }
 
+  async function prepareFirstTiles(requests) {
+    // Keep decoding in the background when the network or one file is slow.
+    let timer;
+    try {
+      await Promise.race([Promise.allSettled(requests), new Promise(resolve => { timer = setTimeout(resolve, 250); })]);
+    } finally { clearTimeout(timer); }
+  }
+
   const previews = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
       if (!isIntersecting) continue;
       previews.unobserve(target);
       const {image, state, controlAsset} = target.dataset;
-      const request = controlAsset
+      const request = () => controlAsset
         ? bridge.apiGet("studio/control-assets/preview", {id: image, ...(state ? {state} : {})})
         : galleryThumbnail(image, state);
-      request
-        .then(({ src }) => { target.src = src; })
+      target.decoding = "async";
+      request()
+        .catch(async error => {
+          await new Promise(resolve => setTimeout(resolve, 650));
+          if (!target.isConnected || target.dataset.image !== image) throw error;
+          return request();
+        })
+        .then(({ src }) => { if (target.dataset.image === image) target.src = src; })
         .catch(() => { target.alt += "（缩略图不可用）"; });
     }
   }, { rootMargin: "120px" });
@@ -1284,13 +1302,13 @@ export function mountImageReviews({
       }
       const display = async ({entry, thumbnail}, prepare = false) => {
         const {src} = await readResourcePreview(entry, kind, state);
-        if (prepare) await decodeThumbnail(src);
+        if (prepare) await decodeThumbnail(src).catch(() => {});
         if (version !== resourceVersion || !resourcePicker.open) return;
         thumbnail.src = src;
         thumbnail.hidden = false;
       };
       const visible = resourceList.childElementCount ? 6 : 0;
-      if (visible) await Promise.allSettled(thumbnails.slice(0, visible).map(row => display(row, true)));
+      if (visible) await prepareFirstTiles(thumbnails.slice(0, visible).map(row => display(row, true)));
       if (version !== resourceVersion || !resourcePicker.open) return;
       resourceList.replaceChildren(next);
       resourceFilters.report("");
@@ -2546,7 +2564,7 @@ export function mountImageReviews({
       const snapshot = JSON.stringify(data);
       const items = data.images ?? data.jobs.flatMap((job) => job.images);
       if (filtering && snapshot !== list.snapshot && oldItems.length) {
-        await Promise.allSettled(items.filter(item => !item.asset_id).slice(0, 6).map(async item => {
+        await prepareFirstTiles(items.filter(item => !item.asset_id).slice(0, 6).map(async item => {
           const {src} = await galleryThumbnail(item.id, item.state || query.state);
           await decodeThumbnail(src);
         }));
