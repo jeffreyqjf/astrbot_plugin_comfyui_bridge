@@ -1,6 +1,10 @@
 # ComfyUI 工作台
 
-AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v7.7.2**。可从 v4.x、v5.x 和 v6.x 直接升级。
+AstrBot 插件，支持 QQ（aiocqhttp / OneBot V11）文生图、附图重绘、WAN 2.2 和 H3 视频、手机工作台和自动回传。适用于 AstrBot 4.29.0+、Python 3.10+。当前版本 **v7.7.3**。可从 v4.x、v5.x 和 v6.x 直接升级。
+
+### v7.7.3 H3 双采接续
+
+修复旧工作流从一采草稿转二采时节点 41 缺少 `keep_video_refs` 的错误。默认保留参考视频，已有配置明确关闭时继续关闭。更新插件后可重新选择原一采草稿提交二采。
 
 ### v7.7.2 Anima 分支保存
 

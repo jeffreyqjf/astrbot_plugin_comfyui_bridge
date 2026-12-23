@@ -39,6 +39,11 @@ def toolbox_workflow(name, graph, settings, mapping=None):
         inputs = node.get("inputs", {})
         if isinstance(inputs.get("filename_prefix"), str) and inputs["filename_prefix"] in old:
             selected[key] = {**node, "inputs": {**inputs, "filename_prefix": TOOLBOX_OUTPUT_PREFIXES[name][key]}}
+    if name == H3_DUAL:
+        # Older installed graphs and saved presets predate this required Toolbox input.
+        for key, node in selected.items():
+            if node.get("class_type") == "AmiaomiaoH3_SecondPassPrepare" and "keep_video_refs" not in node["inputs"]:
+                selected[key] = {**node, "inputs": {**node["inputs"], "keep_video_refs": True}}
     if name == PH3_IMAGE and "32" in selected and selected["44"]["inputs"]["boolean"] is False:
         # Keep the optional rewriter editable in the saved profile, but detach it from
         # the active output to avoid validating its model when rewriting is disabled.

@@ -492,6 +492,7 @@
         "audio_policy": "auto",
         "second_pass_audio_source": "legacy_policy",
         "second_pass_audio_strength": 0,
+        "keep_video_refs": true,
         "upscale_model": [
           "9",
           0

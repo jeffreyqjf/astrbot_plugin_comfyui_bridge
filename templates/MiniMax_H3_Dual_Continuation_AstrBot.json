@@ -2838,6 +2838,15 @@
             "name": "second_pass_audio_strength"
           },
           "link": null
+        },
+        {
+          "localized_name": "保留参考视频",
+          "name": "keep_video_refs",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "keep_video_refs"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -2877,12 +2886,14 @@
       "widgets_values": [
         "auto",
         "legacy_policy",
-        0
+        0,
+        true
       ],
       "widgets_values_named": {
         "audio_policy": "auto",
         "second_pass_audio_source": "legacy_policy",
-        "second_pass_audio_strength": 0
+        "second_pass_audio_strength": 0,
+        "keep_video_refs": true
       }
     },
     {

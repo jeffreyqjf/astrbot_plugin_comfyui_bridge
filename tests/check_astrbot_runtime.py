@@ -407,6 +407,8 @@ async def check_h3_toolbox(instance):
                 assert run.call_args.kwargs["execution_outputs"] == [delivery, "50"]
                 assert graph["50"]["inputs"]["link"] == ["6108", 2]
                 assert graph["41"]["inputs"]["template"] == ["40", 0]
+                assert graph["41"]["inputs"]["keep_video_refs"] is True
+                assert graph["41"]["inputs"]["first_pass"] == ["6010", 0]
                 assert 0 <= graph["38"]["inputs"]["seed"] == job.seed <= 1125899906842624
                 assert graph["6005:5995"]["inputs"]["noise_seed"] == ["38", 0]
                 assert graph["6011:6007"]["inputs"]["noise_seed"] == ["38", 0]

@@ -69,6 +69,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class SeedRangeTests(unittest.TestCase):
+    def test_h3_dual_legacy_second_pass_defaults_without_overwriting_explicit_choice(self):
+        profile = json.loads((ROOT / "workflows" / f"{H3_DUAL}.json").read_bytes())
+        inputs = profile["prompt"]["41"]["inputs"]
+        self.assertIs(inputs.pop("keep_video_refs"), True)
+        graph, _ = workflow_from_profile(H3_DUAL, profile).prepare("A shot")
+        self.assertIs(graph["41"]["inputs"]["keep_video_refs"], True)
+        self.assertNotIn("keep_video_refs", inputs)
+        inputs["keep_video_refs"] = False
+        graph, _ = workflow_from_profile(H3_DUAL, profile).prepare("A shot")
+        self.assertIs(graph["41"]["inputs"]["keep_video_refs"], False)
+
     def test_h3_dual_random_and_fixed_use_the_rgthree_limit(self):
         maximum = 1125899906842624
         profile = json.loads((ROOT / "workflows" / f"{H3_DUAL}.json").read_bytes())
