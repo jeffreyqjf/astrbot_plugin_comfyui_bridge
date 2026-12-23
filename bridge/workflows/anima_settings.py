@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from astrbot.api.web import error_response, json_response, request
 
-from ..client import ComfyError
+from ..client import ComfyConnectionError, ComfyError
 from ..lora_settings import LoraSettings
 from ..service import ANIMA_MAPPING, ANIMA_WORKFLOW
 from .anima_role_ref import (
@@ -107,6 +107,23 @@ def branch_groups(canvas):
         if nodes:
             groups[str(key)] = (BRANCH_LABELS.get(key, group["title"]), nodes)
     return groups
+
+
+def canvas_schema_types(canvas):
+    """Include bypassed branches and nested node types needed on the next export."""
+    subgraphs = canvas.get("definitions", {}).get("subgraphs", [])
+    virtual = {"Note", "MarkdownNote", "Fast Groups Bypasser (rgthree)", "Image Comparer (rgthree)",
+               *(group.get("id") for group in subgraphs)}
+    names = set()
+    for graph in [canvas, *subgraphs]:
+        for node in graph.get("nodes", []):
+            if node["type"] in virtual:
+                continue
+            names.add(node["type"])
+            alternate = (node.get("properties") or {}).get("Node name for S&R")
+            if isinstance(alternate, str) and alternate:
+                names.add(alternate)
+    return names
 
 
 def all_fields(graph, canvas, schemas):
@@ -215,6 +232,7 @@ class AnimaSettings(LoraSettings):
         self.canvas_path = self.workspace / "user/default/workflows" / self.path.name
         self.schema_lock = asyncio.Lock()
         self.schema_snapshot = None
+        self.editor_snapshot = None
 
     def canvas_source(self):
         candidates = (
@@ -369,8 +387,7 @@ class AnimaSettings(LoraSettings):
         if not python.is_file():
             raise WorkflowError("找不到 ComfyUI 的 Python 环境，请在插件配置检查 ComfyUI 目录。")
         canvas = base_anima_canvas(canvas)
-        graphs = [canvas, *canvas.get("definitions", {}).get("subgraphs", [])]
-        types = {node.get("type") for graph in graphs for node in graph.get("nodes", [])}
+        types = canvas_schema_types(canvas)
         payload = json.dumps(
             {"canvas": canvas, "schemas": {key: schemas[key] for key in types if key in schemas},
              "variants": variants}, ensure_ascii=True
@@ -398,10 +415,9 @@ class AnimaSettings(LoraSettings):
         return json.loads(stdout)
 
     async def _settings_schemas(self, graph, canvas):
-        node_types = {ROLE_REF_TYPE, *(node["class_type"] for node in graph.values())}
-        node_types.update(
-            node["type"] for node in canvas["nodes"] if node["mode"] == 4 and node.get("widgets_values_named")
-        )
+        # The exporter can turn the disabled final SaveImage into a PreviewImage.
+        node_types = {ROLE_REF_TYPE, "PreviewImage", *canvas_schema_types(canvas),
+                      *(node["class_type"] for node in graph.values())}
         return await self.service.client.node_schemas(node_types, cached=True)
 
     async def _all_schemas(self, *, cached=False):
@@ -414,6 +430,7 @@ class AnimaSettings(LoraSettings):
 
     async def describe_profile(self, revision, graph, settings, canvas):
         schemas = await self._settings_schemas(graph, canvas)
+        self.editor_snapshot = (revision, monotonic() + 900, schemas)
         return await asyncio.to_thread(self._describe, revision, graph, settings, canvas, schemas)
 
     async def get(self):
@@ -672,10 +689,14 @@ class AnimaSettings(LoraSettings):
                 revision, graph, settings, canvas = self._read()
                 if payload.get("revision") != revision:
                     return error_response("工作流已更新，请刷新参数页后重试。", status_code=409)
-                if payload.get("rebuild") is True or payload.get("branches"):
-                    schemas = await self._all_schemas()
+                # Bind the editor's schemas to both the API graph and canvas revision.
+                # Saving must never fetch the server-wide /object_info catalog.
+                snapshot = self.editor_snapshot
+                if snapshot and snapshot[0] == revision and snapshot[1] > monotonic():
+                    _, expires, schemas = snapshot
                 else:
                     schemas = await self._settings_schemas(graph, canvas)
+                    expires = monotonic() + 900
                 profile, workflow = await self._prepare(payload, graph, settings, canvas, schemas)
                 before = read_profile(self.path)
                 canvas_raw = read_profile(self.canvas_source())
@@ -683,17 +704,24 @@ class AnimaSettings(LoraSettings):
                     return error_response("工作流已更新，请刷新参数页后重试。", status_code=409)
                 saved = profile_bytes(profile)
                 saved_graph, saved_settings = profile_parts(profile)
+                new_revision = workflow_revision(saved, canvas_raw)
                 response = json_response(await asyncio.to_thread(
-                    self._describe, workflow_revision(saved, canvas_raw),
+                    self._describe, new_revision,
                     saved_graph, saved_settings, json.loads(canvas_raw), schemas,
                 ))
                 if update_config is not None and "update_config" in payload:
                     await update_config(payload["update_config"], workflow, self.path, before, saved, canvas_raw)
                 else:
                     atomic_write(self.path, saved)
+                self.editor_snapshot = (new_revision, expires, schemas)
                 self.service.workflows[self.workflow_name] = workflow
                 self.service.errors.pop(self.workflow_name, None)
                 return response
+        except ComfyConnectionError:
+            return error_response(
+                "未能读取 Anima 节点信息，设置尚未保存。请检查 ComfyUI 服务和连接后再次保存，无需重新填写。",
+                status_code=503,
+            )
         except (OSError, ValueError, KeyError, TypeError, TimeoutError, ComfyError) as exc:
             return error_response(str(exc) or "导出超时，请重试。", status_code=400)
 

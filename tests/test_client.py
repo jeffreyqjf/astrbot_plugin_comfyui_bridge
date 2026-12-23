@@ -2,13 +2,22 @@ import asyncio
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
-from bridge.client import ComfyClient
+from bridge.client import ComfyClient, ComfyConnectionError
 from bridge.workflows.anima_settings import AnimaSettings
 
 
 class NodeSchemaTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_prompt_submission_warns_about_possible_queue_entry(self):
+        client = ComfyClient("http://127.0.0.1:8188")
+        client.session = Mock(closed=False)
+        client.session.request.side_effect = asyncio.TimeoutError
+        for method, path in [("GET", "/object_info/KSampler"), ("POST", "/queue"), ("POST", "/prompt")]:
+            with self.assertRaises(ComfyConnectionError) as error:
+                await client.request(method, path)
+            self.assertEqual("可能已入队" in str(error.exception), path == "/prompt")
+
     async def test_anima_submission_uses_recent_schema_and_refetches_after_expiry(self):
         request = AsyncMock(side_effect=[{"Example": {}}, {"Example2": {}}, {"Example3": {}}])
         settings = AnimaSettings(SimpleNamespace(

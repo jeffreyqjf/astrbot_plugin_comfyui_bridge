@@ -144,10 +144,10 @@ class ComfyClient:
                     raise ComfyError("ComfyUI 返回了非预期的接口数据。")
                 return result
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            raise ComfyConnectionError(
-                "无法连接 ComfyUI 或请求超时，请确认服务已启动、地址和端口正确。"
-                "提交请求超时时可能已入队，请先检查 ComfyUI 队列再重试。"
-            ) from exc
+            message = "无法连接 ComfyUI 或请求超时，请确认服务已启动、地址和端口正确。"
+            if method == "POST" and route == "/prompt":
+                message += "提交请求超时时可能已入队，请先检查 ComfyUI 队列再重试。"
+            raise ComfyConnectionError(message) from exc
         finally:
             if handle:
                 await asyncio.to_thread(handle.close)

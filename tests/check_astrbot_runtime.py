@@ -85,7 +85,39 @@ async def check_task_workflow_configs(instance):
             assert saved.status_code == 200, saved.body
             assert requests.await_count == before
             assert json.loads(saved.body)["positive_prefix"] == "fixture"
-    print("PASS: task config apply skips schema fetches and settings saves reuse cached schemas")
+            if name == "Anima_T2I_AstrBot":
+                anima = instance.studio.anima
+                revision, graph, _, _ = anima._read()
+                service.client.schema_cache.clear()
+
+                async def export(canvas, schemas, graph=graph):
+                    assert "easy imageRemBg" in schemas and "PreviewImage" in schemas
+                    assert next(node for node in canvas["nodes"] if node["id"] == 124)["mode"] == 0
+                    return graph
+
+                with patch.object(anima, "_export", side_effect=export) as converter:
+                    toggled = await call("POST", path, payload={
+                        "workflow": name, "revision": revision, "branches": {"17": True},
+                        "rebuild": True, "update_config": "任务测试",
+                    })
+                    assert toggled.status_code == 200, toggled.body
+                    converter.assert_awaited_once()
+                    assert requests.await_count == before
+                    assert anima._read()[2]["branches"]["17"] is True
+                    assert (await call("POST", path, payload={"revision": revision})).status_code == 409
+                latest = json.loads(toggled.body)["revision"]
+                original = anima.path.read_bytes()
+                anima.editor_snapshot = (latest, 0, {})
+                client_module = importlib.import_module(f"data.plugins.{PLUGIN}.bridge.client")
+                offline = client_module.ComfyConnectionError("offline")
+                with patch.object(service.client, "node_schemas", side_effect=offline):
+                    failed = await call("POST", path, payload={
+                        "workflow": name, "revision": latest, "branches": {"17": False}, "update_config": "任务测试",
+                    })
+                assert failed.status_code == 503, failed.body
+                assert "尚未保存" in failed.body.decode() and "入队" not in failed.body.decode()
+                assert anima.path.read_bytes() == original
+    print("PASS: task config apply and Anima branch saves reuse editor schemas without full catalog requests")
 
 
 async def check_anima_role_refs(instance):
