@@ -2627,7 +2627,7 @@ function renderQueueJobs(id, jobs, empty) {
     title.textContent = workflowTitle(job.workflow);
     const state = document.createElement("span");
     state.className = "pill";
-    state.textContent = queueStates[job.state] ?? job.state;
+    state.textContent = job.preparing ? "准备工作流中" : (queueStates[job.state] ?? job.state);
     heading.append(title, state);
     const inspect = document.createElement("button");
     inspect.type = "button";
@@ -4013,13 +4013,15 @@ async function restoreTaskDraft(presetSelection) {
       restore(settings[field], value[`control:${branch}:${field}`]);
       settings[field].dispatchEvent(new Event("change", {bubbles: true}));
     }
-    if (queueMode.value === "simple") await restoreRichTaskDraft();
-    if (!current()) return;
     const loras = Object.entries(value).filter(([key]) => key.startsWith("lora:"));
-    if (loras.length && !queueLora.hidden && queueLoraFamily) {
-      queueLora.open = true;
-      await loadQueueLoras();
-      if (!current()) return;
+    const restoreLoras = loras.length && !queueLora.hidden && queueLoraFamily;
+    if (restoreLoras) queueLora.open = true;
+    await Promise.all([
+      queueMode.value === "simple" && restoreRichTaskDraft(),
+      restoreLoras && loadQueueLoras(),
+    ]);
+    if (!current()) return;
+    if (restoreLoras) {
       if (!queueLoraEntries) {
         queueConfigError = "LoRA 记忆恢复失败，请重新打开新建任务重试。";
         createTaskMessage(queueConfigError, true);
@@ -4265,6 +4267,7 @@ async function submitTask(initialWorkflow, initialConfig) {
     }
     get("submit-note").textContent = "正在提交…";
     const payload = {...data, ...reference, ...controlnets, ...media, ...toolboxPayload, ...features, ...videoSources, ...mossTask.payload()};
+    if (workflow === "Anima_T2I_AstrBot") payload.defer_preparation = true;
     return multiple ? files.map(file => async () => ({...payload, count: 1, ...await queueReferencePayload(false, file)})) : payload;
   }, get("queue-add"), (result) => {
     get("queue-image-nsfw").checked = false;

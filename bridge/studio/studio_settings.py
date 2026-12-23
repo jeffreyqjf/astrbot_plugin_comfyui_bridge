@@ -1584,6 +1584,7 @@ class StudioSettings:
             "error": job.error,
             "outputs": [str(path) for path in job.paths],
             **({"video_previews": job.video_previews} if getattr(job, "video_previews", None) else {}),
+            **({"preparing": True} if job.state == "queued" and getattr(job, "preparing", False) else {}),
             "can_cancel": job.state == "queued" or (job.state == "running" and bool(job.prompt_id)),
         }
 
@@ -2021,7 +2022,7 @@ class StudioSettings:
             return error_response(str(exc), status_code=400)
 
     async def _queue_lora_variants(self, workflow, loras, sweep, count, controls, *, step_sweep=None,
-                                   has_reference=False, regional=None, selections=None):
+                                   has_reference=False, regional=None, selections=None, snapshot=None):
         if workflow.sweep_lora_family is None:
             raise WorkflowError("此工作流未配置 LoRA 目录。")
         family = await self.lora_catalog_for(workflow.sweep_lora_family)
@@ -2053,11 +2054,15 @@ class StudioSettings:
             variants = [fixed + [character] for character in characters]
         else:
             variants = [rows]
-        self.service.check_queue_capacity(workflow.name, count * len(variants))
+        if snapshot is None:  # deferred Anima tasks already hold their queue slots
+            self.service.check_queue_capacity(workflow.name, count * len(variants))
         if selections is not None:
             selections.extend(variants)
         if workflow.name == ANIMA_WORKFLOW:
-            base = await self.anima.for_generation(workflow, {"loras": [], **(regional or {})}, has_reference, {}, controlnets=controls)
+            base = await self.anima.for_generation(
+                workflow, {"loras": [], **(regional or {})}, has_reference, {}, controlnets=controls,
+                **({"snapshot": snapshot} if snapshot is not None else {}),
+            )
             return await self.anima.apply_lora_variants(base, variants, catalog)
         files = await lora_loader_files(self.service.client)
         if workflow.name == WAI_WORKFLOW:
@@ -2323,6 +2328,28 @@ class StudioSettings:
                     prompt = workflow.graph[field.node]["inputs"][field.name]
             elif "video_sources" in data or "depth_method" in data:
                 raise WorkflowError("当前工作流没有对应的视频素材输入。")
+            if (workflow.name == ANIMA_WORKFLOW and data.get("defer_preparation") is True
+                    and not sweep and step_sweep is None and (loras or owner not in self.anima.pending_loras)):
+                snapshot = await self.anima.generation_snapshot(workflow)
+                workflow = snapshot[0]
+
+                async def prepare():
+                    if loras:
+                        variants = await self._queue_lora_variants(
+                            workflow, loras, False, count, controls, has_reference=image is not None,
+                            regional=regional, snapshot=snapshot,
+                        )
+                        return variants[0]
+                    return await self.anima.for_generation(
+                        workflow, regional, image is not None, {}, controlnets=controls, snapshot=snapshot,
+                    )
+
+                jobs = self.service.queue_preparation(
+                    owner, workflow, prepare, prompt, negative, count, preset=preset_details, image_data=image,
+                    timeout_seconds=self.service.qq_timeout_for(workflow), image_nsfw=image_nsfw,
+                    reference_origin=data.get("_reference_origin"), control_sources=sources, control_archive=control_archive,
+                )
+                return accepted(jobs)
             if loras or sweep or step_sweep is not None:
                 variants = await self._queue_lora_variants(
                     workflow, loras, sweep, count, controls, step_sweep=step_sweep,

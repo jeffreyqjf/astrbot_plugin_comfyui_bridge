@@ -368,6 +368,13 @@ class AnimaSettings(LoraSettings):
         )
         if not python.is_file():
             raise WorkflowError("找不到 ComfyUI 的 Python 环境，请在插件配置检查 ComfyUI 目录。")
+        canvas = base_anima_canvas(canvas)
+        graphs = [canvas, *canvas.get("definitions", {}).get("subgraphs", [])]
+        types = {node.get("type") for graph in graphs for node in graph.get("nodes", [])}
+        payload = json.dumps(
+            {"canvas": canvas, "schemas": {key: schemas[key] for key in types if key in schemas},
+             "variants": variants}, ensure_ascii=True
+        ).encode()
         process = await asyncio.create_subprocess_exec(
             str(python),
             "-B",
@@ -377,9 +384,6 @@ class AnimaSettings(LoraSettings):
             stderr=asyncio.subprocess.PIPE,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        payload = json.dumps(
-            {"canvas": base_anima_canvas(canvas), "schemas": schemas, "variants": variants}, ensure_ascii=True
-        ).encode()
         try:
             stdout, stderr = await asyncio.wait_for(process.communicate(payload), timeout=30)
         except (TimeoutError, asyncio.CancelledError):
@@ -480,10 +484,15 @@ class AnimaSettings(LoraSettings):
         ]
         return {"revision": revision, "models": base, "branches": rows}
 
-    async def for_generation(self, workflow, options, has_reference, state, *, lora_settings=None, controlnets=None):
+    async def generation_snapshot(self, workflow):
         async with self.service.workflow_lock:
             workflow = self.service.workflows.get(self.workflow_name, workflow)
             _, _, settings, canvas = await asyncio.to_thread(self._read)
+            return workflow, settings, canvas
+
+    async def for_generation(self, workflow, options, has_reference, state, *, lora_settings=None, controlnets=None,
+                             snapshot=None):
+        workflow, settings, canvas = snapshot or await self.generation_snapshot(workflow)
         options = dict(options)
         role_ref = options.pop("role_ref_kv", None)
         task_switches = {}

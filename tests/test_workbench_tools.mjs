@@ -1,3 +1,4 @@
+import {runInNewContext} from "node:vm";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 
@@ -16,10 +17,27 @@ globalThis.document = {getElementById: id => inputs[id] || {selectedOptions: [],
 const summary = taskSummary({loras: new Map(), entries: [], steps: {versions:["a","b","c"]},
   mode: "steps", usesReference: false, caption: false, inputs:{}});
 assert.equal(summary[2][1], "6 个");
-const {galleryLoader} = await load("gallery_loading.js");
+const {galleryLoader, prepareFirstTiles} = await load("gallery_loading.js");
+const review = await readFile(new URL("../views/workbench/image_review.js", import.meta.url), "utf8");
+const start = review.indexOf("const display = async ({entry, thumbnail}");
+const end = review.indexOf("const visible =", start);
+assert.ok(start >= 0 && end > start);
+const display = runInNewContext(review.slice(start, end) + "display", {
+  readResourcePreview: async entry => ({src: entry}), kind: "images", state: "pass",
+  version: 2, resourceVersion: 2, resourcePicker: {open: true},
+});
+const tiles = Array.from({length: 6}, (_, i) => ({
+  entry: "thumb" + i, thumbnail: {hidden: true, decode: i ? async () => {} : async () => {throw Error("decode");}},
+}));
+await prepareFirstTiles(tiles.map(row => display(row, true)));
+for (const {entry, thumbnail} of tiles) {
+  assert.equal(thumbnail.src, entry);
+  assert.equal(thumbnail.hidden, false);
+}
 let calls = 0;
 const bridge = meter(Object.freeze({apiGet: async () => { calls++; return {src: "test"}; }}));
 const loader = galleryLoader(bridge);
+assert.equal(typeof loader.decodeThumbnail, "function");
 await Promise.all([loader.galleryThumbnail("a","pass"), loader.galleryThumbnail("a","pass")]);
 assert.equal(calls, 1);
 await loader.galleryThumbnail("a","favourite");

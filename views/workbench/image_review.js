@@ -434,7 +434,7 @@ export function mountImageReviews({
   let chooseFavourite;
   let mask = null;
 
-  const {galleryThumbnail, prefetch} = galleryLoader(bridge);
+  const {galleryThumbnail, decodeThumbnail, prefetch} = galleryLoader(bridge);
   document.addEventListener("wb-restored", () => {
     if (!galleryList.panel.hidden) void refreshList(galleryList, galleryList.page);
   });
@@ -1286,10 +1286,10 @@ export function mountImageReviews({
       }
       const display = async ({entry, thumbnail}, prepare = false) => {
         const {src} = await readResourcePreview(entry, kind, state);
-        if (prepare) await decodeThumbnail(src).catch(() => {});
         if (version !== resourceVersion || !resourcePicker.open) return;
         thumbnail.src = src;
         thumbnail.hidden = false;
+        if (prepare) await thumbnail.decode?.().catch(() => {});
       };
       const visible = resourceList.childElementCount ? 6 : 0;
       if (visible) await prepareFirstTiles(thumbnails.slice(0, visible).map(row => display(row, true)));

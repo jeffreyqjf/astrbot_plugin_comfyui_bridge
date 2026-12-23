@@ -53,5 +53,5 @@ export function galleryLoader(bridge) {
       } catch { /* Navigation always revalidates the actual page. */ }
     }, 800);
   }
-  return {galleryThumbnail, prefetch};
+  return {galleryThumbnail, decodeThumbnail, prefetch};
 }

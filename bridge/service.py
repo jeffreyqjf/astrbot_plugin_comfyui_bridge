@@ -105,6 +105,7 @@ class Job:
     error: str = ""
     paths: list[Path] = field(default_factory=list)
     image_count: int = 0
+    preparing: bool = False
     retry_body: bytes | None = field(default=None, repr=False)
     retry_loras: list | None = field(default=None, repr=False)
     sent_count: int = 0
@@ -666,13 +667,70 @@ class ComfyService:
         if len(self.jobs) + count > 256:
             raise ComfyError("近期任务较多，请稍后重试。")
 
+    def queue_preparation(self, owner, workflow, prepare, prompt, negative, count, *, preset, image_data, **settings):
+        """Reserve real queue slots before resolving one shared workflow for a batch."""
+        self.check_queue_capacity(workflow.name, count)
+        if workflow.positive and not workflow.prompt_optional and not prompt.strip():
+            raise WorkflowError("正向提示词不能为空。")
+        if settings["timeout_seconds"] is None:
+            settings["timeout_seconds"] = self.generation_timeout(video=workflow.is_video)
+        lock = asyncio.Lock()
+        resolved = failure = None
+
+        async def start(job):
+            nonlocal resolved, failure
+            try:
+                async with lock:
+                    if resolved is None and failure is None:
+                        try:
+                            resolved = await prepare()
+                        except Exception as exc:
+                            failure = exc
+                    if failure is not None:
+                        raise failure
+                if job.state != "queued" or self.closed:
+                    raise asyncio.CancelledError
+                item = (resolved, prompt, negative, -1 if count > 1 else None, None, preset)
+                run = self._enqueue(owner, [item], image_data, reserved=job, **settings)
+            except asyncio.CancelledError:
+                job.state = "cancelled"
+                raise
+            except Exception as exc:
+                job.state = "failed"
+                job.error = str(exc) or type(exc).__name__
+                if not isinstance(exc, (ComfyError, ValueError, OSError)):
+                    logger.exception("Workflow preparation failed for %s", job.short_id)
+            finally:
+                job.preparing = False
+                if job.state in {"cancelled", "failed"}:
+                    job.submission_done.set()
+                    job.finished = time.monotonic()
+                    await self._save_history(job)
+            if job.state == "queued":
+                await run
+
+        jobs = []
+        for _ in range(count):
+            job = Job(uuid.uuid4().hex, owner, workflow.name, None, kind=workflow.kind, preparing=True,
+                      preset=preset, timeout_seconds=settings["timeout_seconds"],
+                      configuration={"workflow_config": getattr(workflow, "workflow_config", None)})
+            job.task = asyncio.create_task(start(job))
+            self.jobs[job.id] = job
+            jobs.append(job)
+        return jobs
+
     def _enqueue(
         self, owner, requests, image_data, *, timeout_seconds=None, allow_nsfw=True, image_nsfw=False,
-        control_sources=None, control_archive=None, reference_origin=None,
+        control_sources=None, control_archive=None, reference_origin=None, reserved=None,
     ):
         # Each batch consists of variants of the same workflow.
         wf = requests[0][0]
-        self.check_queue_capacity(wf.name, len(requests))
+        if reserved is None:
+            self.check_queue_capacity(wf.name, len(requests))
+            config_name = getattr(self.workflows.get(wf.name), "workflow_config", None)
+        else:
+            assert len(requests) == 1 and reserved.workflow == wf.name and reserved.owner == owner
+            config_name = reserved.configuration["workflow_config"]
         if type(image_nsfw) is not bool or (image_nsfw and (not allow_nsfw or wf.is_video)):
             raise WorkflowError("NSFW 归档开关仅适用于已授权的图片任务。")
         if wf.kind == "image_to_text":
@@ -710,7 +768,7 @@ class ComfyService:
                 )
                 if not image_nsfw and image_folder.casefold() == "nsfw":
                     image_folder = "SFW"
-            job_id = uuid.uuid4().hex
+            job_id = reserved.id if reserved else uuid.uuid4().hex
             actual_prompt = ", ".join(part for part in (prefix, prompt) if part) if wf.positive else prompt
             graph, actual_seed = wf.prepare(
                 actual_prompt, negative, seed,
@@ -728,30 +786,30 @@ class ComfyService:
             prepared.append((job_id, wf, graph, actual_seed, image_folder, preset, features))
         jobs = []
         for job_id, wf, graph, actual_seed, image_folder, preset, features in prepared:
-            job = Job(
-                job_id, owner, wf.name, actual_seed, kind=wf.kind,
-                timeout_seconds=timeout_seconds, preset=preset,
-                configuration={
-                    "workflow_config": getattr(self.workflows.get(wf.name), "workflow_config", None),
-                    **({"image_task_features": features} if features else {}),
-                    "graph": graph, "outputs": list(wf.outputs), "active": list(wf.active),
-                    "positive": [(item.node, item.name) for item in wf.positive],
-                    "negative": [(item.node, item.name) for item in wf.negative],
-                    "seed_fields": [(item.node, item.name) for item in wf.seeds],
-                },
+            job = reserved or Job(job_id, owner, wf.name, actual_seed, kind=wf.kind,
+                                  timeout_seconds=timeout_seconds, preset=preset)
+            job.seed = actual_seed
+            job.configuration = {
+                "workflow_config": config_name,
+                **({"image_task_features": features} if features else {}),
+                "graph": graph, "outputs": list(wf.outputs), "active": list(wf.active),
+                "positive": [(item.node, item.name) for item in wf.positive],
+                "negative": [(item.node, item.name) for item in wf.negative],
+                "seed_fields": [(item.node, item.name) for item in wf.seeds],
+            }
+            run = self._run(
+                job, graph, wf.outputs, image_data, wf.image_inputs,
+                image_folder=image_folder, control_sources=control_sources,
+                control_outputs=wf.controlnet_outputs, control_archive=control_archive,
+                input_images=wf.input_images,
+                refinement=refinement,
+                **({"reference_origin": reference_origin["source"]} if reference_origin and reference_origin.get("source") else {}),
+                reference_info=reference_origin.get("source_info") if reference_origin and not wf.is_video else None,
+                **({"execution_outputs": wf.execution_outputs} if wf.execution_outputs else {}),
             )
-            job.task = asyncio.create_task(
-                self._run(
-                    job, graph, wf.outputs, image_data, wf.image_inputs,
-                    image_folder=image_folder, control_sources=control_sources,
-                    control_outputs=wf.controlnet_outputs, control_archive=control_archive,
-                    input_images=wf.input_images,
-                    refinement=refinement,
-                    **({"reference_origin": reference_origin["source"]} if reference_origin and reference_origin.get("source") else {}),
-                    reference_info=reference_origin.get("source_info") if reference_origin and not wf.is_video else None,
-                    **({"execution_outputs": wf.execution_outputs} if wf.execution_outputs else {}),
-                )
-            )
+            if reserved:
+                return run
+            job.task = asyncio.create_task(run)
             self.jobs[job.id] = job
             jobs.append(job)
         return jobs
