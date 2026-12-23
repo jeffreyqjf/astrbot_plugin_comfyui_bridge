@@ -28,6 +28,7 @@ from bridge.workflows.detailer import (
     anima_detailer_options,
     detailer_options,
 )
+from bridge.workflows.h3_toolbox import apply_task_loras
 from bridge.workflows.minimax_h3 import (
     H3_V3_DEFAULT,
     h3_v3_fields,
@@ -69,6 +70,35 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class SeedRangeTests(unittest.TestCase):
+    def test_h3_dual_task_loras(self):
+        profile = json.loads((ROOT / "workflows" / f"{H3_DUAL}.json").read_bytes())
+        workflow = workflow_from_profile(H3_DUAL, profile)
+        original = deepcopy(workflow.graph)
+        paths = ["MiniMaxH3/style.safetensors", "MiniMaxH3/motion.safetensors", "other/turbo.safetensors"]
+        files = {path: path.replace("/", "\\") for path in paths}
+        rows = [
+            {"id": paths[0], "target": "both", "strength": 0.75, "clip": 0.25},
+            {"id": paths[1], "target": "first", "strength": 0.8},
+            {"id": paths[1], "target": "second", "strength": -0.3},
+            {"id": paths[2], "target": "accelerator", "strength": 0.9},
+        ]
+        graph, _ = apply_task_loras(workflow, rows, files).prepare("A shot")
+        self.assertEqual(workflow.graph, original)
+        self.assertEqual(graph["8"]["inputs"]["lora_name"], files[paths[2]])
+        self.assertEqual(graph["8"]["inputs"]["strength_model"], 0.9)
+        for key, strength in [("18", 0.8), ("17", -0.3)]:
+            slots = graph[key]["inputs"]
+            self.assertEqual(slots["lora_1"]["lora"], files[paths[0]])
+            self.assertEqual(slots["lora_1"]["strength"], 0.75)
+            self.assertEqual(slots["lora_2"]["strength"], strength)
+        self.assertEqual(graph["35"]["inputs"]["clip"], graph["6090"]["inputs"]["clip"])
+        self.assertEqual(graph[graph["35"]["inputs"]["clip"][0]]["inputs"]["strength_clip"], 0.25)
+        for bad in [rows * 2, [rows[0], rows[0]], [{**rows[0], "id": "missing"}],
+                    [{**rows[1], "strength": float("nan")}], [{**rows[0], "target": "second"}],
+                    [rows[-1], rows[-1]]]:
+            with self.assertRaises(WorkflowError):
+                apply_task_loras(workflow, bad, files)
+
     def test_h3_dual_legacy_second_pass_defaults_without_overwriting_explicit_choice(self):
         profile = json.loads((ROOT / "workflows" / f"{H3_DUAL}.json").read_bytes())
         inputs = profile["prompt"]["41"]["inputs"]

@@ -1,3 +1,5 @@
+import {mountH3Loras} from "./h3_loras.js";
+
 export function mountH3Toolbox({bridge, host, getPrompt, setPrompt, onChange, status, submit, pickGalleryImages}) {
   const editor = host.querySelector("[data-toolbox-panels]");
   let current = null;
@@ -55,7 +57,12 @@ export function mountH3Toolbox({bridge, host, getPrompt, setPrompt, onChange, st
           bridge, host:editor, panels, run, initialPrompt:getPrompt(),
           isImage:Boolean(panels.images), onPromptChange:setPrompt, onChange, pickGalleryImages,
         });
-        if (current === next) status("");
+        if (current !== next) return;
+        if (panels.picker) {
+          next.loras = mountH3Loras(bridge, name, onChange);
+          editor.querySelector('[data-h3-role="prompt"]').after(next.loras.element);
+        }
+        status("");
       }).catch(error => {
         if (current === next) status(error.message, true);
       });
@@ -68,18 +75,25 @@ export function mountH3Toolbox({bridge, host, getPrompt, setPrompt, onChange, st
       await target.ready;
       if (target !== current || !target.panel) throw Error("请等待 H3 工具箱加载完成。");
       if (target.panel.importing) throw Error("请等待 H3 参考素材导入完成。");
-      return {h3_toolbox:target.panel.values()};
+      const rows = target.loras?.payload();
+      return {h3_toolbox:target.panel.values(), ...(rows?.length ? {h3_loras:rows} : {})};
     },
     async restorePrompt() {
       const target = current;
       await target?.ready;
       if (target === current) target?.panel?.setPrompt(getPrompt());
     },
-    draft() { return current?.panel?.draft(); },
+    loraSummary() { return current?.loras?.summary() ?? []; },
+    draft() {
+      if (!current?.panel) return;
+      return {...current.panel.draft(), taskLoras:current.loras?.draft()};
+    },
     async restoreDraft(draft) {
       const target = current;
       await target?.ready;
-      if (target === current && draft) target?.panel?.restoreDraft(draft);
+      if (target !== current) return;
+      if (draft) target?.panel?.restoreDraft(draft);
+      target?.loras?.restore(draft?.taskLoras);
     },
     watch,
   };

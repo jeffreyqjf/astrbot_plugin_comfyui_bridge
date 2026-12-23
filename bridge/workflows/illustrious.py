@@ -100,8 +100,8 @@ async def _controlnet_choice(client, value):
     return matches[0]
 
 
-async def lora_loader_files(client):
-    schemas = await client.node_schemas({"LoraLoader"}, cached=True)
+async def lora_loader_files(client, *, cached=True):
+    schemas = await client.node_schemas({"LoraLoader"}, cached=cached)
     spec = schemas.get("LoraLoader", {}).get("input", {}).get("required", {})
     return {name.replace("\\", "/"): name for name in (combo_options(spec.get("lora_name")) or [])}
 

@@ -61,3 +61,31 @@
   .toolbox-widget-body .ahp :is(.ahp-templates, .ahp-dialogue) { flex-wrap: wrap; height: auto; max-width: 100%; }
   .toolbox-widget-body .ahp :is(.ahp-templates, .ahp-dialogue) > :is(button, select) { height: auto; min-height: 28px; }
 }
+
+.h3-loras { container: h3-loras / inline-size; }
+.h3-lora-controls, .h3-lora-stack { display:grid; gap:.65rem; min-width:0; }
+.h3-lora-controls { padding:.8rem; }
+.h3-lora-controls small { color:#b6c6d8; overflow-wrap:anywhere; line-height:1.5; }
+.h3-lora-find, .h3-lora-weights {
+  display:grid; grid-template-columns:minmax(0,1fr) 8rem 5rem; gap:.5rem; align-items:end;
+}
+.h3-lora-weights { grid-template-columns:repeat(3,minmax(0,1fr)); grid-column:1/-1; }
+.h3-lora-card {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.65rem;
+  background:#202c3c; padding:.75rem; border:1px solid #384e66; border-radius:.55rem;
+}
+.h3-lora-card > label { display:flex; gap:.6rem; align-items:center; overflow-wrap:anywhere; }
+.h3-lora-card > button { width:2.5rem; font-size:1.25rem; }
+.h3-loras :is(label,select,input,button) { min-width:0; margin:0; }
+.h3-loras label { color:#dce8f4; }
+.h3-loras :is(select,input:not([type=checkbox]),button) {
+  background:#111b28; color:#eef5ff; border:1px solid #49627d; min-height:2.55rem; border-radius:.45rem;
+}
+.h3-loras :is(select,input:not([type=checkbox])) { width:100%; box-sizing:border-box; }
+.h3-lora-find:last-of-type button, .h3-lora-find + .h3-lora-find button { background:#5953b8; }
+.h3-loras :disabled { opacity:.55; }
+@container h3-loras (max-width: 480px) {
+  .h3-lora-find { grid-template-columns:minmax(0,1fr) 5rem; }
+  .h3-lora-find > :first-child, .h3-lora-weights > :first-child { grid-column:1/-1; }
+  .h3-lora-weights { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

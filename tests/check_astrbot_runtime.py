@@ -428,6 +428,22 @@ async def check_h3_toolbox(instance):
         assert (await call("POST", "studio/queue", {"workflow": dual, "h3_toolbox_action": "join",
                       "h3_toolbox": {"join": {"output_name": "../escape.mp4"}}})).status_code == 400
         assert run.call_count == 6
+        filename = "MiniMaxH3/detail.safetensors"
+        schema = {"LoraLoader": {"input": {"required": {"lora_name": [[filename]]}}}}
+        with patch.object(service.client, "node_schemas", return_value=schema):
+            listed = await call("GET", "studio/queue/loras", query=f"workflow={dual}".encode())
+            assert json.loads(listed.body)["files"] == [filename]
+            payload = {"workflow": dual, "h3_toolbox": {"picker": {"refine_clip": "clip_test",
+                       "refine_revision": "revision"}}, "h3_loras": [{"id": filename, "strength": 0.7, "target": "second"}]}
+            result = await call("POST", "studio/queue", payload)
+            assert result.status_code == 200, result.body
+            await asyncio.sleep(0)
+            graph = run.call_args.args[1]
+            assert graph["17"]["inputs"]["lora_1"]["strength"] == 0.7
+            assert "lora_1" not in graph["18"]["inputs"]
+            assert graph["41"]["inputs"]["keep_video_refs"] is True
+            assert run.call_args.kwargs["execution_outputs"] == ["46", "50"]
+            assert "lora_1" not in service.workflows[dual].graph["17"]["inputs"]
     route = "studio/h3/toolbox/rpc"
     assert (await call("POST", route, {"method": "GET", "path": "/history"}, owner=None)).status_code == 401
     assert (await call("POST", route, {"method": "GET", "path": "/history"})).status_code == 400

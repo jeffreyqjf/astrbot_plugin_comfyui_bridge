@@ -76,6 +76,70 @@ def select_delivery(workflow):
         inputs["save_output"] = False
 
 
+def apply_task_loras(workflow, rows, files):
+    """Add per-task rgthree slots without mutating a saved profile or a draft."""
+    if workflow.name != H3_DUAL or not isinstance(rows, list) or not 1 <= len(rows) <= 32:
+        raise WorkflowError("H3 双采任务支持 1 到 32 个 LoRA。")
+    selected = copy(workflow)
+    graph = selected.graph = deepcopy(workflow.graph)
+
+    def inputs(key, kind):
+        node = graph.get(key, {})
+        if node.get("class_type") != kind:
+            raise WorkflowError(f"H3 LoRA 节点 #{key} 已变更，请检查工作流。")
+        return node["inputs"]
+
+    accelerator = inputs("8", "LoraLoaderModelOnly")
+    stages = {"first": "18", "second": "17"}
+    replaced = False
+    applied = set()
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+            raise WorkflowError("H3 LoRA 格式无效。")
+        path = row["id"].replace("\\", "/")
+        if not files.get(path):
+            raise WorkflowError(f"ComfyUI 未找到 LoRA「{path}」，请刷新列表后重选。")
+        target = row.get("target")
+        weight, text = row.get("strength"), row.get("clip", 0)
+        if any(type(v) not in (int, float) or not -100 <= v <= 100 for v in (weight, text)):
+            raise WorkflowError("H3 LoRA 强度须为 -100 到 100 的有限数值。")
+        if target not in ("first", "second", "both", "accelerator") or (text and target != "both"):
+            raise WorkflowError("H3 仅两采共用的 LoRA 可指定文本编码器强度。")
+        if target == "accelerator":
+            if replaced:
+                raise WorkflowError("只能替换一个 H3 加速 LoRA。")
+            accelerator.update(lora_name=files[path], strength_model=weight)
+            replaced = True
+            continue
+        for stage, key in stages.items():
+            if target not in ("both", stage):
+                continue
+            slots = inputs(key, "Power Lora Loader (rgthree)")
+            if (stage, path) in applied:
+                raise WorkflowError(f"同一采样阶段重复添加了「{path}」。")
+            applied.add((stage, path))
+            slot = 1
+            while f"lora_{slot}" in slots:
+                slot += 1
+            slots[f"lora_{slot}"] = {"on": True, "lora": files[path], "strength": weight, "strengthTwo": 0}
+        if text:
+            # H3 encodes the prompt once. Keep the shared CLIP chain independent of either guider.
+            source = inputs("35", "AmiaomiaoH3_ReferenceToVideo")
+            release = inputs("6090", "AmiaomiaoH3_ReleaseTextEncoder")
+            if not is_link(source.get("clip")) or release.get("clip") != source["clip"]:
+                raise WorkflowError("H3 文本编码器连线已变更，请检查 #35 和 #6090。")
+            key = f"astrbot_h3_clip_{index}"
+            graph[key] = {"class_type": "LoraLoader", "inputs": {
+                "model": accelerator["model"], "clip": source["clip"], "lora_name": files[path],
+                "strength_model": 0, "strength_clip": text,
+            }}
+            source["clip"] = release["clip"] = [key, 1]
+    base = accelerator["lora_name"].replace("\\", "/")
+    if accelerator["strength_model"] and any(path == base for _, path in applied):
+        raise WorkflowError("该文件已用作加速 LoRA，请选择「替换加速」调整强度，避免重复加载。")
+    return selected
+
+
 def toolbox_panels(workflow):
     panels = {}
     for role, (key, expected) in PANEL_NODES.get(workflow.name, {}).items():

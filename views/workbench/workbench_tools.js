@@ -58,7 +58,7 @@ export function comparisonRows(a, b) {
   return keys.map(([key, read]) => [key, value(read(a)), value(read(b))]);
 }
 
-export function taskSummary({loras, entries, steps, mode, usesReference, caption, inputs}) {
+export function taskSummary({loras, h3Loras = [], entries, steps, mode, usesReference, caption, inputs}) {
   const selected = entries.filter(entry => loras.has(entry.id));
   const characters = entries.filter(entry => entry.category === "C");
   const versions = mode === "steps" ? steps.versions.length : mode === "sweep"
@@ -75,7 +75,7 @@ export function taskSummary({loras, entries, steps, mode, usesReference, caption
     ["工作流", option("queue-workflow")], ["配置", option("queue-workflow-config")],
     ["预计任务", expected > 0 ? expected + " 个" : "请检查数量或遍历选项"],
     ["LoRA 模式", mode === "sweep" ? "人物遍历" : mode === "steps" ? "步数遍历" : "叠加"],
-    ["LoRA", names], ["遍历步数", mode === "steps" ? steps.versions : null],
+    ["LoRA", [...names, ...h3Loras]], ["遍历步数", mode === "steps" ? steps.versions : null],
     ["参考图", files.length ? files.map(file => file.name) : usesReference && get("queue-reference-id").value || "无"],
     ["归档", get("queue-image-nsfw").checked ? "NSFW" : "默认"],
     ["已选功能", [...get("queue-features").querySelectorAll("input[data-feature]:checked")].map(n => n.parentElement.textContent.trim())],

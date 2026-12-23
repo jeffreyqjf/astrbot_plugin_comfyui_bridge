@@ -82,7 +82,7 @@ from ..workflows.detailer import (
     detailer_workflow,
     feet_switch,
 )
-from ..workflows.h3_toolbox import apply_panels, toolbox_panels
+from ..workflows.h3_toolbox import apply_panels, apply_task_loras, toolbox_panels
 from ..workflows.illustrious import (
     WAI_BRANCHES,
     configured_training_loras,
@@ -179,6 +179,7 @@ from ..workflows.workflow import (
     ADVANCED_V40_WORKFLOW,
     ANIMA_DETAILER_WORKFLOW,
     DETAILER_WORKFLOW,
+    H3_DUAL,
     H3_SEED_FULL,
     H3_WORKFLOWS,
     KREA2_WORKFLOW,
@@ -1991,6 +1992,10 @@ class StudioSettings:
         try:
             await self.service.initialize()
             workflow = self.service.workflows.get(request.query.get("workflow"))
+            if workflow and workflow.name == H3_DUAL:
+                files = await lora_loader_files(self.service.client, cached=request.query.get("refresh") != "1")
+                return json_response({"files": sorted(files, key=str.casefold),
+                                      "accelerator": workflow.graph["8"]["inputs"]["lora_name"]})
             if workflow is None or workflow.sweep_lora_family is None:
                 raise WorkflowError("此工作流未配置 LoRA 目录。")
             family = await self.lora_catalog_for(workflow.sweep_lora_family)
@@ -2018,7 +2023,7 @@ class StudioSettings:
                     )
                 entries.append(row)
             return json_response({"entries": entries})
-        except (OSError, ValueError) as exc:
+        except (ComfyError, OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
 
     async def _queue_lora_variants(self, workflow, loras, sweep, count, controls, *, step_sweep=None,
@@ -2175,6 +2180,10 @@ class StudioSettings:
             inputs = self.task_inputs(workflow)
             if preset and not inputs.get("presets"):
                 raise WorkflowError("当前工作流不支持通用生图提示词预设。")
+            if "h3_loras" in data:
+                if workflow.name != H3_DUAL or data.get("h3_toolbox_action"):
+                    raise WorkflowError("H3 LoRA 仅适用于双采接续生成任务。")
+                workflow = apply_task_loras(workflow, data["h3_loras"], await lora_loader_files(self.service.client))
             if "h3_toolbox" in data or "h3_toolbox_action" in data:
                 if not inputs["h3_toolbox"]:
                     raise WorkflowError("当前工作流不支持 H3 工具箱任务。")

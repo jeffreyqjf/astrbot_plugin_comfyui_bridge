@@ -1183,6 +1183,7 @@ function showPanel(id, tab) {
 
 const workbenchTools = mountTools(bridge, () => refreshQueue());
 get("wb-summary").onclick = () => workbenchTools.summary(taskSummary({
+  h3Loras: h3Toolbox.loraSummary(),
   loras: queueLora.hidden ? new Map() : queueLoras,
   entries: queueLoraEntries || [], steps: queueStepSelection, mode: queueLora.hidden ? "stack" : queueLoraMode.value,
   usesReference: taskInputs.reference && mossTask.mode() !== "text",

@@ -6,6 +6,13 @@ async function load(file) {
   const src = await readFile(new URL("../views/workbench/" + file, import.meta.url));
   return import("data:text/javascript;base64," + src.toString("base64"));
 }
+const {taskLoraRows} = await load("h3_loras.js");
+const style = {enabled:true, id:"MiniMaxH3/style", target:"both", strength:"0.9", clip:"0.5"};
+assert.deepEqual(taskLoraRows([style, {...style, enabled:false}]), [
+  {id:style.id, target:"both", strength:0.9, clip:0.5},
+]);
+assert.equal(taskLoraRows([{...style, target:"second"}])[0].clip, 0);
+assert.throws(() => taskLoraRows([{...style, strength:""}]));
 const {comparisonRows, taskSummary, meter} = await load("workbench_tools.js");
 const rows = comparisonRows(
   {width: 4, height: 2, generation: {seed: "1"}, prompts: {positive: ["blue"]}},
