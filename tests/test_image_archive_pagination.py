@@ -62,6 +62,51 @@ class ImageReviewPaginationTests(unittest.TestCase):
             "lora_name": lora["name"], "strength_model": lora["model"], "strength_clip": lora["clip"], **links,
         }}
 
+    def test_per_image_annotations_persist_filter_and_reset(self):
+        identity = f"{self.new_id}:1"
+        state = "unevaluate"
+        original = self.review.details(identity, state)
+        fields = {"workflow": "editor", "workflow_config": "day", "preset": {"name": "Flower"},
+                  "loras": [{"name": "portrait", "model": 0.8, "clip": 0.4}], "seed": "18446744073709551615",
+                  "model": "base", "tags": ["spring", "spring"], "note": "soft Lighting"}
+        saved = self.review.edit_details(identity, state, "", fields)
+        with self.assertRaises(ValueError):
+            self.review.edit_details(identity, state, "", {})
+        result = self.review.details(identity, state)
+        self.assertEqual(original["generation"], result["generation"])
+        self.assertEqual(original["sha256"], result["sha256"])
+        self.assertNotIn("manual", self.review.details(f"{self.new_id}:2", state))
+        self.assertEqual(result["manual"]["tags"], ["spring"])
+        filters = {"lora": {"portrait"}, "preset": {"name:Flower"}, "keyword": {"lighting"},
+                   "config": {"day"}, "model": {"base"}, "tag": {"spring"}}
+        self.assertEqual(self.review.pending(10, filters=filters)["jobs"][0]["images"][0]["id"], identity)
+        self.assertEqual(self.review.review_queue([], "", 1, filters=filters)["total"], 1)
+        self.assertEqual(self.review.review_queue([], "", 1, filters={"annotated": {"1"}})["total"], 1)
+        self.review.rate(identity, "favourite")
+        restarted = ImageReviews(self.review.index.parent, self.review.root, None)
+        self.assertIn("portrait", restarted.filter_options("favourite", "")["lora"])
+        self.assertEqual(restarted.gallery("", 1, filters=filters)["total"], 1)
+        self.assertEqual(restarted.gallery("", 1)["images"][0]["manual"]["preset"]["name"], "Flower")
+        self.assertEqual(restarted.gallery("", 1, filters=self.filters)["total"], 0)
+        restarted.edit_details(identity, "favourite", saved["manual_revision"], {})
+        self.assertNotIn("manual", restarted.details(identity, "favourite"))
+        self.assertEqual(restarted.gallery("", 1, filters=self.filters)["total"], 1)
+
+    def test_manual_import_annotations_follow_moves(self):
+        identity = next(row["images"][0]["id"] for row in self.review.pending(10)["jobs"]
+                        if row["images"][0]["id"].startswith("manual:"))
+        for bad in [{"loras": [{"name": "bad", "model": float("nan"), "clip": 0}]},
+                    {"seed": "-1"}, {"tags": [42]}, {"prompt": "forbidden"}]:
+            with self.assertRaises(ValueError):
+                self.review.edit_details(identity, "unevaluate", "", bad)
+        self.review.edit_details(identity, "unevaluate", "", {"tags": ["demo"], "preset": {"name": "Photo"}})
+        self.review.rate(identity, "pass")
+        self.assertIn("name:Photo", self.review.filter_options("pass", "")["preset"])
+        moved = self.review.gallery("", 1, state="pass", filters={"tag": {"demo"}})["images"][0]
+        self.review.reclassify(moved["id"], "pass", "NSFW")
+        changed = self.review.gallery("NSFW", 1, state="pass")["images"][0]
+        self.assertEqual(changed["manual"]["tags"], ["demo"])
+
     def test_sql_pages_refresh_after_moves_and_preserve_ties(self):
         source = self.review.root.parent / "original.png"
         job = "c" * 32

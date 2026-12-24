@@ -641,11 +641,12 @@
                       <button type="button" id="image-filter-close" class="image-dialog-close" aria-label="关闭筛选">×</button>
                     </div>
                     <div class="row-actions image-filter-tools">
-                      <label class="field">搜索筛选项 <input type="search" id="image-filter-search" autocomplete="off"></label>
+                      <label class="field">搜索图片或筛选项 <input type="search" placeholder="预设、LoRA、种子、标签、备注…" id="image-filter-search" autocomplete="off"></label>
                       <button type="button" id="image-filter-clear" disabled>清除筛选</button>
                     </div>
                     <small>同时匹配本次和参考图的生成信息。跨类同时匹配，同类默认任选。</small>
                     <label class="image-lora-match"><input type="checkbox" id="image-lora-match"> 匹配全部所选 LoRA</label>
+                    <label class="image-lora-match"><input type="checkbox" id="image-manual-match"> 仅看手动标注的图片</label>
                     <p id="image-filter-status" role="status" hidden></p>
                     <div id="image-filter-options"></div>
                   </dialog>
@@ -834,6 +835,7 @@
                   <details id="image-detail-generation" class="image-detail-section" open>
                     <summary>本次生成 <span id="image-detail-workflow"></span></summary>
                     <dl id="image-generation-info" class="image-generation-info"></dl>
+                    <div id="image-annotation-editor"></div>
                   </details>
                   <div id="image-detail-extra" class="image-detail-sections"></div>
                   <p id="image-inherit-status" role="status" hidden></p>

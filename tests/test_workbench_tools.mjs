@@ -6,6 +6,15 @@ async function load(file) {
   const src = await readFile(new URL("../views/workbench/" + file, import.meta.url));
   return import("data:text/javascript;base64," + src.toString("base64"));
 }
+const {annotationChanges, displayGeneration} = await load("image_annotations.js");
+const recorded = {seed:"1", preset:{name:"day", id:"a", account:"u"}, loras:[{name:"A", model:1, clip:0.5}]};
+const changes = annotationChanges(recorded, {...recorded, seed:"18446744073709551615",
+  tags:["spring"], loras:[{name:"B", model:0.7, clip:0.5}]});
+assert.deepEqual(Object.keys(changes).sort(), ["loras","seed","tags"]);
+assert.equal(displayGeneration({generation:recorded, manual:changes}).loras[0].name, "B");
+assert.equal(recorded.loras[0].name, "A");
+assert.deepEqual(annotationChanges(recorded, {...recorded, tags:[], note:""}), {});
+assert.deepEqual(annotationChanges(recorded, {preset:null, loras:[]}), {preset:null, loras:[]});
 const {taskLoraRows} = await load("h3_loras.js");
 const style = {enabled:true, id:"MiniMaxH3/style", target:"both", strength:"0.9", clip:"0.5"};
 assert.deepEqual(taskLoraRows([style, {...style, enabled:false}]), [

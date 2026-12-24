@@ -84,7 +84,7 @@ def register_workbench_routes(plugin, context, plugin_name):
     shared("studio/images/delete", post=studio.delete_image)
     shared("studio/images/batch", post=studio.batch_images)
     shared("studio/images/file", get=studio.image_file)
-    shared("studio/images/details", get=studio.image_details)
+    shared("studio/images/details", get=studio.image_details, post=studio.edit_image_details)
     shared("studio/images/replay", post=studio.replay_image)
     shared("studio/images/inherit", get=studio.inherit_image, post=studio.inherit_image)
     shared("studio/images/copy-task", get=studio.image_task_copy, post=studio.image_task_copy)

@@ -94,12 +94,14 @@ class Records:
             usage[label] = [count, size]
         return {"files": files, "usage": usage, "cache": cache_stats()}
 
-    def recycle(self, review, owner, path, state, digest, place):
+    def recycle(self, review, owner, path, state, digest, place, *, image_id=None):
         identity = uuid4().hex
         target = review._path(f".astrbot-trash/{identity}")
         target.parent.mkdir(parents=True, exist_ok=True)
         detail = {"name": path.name, "relative": path.relative_to(review._path(state)).as_posix(),
                   "state": state, "size": path.stat().st_size, "digest": digest}
+        if image_id:
+            detail["image_id"] = image_id
         place(path, target, digest)
         try:
             self.save("trash", owner, identity, detail)

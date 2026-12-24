@@ -1191,6 +1191,7 @@ get("wb-summary").onclick = () => workbenchTools.summary(taskSummary({
   inputs: taskInputs,
 }));
 const imageReviews = mountImageReviews({
+  loadPresetAccounts, workflows: () => studio.workflows.map(({name}) => ({name, title:workflowTitle(name)})),
   compare: workbenchTools.compare,
   get, bridge, showPanel, message, notify, workflowTitle,
   openPreset: openImagePreset, openQueue, copyTask: (query) => imageTaskCopy.open(query),

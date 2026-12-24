@@ -23,6 +23,7 @@ from .client import image_suffix, output_refs, video_suffix
 from .controlnet_archive import ASSET_ID, CONTROL_TOKEN
 from .file_index import file_version
 from .gallery_index import GalleryIndex, gallery_files
+from .image_annotations import ImageAnnotations
 from .image_metadata import (
     embed_image_metadata,
     generation_prompts,
@@ -260,7 +261,7 @@ FLAT_IMAGE = re.compile(r"[a-z0-9_]+__([0-9a-f]{32})_[0-9]{4,}_?\.(?:png|jpe?g|w
 IMAGE_SAVER_BATCH = re.compile(r"[a-z0-9_]+__([0-9a-f]{32})_0001_[0-9]{2,}\.(?:png|jpe?g|webp)", re.I)
 MANUAL_ID = re.compile(rf"manual:({'|'.join(REVIEW_STATES)}):-?[0-9a-f]+:[0-9a-f]+:(.+)")
 UNSAFE_MANUAL_PATH = re.compile(r'[<>:"\\|?*\x00-\x1f]')
-IMAGE_FILTERS = ("preset", "workflow", "config", "lora")
+IMAGE_FILTERS = ("preset", "workflow", "config", "lora", "model", "tag")
 GALLERY_ORDER_LIMIT = 8 * 1024**2
 GALLERY_SORT_MODES = ("newest", "oldest", "custom")
 INHERITANCE_STAGE_LIMIT = 32
@@ -278,6 +279,7 @@ class ImageReviews:
         self.reference_images = reference_images
         self.index = data_dir / "image_reviews"
         self.records = Records(data_dir)
+        self.annotations = ImageAnnotations(self.records)
         self.gallery_db = data_dir / "gallery_index.sqlite3"
         self.order_dir = data_dir / "gallery_orders"
         self.order_cache = {}
@@ -1486,7 +1488,20 @@ class ImageReviews:
                     for node in (graph or {}).values() if isinstance(node, dict)
                     and isinstance(inputs := node.get("inputs"), dict) and any(key in inputs for key in fields)
                 ] if isinstance(graph, dict) else []
-            return item
+            return self.annotations.attach(item)
+
+    def edit_details(self, image_id, state, revision, fields):
+        if not isinstance(image_id, str) or not isinstance(state, str) or state not in REVIEW_STATES:
+            raise WorkflowError("图片或来源图集无效。")
+        with self.lock:
+            if image_id.startswith("manual:"):
+                current, _, _ = self._manual_lookup(image_id)
+                if current != state:
+                    raise WorkflowError("图片已移走，请刷新列表。")
+            else:
+                record, index = self._lookup(image_id)
+                self._verified_image_path(record, index, state)
+            return self.annotations.save(image_id, revision, fields)
 
     @staticmethod
     def preset_identity(preset):
@@ -1498,7 +1513,7 @@ class ImageReviews:
 
     @classmethod
     def _filter_values(cls, item):
-        info = item.get("generation", {})
+        info = {**item.get("generation", {}), **item.get("manual", {})}
         sources = [info, *info.get("inherited", [])]
         return {
             "preset": {value for row in sources if (preset := row.get("preset"))
@@ -1506,12 +1521,25 @@ class ImageReviews:
             "workflow": {row.get("workflow") for row in sources if row.get("workflow")} or {""},
             "config": {row.get("workflow_config") for row in sources if row.get("workflow_config")} or {""},
             "lora": {lora["name"] for row in sources for lora in row.get("loras", [])} or {""},
+            "model": {info.get("model") or ""},
+            "tag": set(info.get("tags", [])) or {""},
         }
 
-    @classmethod
-    def _matches_filters(cls, item, filters, lora_match):
-        values = cls._filter_values(item)
+    def _matches_filters(self, item, filters, lora_match):
+        item = self.annotations.attach(item)
+        values = self._filter_values(item)
         for key, selected in filters.items():
+            if key == "annotated":
+                if not item.get("manual"):
+                    return False
+                continue
+            if key == "keyword":
+                info = {**item.get("generation", {}), **item.get("manual", {})}
+                terms = [item["name"], str(info.get("seed", "")), info.get("note", "")]
+                terms.extend(value for group in values.values() for value in group)
+                if not any(query.casefold() in term.casefold() for query in selected for term in terms):
+                    return False
+                continue
             if key == "lora" and lora_match == "all":
                 if not selected.issubset(values[key]):
                     return False
@@ -1701,6 +1729,8 @@ class ImageReviews:
                     legacy = self._legacy_metadata(record)
                     images = [self._item(record, index, legacy) for index in indices]
                 rows.append({"id": identity[:8], "workflow": record["workflow"], "images": images})
+            for job in rows:
+                job["images"] = [self.annotations.attach(item) for item in job["images"]]
             result = {"jobs": rows, "limit": limit}
             if page is not None:
                 result.update(total=len(jobs), page=page, page_size=limit, has_more=len(jobs) > end)
@@ -1724,7 +1754,7 @@ class ImageReviews:
             for _, item, record in entries[start:start + size]:
                 if record and not filters:
                     item.update(self._item(record, item["index"], self._legacy_metadata(record)))
-                images.append(item)
+                images.append(self.annotations.attach(item))
             return {"images": images, "total": len(entries), "page": page, "page_size": size,
                     "has_more": len(entries) > start + size}
 
@@ -1943,7 +1973,7 @@ class ImageReviews:
                     if job_id not in page_metadata:
                         page_metadata[job_id] = self._legacy_metadata(record)
                     item = self._item(record, item["index"], page_metadata[job_id])
-                rows.append(item)
+                rows.append(self.annotations.attach(item))
             if include_sources or group_sources:
                 for item in rows:
                     if item["id"].startswith("manual:"):
@@ -2000,20 +2030,23 @@ class ImageReviews:
             hidden = self._hd_source_paths(state, listing=listing) if state in HD_STATES else set()
             root = self._path(state)
             facets = {key: {} for key in IMAGE_FILTERS}
+
+            def collect(item):
+                for key, values in self._filter_values(self.annotations.attach(item)).items():
+                    for value in values - {""}:
+                        if key != "preset":
+                            facets[key][value] = value
+                        elif value.startswith("name:"):
+                            facets[key][value] = value[5:]
+
             for record in self._records(state, rating, listing=listing):
                 legacy = self._legacy_metadata(record, listing)
                 for index, path in self._files(record, state, rating, listing=listing):
-                    if not include_sources and path.relative_to(root).as_posix() in hidden:
-                        continue
-                    item = self._item(record, index, legacy)
-                    for key, values in self._filter_values(item).items():
-                        for value in values - {""}:
-                            if key != "preset":
-                                facets[key][value] = value
-                    info = item["generation"]
-                    for origin in (info, *info.get("inherited", [])):
-                        if preset := origin.get("preset"):
-                            facets["preset"][f"name:{preset['name']}"] = preset["name"]
+                    if include_sources or path.relative_to(root).as_posix() not in hidden:
+                        collect(self._item(record, index, legacy))
+            for _, item, path in self._manual_files(state, rating, include_generation=True, listing=listing):
+                if include_sources or path.relative_to(root).as_posix() not in hidden:
+                    collect(item)
             return facets
 
     def _lookup(self, image_id):
@@ -2175,9 +2208,15 @@ class ImageReviews:
                 if updated:
                     self._write_record(record["id"], updated)
                     indexed = True
+                else:
+                    moved_id = self._manual_item(state, Path(destination), target.stat())["id"]
+                    self.annotations.move(image_id, moved_id)
+                    indexed = True
                 source.unlink()
             except (OSError, ValueError):
-                if indexed:
+                if indexed and not updated:
+                    self.annotations.move(moved_id, image_id)
+                elif indexed:
                     self._write_record(record["id"], record)
                 if placed:
                     target.unlink(missing_ok=True)
@@ -2203,9 +2242,10 @@ class ImageReviews:
             thumbnail.with_suffix(".alpha.webp").unlink(missing_ok=True)
             if owner is None:
                 path.unlink()
+                self.annotations.move(image_id)
             else:
                 digest = _file_digest(path) if image_id.startswith("manual:") else record["digests"][name]
-                self.records.recycle(self, owner, path, state, digest, _place_file)
+                self.records.recycle(self, owner, path, state, digest, _place_file, image_id=image_id)
 
     def trash_action(self, owner, identity, restore):
         with self.lock:
@@ -2224,6 +2264,8 @@ class ImageReviews:
                     raise WorkflowError("回收站文件已变化或缺失")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 _place_file(source, target, item["digest"])
+            if not restore and item.get("image_id"):
+                self.annotations.move(item["image_id"])
             source.unlink(missing_ok=True)
             self.records.forget("trash", owner, identity)
 
@@ -2244,12 +2286,17 @@ class ImageReviews:
         self._manual_lookup(image_id)
         _place_file(source, target, digest)
         try:
-            source.unlink()
-        except OSError:
+            item = self._manual_item(state, target.relative_to(self._path(state)), target.stat())
+            self.annotations.move(image_id, item["id"])
+            try:
+                source.unlink()
+            except OSError:
+                self.annotations.move(item["id"], image_id)
+                raise
+        except (OSError, ValueError):
             target.unlink()
             raise
         if state.rsplit("/", 1)[-1] in {"favourite", "hd"}:
-            item = self._manual_item(state, target.relative_to(self._path(state)), target.stat())
             self._make_thumbnail(self._manual_thumbnail(item["id"]), target)
 
     def favorite_qq(self, short_id, index, owner, is_admin, allow_nsfw):

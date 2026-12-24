@@ -2681,7 +2681,7 @@ class StudioSettings:
                     raise WorkflowError("筛选条件过多。")
                 selected = json.loads(raw)
                 if not isinstance(selected, dict) or any(
-                    key not in IMAGE_FILTERS or not isinstance(values, list) or len(values) > 50
+                    key not in (*IMAGE_FILTERS, "keyword", "annotated") or not isinstance(values, list) or len(values) > 50
                     or any(not isinstance(value, str) or len(value) > 1024 for value in values)
                     for key, values in selected.items()
                 ):
@@ -2708,7 +2708,8 @@ class StudioSettings:
                 else:
                     facets = await asyncio.to_thread(review.filter_options, state, rating, include_sources=include_sources and not group_sources)
                 missing = {"preset": "未使用预设 / 无记录", "workflow": "未记录工作流",
-                           "config": "未使用工作流配置 / 无记录", "lora": "未使用 LoRA / 无记录"}
+                           "config": "未使用工作流配置 / 无记录", "lora": "未使用 LoRA / 无记录",
+                           "model": "未标注模型", "tag": "无标签"}
                 return json_response({"facets": {
                     key: [{"id": "", "label": missing[key]}, *(
                         {"id": value, "label": label}
@@ -3119,15 +3120,45 @@ class StudioSettings:
         except (OSError, ValueError, KeyError) as exc:
             return error_response(str(exc), status_code=400)
 
+    async def edit_image_details(self):
+        if not request.username:
+            return error_response("请登录 AstrBot 面板。", status_code=401)
+        try:
+            raw = await request.body()
+            if len(raw) > 512 * 1024:
+                raise WorkflowError("图片标注过大。")
+            data = json.loads(raw)
+            if not isinstance(data, dict) or not isinstance(data.get("manual"), dict):
+                raise WorkflowError("请提交图片标注。")
+            fields = data["manual"]
+            preset = fields.get("preset")
+            if isinstance(preset, dict) and "id" in preset:
+                account = preset.get("account")
+                if not isinstance(account, str) or not isinstance(preset["id"], str):
+                    raise WorkflowError("预设账号或编号无效。")
+                row = await self.get_preset(account, preset["id"])
+                if row["id"] != preset["id"]:
+                    raise WorkflowError("预设已变更，请重新选择。")
+                fields["preset"] = self.preset_use(account, row)
+            return json_response(await asyncio.to_thread(
+                self.service.image_reviews.edit_details, data.get("id"), data.get("state"),
+                data.get("revision", ""), fields,
+            ))
+        except (OSError, ValueError, KeyError, RecursionError) as exc:
+            return error_response(str(exc), status_code=400)
+
     async def image_details(self):
         if not request.username:
             return error_response("请登录 AstrBot 面板。", status_code=401)
         try:
+            if request.query.get("choices") == "loras":
+                files = await lora_loader_files(self.service.client)
+                return json_response({"files": sorted(files, key=str.casefold)})
             return json_response(await asyncio.to_thread(
                 self.service.image_reviews.details, request.query.get("id"), request.query.get("state"),
                 compare=request.query.get("compare") == "1",
             ))
-        except (OSError, ValueError, KeyError) as exc:
+        except (ComfyError, OSError, ValueError, KeyError) as exc:
             return error_response(str(exc), status_code=400)
 
     async def inherit_image(self):

@@ -429,6 +429,27 @@ body:has(> .image-filter-panel[open]) .nsfw-cover { visibility: hidden; }
 .image-generation-info { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 12px; font-size: .88rem; }
 .image-generation-info dt { font-weight: 650; }
 .image-generation-info dd { margin: 0; overflow-wrap: anywhere; }
+#image-generation-info { line-height: 1.55; padding: 10px 12px 4px; row-gap: 8px; }
+#image-generation-info dd { white-space: pre-wrap; }
+.image-info-chip { display: inline-block; max-width: 100%; margin: 0 4px 3px 0; padding: 2px 7px; border-radius: 7px; background: var(--tint); }
+.image-manual-mark { color: var(--accent); margin-inline-start: .24em; font-size: .7em; font-weight: 650; vertical-align: super; line-height: 1; }
+#image-annotation-editor { min-width: 0; padding: 4px 10px 9px; }
+#image-annotation-editor:empty { display: none; }
+.image-edit-info { display: block; margin-left: auto; font-size: .82rem; background: transparent; border: 0; color: var(--accent); }
+.image-annotations, .image-annotations [data-rows], .image-annotations label { display: grid; min-width: 0; gap: 7px; }
+.image-annotations label { gap: 3px; color: var(--muted); font-size: .82rem; }
+.image-annotations :is(input, select, textarea) { width: 100%; min-width: 0; box-sizing: border-box; min-height: 36px; color: var(--ink, inherit); }
+.image-annotations details select { margin-top: 5px; }
+.image-annotations small { color: var(--muted); line-height: 1.6; }
+.image-annotations [role=status] { color: var(--accent); overflow-wrap: anywhere; }
+.annotation-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.annotation-bar > :first-child { margin-right: auto; }
+.annotation-bar button, .annotation-lora button { font-size: .82rem; padding: 5px 9px; min-height: 36px; }
+.annotation-bar [data-save] { color: white; background: var(--accent); }
+.annotation-lora { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap: 6px; padding: 8px; border-radius: 8px; background: var(--soft); }
+.annotation-lora > input { grid-column: 1/3; }
+.annotation-lora label:last-child { grid-column: 2/4; }
+.image-keyword { max-width: 100%; overflow-wrap: anywhere; color: var(--accent); background: var(--tint); }
 .image-preset-link { padding: 0; border: 0; background: transparent; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; font: inherit; text-align: left; }
 .preset-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 12px; margin-top: 12px; background: var(--soft); border-radius: 10px; }
 #preset-preview-open, #lora-preview-open { padding: 0; overflow: hidden; cursor: zoom-in; }

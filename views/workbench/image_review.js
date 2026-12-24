@@ -1,3 +1,4 @@
+import {displayGeneration, editAnnotations, markManual} from "./image_annotations.js";
 import {galleryLoader, prepareFirstTiles} from "./gallery_loading.js";
 import { mountImageReorder, setImageReorderEnabled } from "./image_reorder.js";
 import { pageKey, readPage, restoreGallerySelection, saveGallerySelection, savePage } from "./page_memory.js";
@@ -61,6 +62,7 @@ export function mountSelectedImage(image, onRemove, onZoom) {
 }
 
 export function mountImageReviews({
+  loadPresetAccounts, workflows,
   get, bridge, showPanel, message, notify, canOpen, workflowTitle, openPreset, openQueue, copyTask, onReferenceChange, compare,
 }) {
   const pending = get("image-review");
@@ -556,13 +558,21 @@ export function mountImageReviews({
     const filterOptions = getFilter("image-filter-options");
     const filterSearch = getFilter("image-filter-search");
     const loraMatch = getFilter("image-lora-match");
-    const filterLabels = { preset: "提示词预设", workflow: "工作流", config: "工作流配置预设", lora: "LoRA" };
+    const filterLabels = { preset: "提示词预设", workflow: "工作流", config: "工作流配置预设", lora: "LoRA", model: "底模", tag: "标签" };
     const selectedFilters = Object.fromEntries(Object.keys(filterLabels).map(key => [key, new Set()]));
+    selectedFilters.keyword = new Set();
+    selectedFilters.annotated = new Set();
+    const annotated = getFilter("image-manual-match");
+    annotated.onchange = () => {
+      selectedFilters.annotated = new Set(annotated.checked ? ["1"] : []);
+      renderFilterCount();
+      reloadFiltered();
+    };
     const selectedLabels = new Map();
     let facets = {};
     let facetRequest = 0;
     const filterMissing = { preset: "未使用预设 / 无记录", workflow: "未记录工作流",
-      config: "未使用工作流配置 / 无记录", lora: "未使用 LoRA / 无记录" };
+      config: "未使用工作流配置 / 无记录", lora: "未使用 LoRA / 无记录", model: "未标注模型", tag: "无标签" };
 
     function filterQuery() {
       const active = Object.entries(selectedFilters)
@@ -596,6 +606,21 @@ export function mountImageReviews({
       const focusValue = focused?.filterValue;
       const scroll = Array.from(filterOptions.querySelectorAll(".image-filter-values"), (group) => group.scrollTop);
       filterOptions.replaceChildren();
+      const active = [...selectedFilters.keyword][0];
+      for (const word of new Set([active, filterSearch.value.trim()])) {
+        if (!word || word.length > 1024) continue;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "image-keyword";
+        button.textContent = word === active ? `包含「${word}」 ×` : `搜索包含「${word}」的图片`;
+        button.onclick = () => {
+          selectedFilters.keyword.clear();
+          if (word !== active) selectedFilters.keyword.add(word);
+          renderFilters();
+          reloadFiltered();
+        };
+        filterOptions.append(button);
+      }
       for (const [key, title] of Object.entries(filterLabels)) {
         const options = new Map((facets[key] ?? [{ id: "", label: filterMissing[key] }]).map((row) => [row.id, row]));
         const labels = new Map();
@@ -677,6 +702,12 @@ export function mountImageReviews({
     getFilter("image-filter-close").onclick = () => panel.close();
     panel.addEventListener("close", () => { if (!panel.open) facetRequest++; });
     filterSearch.addEventListener("input", renderFilters);
+    filterSearch.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      const word = filterSearch.value.trim();
+      if (word && !selectedFilters.keyword.has(word)) [...filterOptions.querySelectorAll(".image-keyword")].at(-1)?.click();
+    });
     loraMatch.addEventListener("change", () => {
       renderFilterCount();
       reloadFiltered();
@@ -685,7 +716,7 @@ export function mountImageReviews({
       for (const values of Object.values(selectedFilters)) values.clear();
       selectedLabels.clear();
       filterSearch.value = "";
-      loraMatch.checked = false;
+      loraMatch.checked = annotated.checked = false;
       renderFilters();
       reloadFiltered();
     });
@@ -741,19 +772,19 @@ export function mountImageReviews({
   }
 
   function generationFields(item) {
-    const info = item.generation;
+    const info = displayGeneration(item);
     if (!info) return [["生成信息", "未记录"]];
-    const loras = info.loras?.map((row) => (
-      row.model === row.clip ? `${row.name} × ${row.model}` : `${row.name}（模型 ${row.model}，CLIP ${row.clip}）`
-    ));
+    const loras = info.loras?.map(row => row.model === row.clip
+      ? `${row.name} × ${row.model}` : `${row.name}（模型 ${row.model}，CLIP ${row.clip}）`);
     return [
-      ["工作流", info.workflow ? workflowTitle(info.workflow) : "无记录"],
-      ["工作流配置预设", info.workflow_config || "未使用 / 无记录"],
-      ["提示词预设", info.preset?.name ?? "未使用 / 无记录"],
-      ...(info.preset ? [["预设 ID", info.preset.id || "历史记录仅保存了名称"]] : []),
-      ["LoRA", loras?.length ? loras.join(" · ") : "未使用 / 无记录"],
-      ...(info.seed == null ? [] : [["种子", info.seed]]),
-    ];
+      ["工作流", info.workflow ? workflowTitle(info.workflow) : "无记录", "workflow"],
+      ["工作流配置", info.workflow_config || "—", "workflow_config"],
+      ["提示词预设", info.preset?.name || "—", "preset"],
+      ["LoRA", loras?.length ? loras.join(" · ") : "—", "loras"],
+      ["底模", info.model, "model"], ["种子", info.seed, "seed"],
+      ["标签", info.tags?.join(" · "), "tags"], ["备注", info.note, "note"],
+    ].filter(([,value,key]) => value || Object.hasOwn(item.manual ?? {}, key))
+      .map(([label,value,key]) => [label, value || "—", Object.hasOwn(item.manual ?? {}, key), key]);
   }
 
   function imageLabel(item) {
@@ -1976,25 +2007,29 @@ export function mountImageReviews({
   }
 
   function appendFields(target, fields) {
-    for (const [label, value] of fields) {
+    for (const [label, value, manual] of fields) {
       if (value == null || value === "") continue;
       const term = document.createElement("dt");
       const description = document.createElement("dd");
       term.textContent = label;
       description.textContent = value;
+      if (manual) markManual(description);
       target.append(term, description);
     }
   }
 
   function renderGeneration(target, item) {
     target.replaceChildren();
-    get("image-detail-workflow").textContent = item.generation?.workflow ? workflowTitle(item.generation.workflow) : "";
+    const info = displayGeneration(item);
+    const title = get("image-detail-workflow");
+    title.textContent = info?.workflow ? workflowTitle(info.workflow) : "";
+    if (Object.keys(item.manual ?? {}).length) markManual(title);
     const fields = generationFields(item);
-    for (const [label, value] of fields) {
+    for (const [label, value, manual, key] of fields) {
       const name = document.createElement("dt");
       name.textContent = label;
       const text = document.createElement("dd");
-      const preset = item.generation?.preset;
+      const preset = info?.preset;
       if (label === "提示词预设" && preset?.account && preset.id) {
         const link = document.createElement("button");
         link.type = "button";
@@ -2005,7 +2040,19 @@ export function mountImageReviews({
           openPreset(preset.account, preset.id);
         });
         text.append(link);
+      } else if ((key === "loras" && info.loras?.length) || (key === "tags" && info.tags?.length)) {
+        const rows = key === "loras" ? info.loras : info.tags;
+        for (const row of rows) {
+          const chip = document.createElement("span");
+          chip.className = "image-info-chip";
+          chip.textContent = key === "tags" ? row : row.name + (row.model === row.clip
+            ? ` × ${row.model}` : ` · 模型 ${row.model} / CLIP ${row.clip}`);
+          if (manual && (key === "tags" || !item.generation?.loras?.some(old =>
+            old.name === row.name && old.model === row.model && old.clip === row.clip))) markManual(chip);
+          text.append(chip);
+        }
       } else text.textContent = value;
+      if (manual && !text.querySelector("sup")) markManual(text);
       target.append(name, text);
     }
   }
@@ -2207,6 +2254,9 @@ export function mountImageReviews({
     const generation = get("image-generation-info");
     const overview = get("image-detail-summary");
     const extra = get("image-detail-extra");
+    const editor = get("image-annotation-editor");
+    editor.replaceChildren();
+    generation.hidden = false;
     renderGeneration(generation, item);
     overview.replaceChildren();
     extra.replaceChildren();
@@ -2224,10 +2274,44 @@ export function mountImageReviews({
         mediaItem = {...item, rating: detail.rating};
         if (!original.hidden) protectPreview(originalMedia, mediaItem);
       }
-      if (!item.generation && detail.generation) {
+      if (!item.generation && detail.generation) renderLinkedImages(detail);
+      const showInfo = () => {
+        generation.hidden = false;
         renderGeneration(generation, detail);
-        renderLinkedImages(detail);
-      }
+        if (readOnly || !state) return;
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "image-edit-info";
+        edit.textContent = "编辑信息";
+        editor.replaceChildren();
+        if (Object.keys(detail.manual ?? {}).length) {
+          const raw = document.createElement("details");
+          const summary = document.createElement("summary");
+          summary.textContent = "查看原始记录";
+          const dl = document.createElement("dl");
+          dl.className = "image-generation-info";
+          appendFields(dl, generationFields({generation:detail.generation}));
+          raw.append(summary, dl);
+          editor.append(raw);
+        }
+        editor.append(edit);
+        edit.onclick = () => {
+          generation.hidden = true;
+          editAnnotations({container:editor, detail, state, bridge, workflows:workflows(), loadPresetAccounts,
+            cancel:showInfo, saved(result) {
+              galleryFilters.resetOptions();
+              resourceFilters.resetOptions();
+              if (version === originalVersion && dialog.open) {
+                Object.assign(detail, result);
+                showInfo();
+                notify("图片信息已保存");
+              }
+              if (list && !list.panel.hidden) void refreshList(list, list.page, {keepPreview:true});
+            },
+          });
+        };
+      };
+      showInfo();
       const time = detail.created ?? detail.file_modified;
       for (const [label, value] of [
         ...(Number.isFinite(time) ? [[detail.created == null ? "文件修改时间" : "生成时间", formatImageTime(time)]] : []),
