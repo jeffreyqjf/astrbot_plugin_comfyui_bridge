@@ -10,6 +10,7 @@ from PIL import Image, ImageOps
 from ..client import image_suffix
 from ..image_archive import REVIEW_STATES
 from ..workflows.controlnet import CONTROL_BRANCH_TITLES, CONTROL_BRANCHES, controlnet_adjustments
+from ..workflows.illustrious import lora_loader_files
 from ..workflows.workflow import Workflow, WorkflowError, is_link, seed_field_max
 from ..workflows.workflow_fields import combo_options, editable_fields, parse_field, widget_specs
 from ..workflows.workflow_store import profile_bytes, workflow_revision
@@ -228,6 +229,60 @@ class ImageTaskCopy:
     def revision(trace, graph):
         return workflow_revision(profile_bytes({"id": trace["id"], "graph": graph}))
 
+    @staticmethod
+    def lora_targets(graph):
+        # Replay already contains only ancestors of the selected output.
+        return [node["inputs"] for node in graph.values()
+                if node["class_type"] in {
+                    "KSampler", "KSamplerAdvanced", "SamplerCustom", "ClownsharKSampler_Beta",
+                    "BasicGuider", "CFGGuider", "DualCFGGuider", "ToBasicPipe", "ToDetailerPipe",
+                    "UltimateSDUpscale", "DetailerForEach", "FaceDetailer",
+                } and is_link(node["inputs"].get("model"))
+                and {"positive", "negative", "conditioning"} & node["inputs"].keys()]
+
+    def lora_family(self, trace, graph):
+        workflow = getattr(self.service, "workflows", {}).get(trace["workflow"])
+        return getattr(workflow, "sweep_lora_family", None) if self.lora_targets(graph) else None
+
+    async def append_loras(self, trace, graph, additions):
+        if not isinstance(additions, list) or len(additions) > 32 or any(
+            not isinstance(item, dict) or item.keys() - {"id", "strength", "version"}
+            or not isinstance(item.get("id"), str) for item in additions
+        ):
+            raise WorkflowError("新增 LoRA 格式无效，最多可追加 32 项。")
+        if not additions:
+            return
+        family = self.lora_family(trace, graph)
+        if not family:
+            raise WorkflowError("当前工作流没有可追加 LoRA 的模型或目录。")
+        settings = await self.studio.lora_catalog_for(family)
+        catalog = await asyncio.to_thread(settings.task_catalog)
+        if any(item["id"] not in catalog for item in additions):
+            raise WorkflowError("LoRA 目录已变更，请重新选择。")
+        rows = settings.parse_loras(additions, catalog, task_only=True)
+        files = await lora_loader_files(self.service.client)
+        consumers = self.lora_targets(graph)
+        # Preserve the archived text encoders and stack on each distinct sampling model.
+        sources = dict.fromkeys(tuple(target["model"]) for target in consumers)
+        nodes = {}
+        index = 0
+        for row in rows:
+            name = row.get("version") or catalog[row["id"]]["filename"]
+            if name not in files:
+                raise WorkflowError(f"ComfyUI 未找到 LoRA「{name}」。")
+            for source, previous in sources.items():
+                index += 1
+                while (key := f"copy_lora_{index}") in graph:
+                    index += 1
+                nodes[key] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+                    "model": previous or list(source), "lora_name": files[name],
+                    "strength_model": row["strength"],
+                }}
+                sources[source] = [key, 0]
+        graph.update(nodes)
+        for target in consumers:
+            target["model"] = sources[tuple(target["model"])]
+
     async def description(self, trace, graph):
         fields, _ = await self.form(trace, graph)
         preset = trace.get("preset")
@@ -236,6 +291,7 @@ class ImageTaskCopy:
             "preset": {key: preset[key] for key in ("account", "id", "name", "digest") if isinstance(preset.get(key), str)},
             "has_seed": bool(self.service._replay_seed_fields(trace["workflow"], graph, trace.get("seed_fields"))),
             "workflow": trace["workflow"], "revision": self.revision(trace, graph),
+            "lora_family": self.lora_family(trace, graph),
             "fields": list(fields.values()), "images": list(self.images(trace["workflow"], graph).values()),
         }
 
@@ -336,6 +392,7 @@ class ImageTaskCopy:
                 ):
                     raise WorkflowError("预设已变化，请重新选择。")
                 trace["preset"] = self.studio.preset_use(account, row, selector=row["name"])
+        await self.append_loras(trace, graph, payload.get("add_loras", []))
         return replacement, changed
 
     def decode_image(self, encoded):

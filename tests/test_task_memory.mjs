@@ -5,7 +5,19 @@ import test from "node:test";
 const source = await readFile(new URL("../views/workbench/task_memory.js", import.meta.url), "utf8");
 const {createTaskMemory} = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 const inspector = await readFile(new URL("../views/workbench/task_inspect.js", import.meta.url), "utf8");
-const {mountTaskPresetVariants} = await import(`data:text/javascript;base64,${Buffer.from(inspector).toString("base64")}`);
+const {mountTaskPresetVariants, withOutfits} = await import(`data:text/javascript;base64,${Buffer.from(inspector).toString("base64")}`);
+
+test("outfits preserve same-name account edits and never duplicate on import", () => {
+  const builtin = withOutfits([]);
+  assert.equal(builtin.length, 20);
+  assert.equal(new Set(builtin.map(row => row.name)).size, 20);
+  assert.ok(builtin.every(row => row.positive && typeof row.negative === "string"));
+  const custom = {...builtin[0], positive: "my dress"};
+  const result = withOutfits([custom]);
+  assert.equal(result.length, 20);
+  assert.equal(result[0], custom);
+  assert.deepEqual(withOutfits(result), result);
+});
 
 test("failed workflow memory does not block other scopes or repeat the same warning", async () => {
   const saved = new Map();

@@ -86,6 +86,8 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
   function renderChanges(data) {
     data.preview?.();
     const rows = changeRows(data);
+    for (const item of data.added.values()) rows.push({label: "追加 LoRA",
+      detail: item.title + " × " + item.strength.value + (item.version ? " · " + item.version.selectedOptions[0].text : "")});
     if (data.random !== data.defaultRandom) rows.push({label: "种子方式",
       detail: data.random ? "随机换种" : "使用表单种子"});
     if (data.preset !== undefined) rows.unshift({label: "提示词预设", detail: data.presetName || "解除关联"});
@@ -300,7 +302,7 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
       preset.disabled = true;
       preset.replaceChildren(new Option("不使用预设", ""));
       picker.setRows([]);
-      variants.setRows([], false, {mode: "append"});
+      variants.setRows([], true, {mode: "append"});
     }
     preset.onchange = () => {
       const next = library.find(row => row.name === preset.value);
@@ -426,9 +428,96 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
     parent.append(wrap);
   }
 
+  function extraLoras(data, detail, block) {
+    const load = button("＋ 添加 LoRA");
+    const reset = button("还原全部新增项");
+    const list = element("div", "", "copy-extra-list");
+    const picker = element("div", "", "copy-extra-picker");
+    const note = element("small", "仅叠加模型权重，保留原 CLIP 和提示词。");
+    const search = element("input", ""), select = element("select", "");
+    search.type = "search";
+    search.placeholder = "搜索名称或编号";
+    search.setAttribute("aria-label", search.placeholder);
+    select.setAttribute("aria-label", "选择新增 LoRA");
+    const add = button("添加");
+    add.className = "primary";
+    picker.append(search, select, add);
+    picker.hidden = reset.hidden = true;
+    block.append(list, load, picker, note, reset);
+    let entries = [];
+    function refresh() {
+      const query = search.value.trim().toLowerCase();
+      const choices = entries.filter(row => !data.added.has(row.id) &&
+        (row.number + " " + row.title + " " + row.id).toLowerCase().includes(query));
+      select.replaceChildren(...choices.map(row => new Option(row.number + " · " + row.title, row.id)));
+      if (!choices.length) select.add(new Option("没有匹配的 LoRA", ""));
+      add.disabled = !choices.length || data.added.size >= 32;
+      reset.hidden = !data.added.size;
+    }
+    load.onclick = async () => {
+      load.disabled = true;
+      load.textContent = "读取中…";
+      try {
+        const result = await bridge.apiGet("studio/queue/loras", {workflow: detail.workflow});
+        if (session !== data) return;
+        entries = result.entries.filter(row => !row.versions || row.versions.some(v => v.registered !== false));
+        load.hidden = true;
+        picker.hidden = false;
+        refresh();
+        search.focus();
+      } catch (error) {
+        note.textContent = error.message;
+        load.textContent = "重新读取 LoRA";
+        load.disabled = false;
+      }
+    };
+    search.oninput = refresh;
+    search.onkeydown = event => { if (event.key === "Enter") event.preventDefault(); };
+    reset.onclick = () => {
+      data.added.clear();
+      list.replaceChildren();
+      refresh();
+      renderChanges(data);
+    };
+    add.onclick = () => {
+      const entry = entries.find(row => row.id === select.value);
+      if (!entry || data.added.has(entry.id)) return;
+      const card = element("div", "", "copy-lora-slot");
+      const strength = element("input", "");
+      Object.assign(strength, {type:"number", min:"-100", max:"100", step:"any", required:true,
+        value:entry.default_strength ?? 1});
+      const label = element("label", "模型强度", "field");
+      label.append(strength);
+      const item = {title:entry.title, strength};
+      const remove = button("撤销添加");
+      remove.onclick = () => {
+        data.added.delete(entry.id);
+        card.remove();
+        refresh();
+        renderChanges(data);
+      };
+      card.append(element("strong", entry.title, "wide"), label);
+      if (entry.versions) {
+        const version = element("select", "");
+        version.setAttribute("aria-label", "训练版本");
+        for (const v of entry.versions) {
+          if (v.registered !== false) version.add(new Option(v.label || v.id, v.id, false, v.id === entry.default_version));
+        }
+        item.version = version;
+        card.append(version);
+      }
+      card.append(remove);
+      list.append(card);
+      data.added.set(entry.id, item);
+      search.value = "";
+      refresh();
+      renderChanges(data);
+    };
+  }
+
   async function open({query, mode, back}) {
     if (formFields.disabled && session?.posting) return;
-    const data = {query, mode, fields: new Map(), images: new Map()};
+    const data = {query, mode, fields: new Map(), images: new Map(), added: new Map()};
     if (session) for (const row of session.images.values()) row.dispose();
     session = data;
     showPanel("image-task-copy", get("open-create-task"));
@@ -471,7 +560,8 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
       for (const [key, label] of groups) {
         const fields = detail.fields.filter(field => (field.lora_slot ? "loras" : field.group) === key);
         const imageRows = key === "control" ? detail.images : [];
-        if (!fields.length && !imageRows.length) continue;
+        const canAdd = key === "loras" && detail.lora_family;
+        if (!fields.length && !imageRows.length && !canAdd) continue;
         if (key === "loras") fields.sort((a, b) => Number(b.name === "lora_name") - Number(a.name === "lora_name"));
         const compact = ["model", "advanced", "loras"].includes(key);
         const block = document.createElement(compact ? "details" : "section");
@@ -495,6 +585,7 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
           for (const row of imageRows) images.append(renderImageInput(data, row));
           block.append(images);
         }
+        if (canAdd) extraLoras(data, detail, block);
         container.append(block);
       }
       policy.onchange();
@@ -531,6 +622,9 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
         images[key] = row;
       }
       const {job} = await bridge.apiPost(route, {...data.query, revision: data.revision, changes: updates, images,
+        ...(data.added.size ? {add_loras: [...data.added].map(([id, item]) => ({
+          id, strength: item.strength.valueAsNumber, version: item.version?.value,
+        }))} : {}),
         copy_mode: data.random ? "weak" : "strong",
         preset: selection});
       if (session === data && !panel.hidden) {

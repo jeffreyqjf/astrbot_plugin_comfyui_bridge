@@ -17,6 +17,7 @@ import { createTaskMemory } from "./task_memory.js";
 
 import { meter, mountTools, taskSummary } from "./workbench_tools.js";
 
+import { studioNavigation } from "./navigation.js";
 const remote = !window.AstrBotPluginView;
 const bridge = meter(window.AstrBotPluginView || (await import("./remote.js")).bridge);
 const get = (id) => document.getElementById(id);
@@ -1153,7 +1154,10 @@ galleryEntry.addEventListener("click", () => {
   (current ?? get("open-image-review")).click();
 });
 
+const visitPanel = remote ? studioNavigation({get, notify, busy: () => loading || get("save").disabled}) : null;
+
 function showPanel(id, tab) {
+  visitPanel?.(id, tab);
   if (id !== "create-task" && !get("create-task").hidden) saveTaskDraft();
   const gallery = galleryMenu.contains(tab) || id === "image-review";
   showManagement(false);
@@ -2857,7 +2861,7 @@ async function loadQueuePresets(keep = false) {
   const selectedVariant = keep ? queuePresetVariants.selection : undefined;
   select.replaceChildren(new Option("不使用预设", ""));
   taskPresets.setRows([]);
-  queuePresetVariants.setRows([], false);
+  queuePresetVariants.setRows([], !select.disabled, selectedVariant);
   if (!account || !current()) return;
   try {
     const data = await bridge.apiGet("studio/presets", { account });

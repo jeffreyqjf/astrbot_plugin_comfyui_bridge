@@ -102,10 +102,12 @@ console.log("PASS: recent queue search, pagination, and duplicate submission gua
   const copy = await readFile(new URL("../views/workbench/image_task_copy.js", import.meta.url), "utf8");
   const code = copy.slice(copy.indexOf("function fieldValue("), copy.indexOf("export function mountImageTaskCopy"))
     + copy.slice(copy.indexOf("  function changeRows("), copy.indexOf("  function renderChanges("));
-  const {replacePresetText, changeRows} = runInNewContext(code + "\n({replacePresetText, changeRows})");
-  assert.equal(replacePresetText("prefix, old, sky", "old", "$&"), "prefix, $&, sky");
-  assert.equal(replacePresetText("old, old", "old", "new"), null);
-  assert.equal(replacePresetText("manual", "missing", "new"), null);
+  const {splitPreset, changeRows} = runInNewContext(code + "\n({splitPreset, changeRows})");
+  const preset = {account:"a", id:"1", digest:"saved", positive:"old"};
+  assert.equal(splitPreset("old, sky", "", preset, preset), "sky");
+  assert.equal(splitPreset("prefix, old, sky", "", preset, preset), null);
+  assert.equal(splitPreset("manual", "", preset, preset), null);
+  assert.equal(splitPreset("old, sky", "", preset, {...preset, digest:"edited"}), null);
   const fields = new Map();
   for (const [key, kind, value] of [["seed", "INT", "9223372036854775807"], ["prompt", "STRING", "a\r\nb"],
     ["strength", "FLOAT", 0.75], ["lora", "select", "first"]]) {

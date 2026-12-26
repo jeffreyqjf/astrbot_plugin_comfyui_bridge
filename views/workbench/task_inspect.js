@@ -95,6 +95,34 @@ export function mountPresetRecommendations({get, bridge, configRoute, workflows,
   };
 }
 
+const outfits = [
+  {"name":"服装 · 圣诞红丝绒","positive":"crimson velvet fit-and-flare Christmas dress, white faux fur trim, black velvet waist ribbon, tiny gold bell brooch, sheer black tights, red Mary Janes","negative":"barefoot"},
+  {"name":"服装 · 雪夜圣诞","positive":"ivory cable-knit sweater dress, cranberry scarf, snowflake embroidery at the cuffs, opaque white tights, suede ankle boots","negative":"barefoot"},
+  {"name":"服装 · 冬日格纹","positive":"camel cropped duffle coat, forest green tartan pleated midi skirt, dark brown ribbed tights, leather loafers","negative":"barefoot"},
+  {"name":"服装 · 壁炉暖冬","positive":"oatmeal off-shoulder knit dress, loose long sleeves, braided waist tie, bare legs, barefoot","negative":"shoes, socks, stockings, tights"},
+  {"name":"服装 · 新年梅花","positive":"ruby red silk qipao dress, ivory plum blossom embroidery, mandarin collar, knotted frog buttons, sheer nude tights, satin heels","negative":"barefoot"},
+  {"name":"服装 · 樱花春日","positive":"blush pink chiffon dress, scattered cherry blossom print, tiered skirt, short ivory cardigan, white sheer tights, pink ballet flats","negative":"barefoot"},
+  {"name":"服装 · 雨季风衣","positive":"mist blue belted trench coat, navy A-line skirt, dotted black tights, polished black ankle boots","negative":"barefoot"},
+  {"name":"服装 · 铃兰花园","positive":"sage green linen wrap dress, embroidered lily of the valley hem, puff sleeves, ivory sash, bare legs, barefoot","negative":"shoes, socks, stockings, tights"},
+  {"name":"服装 · 白昼海盐","positive":"white cotton sundress, narrow shoulder straps, eyelet lace hem, sky blue waist bow, bare legs, barefoot","negative":"shoes, socks, stockings, tights"},
+  {"name":"服装 · 盛夏柠檬","positive":"lemon yellow gingham halter dress, gathered waist, flared knee-length skirt, woven straw hat, bare legs, barefoot","negative":"shoes, socks, stockings, tights"},
+  {"name":"服装 · 夏祭金鱼","positive":"indigo cotton yukata with goldfish and rippling water motifs, coral obi tied in a large back bow, bare feet, barefoot","negative":"shoes, socks, stockings, tights"},
+  {"name":"服装 · 薄荷居家","positive":"mint green oversized cardigan, cream ribbed camisole dress, scalloped hem, bare legs, barefoot","negative":"shoes, socks, stockings, tights"},
+  {"name":"服装 · 秋枫学院风","positive":"burgundy knit vest, ivory blouse with a ribbon tie, charcoal pleated skirt, opaque black tights, brown penny loafers","negative":"barefoot"},
+  {"name":"服装 · 焦糖咖啡","positive":"caramel corduroy pinafore dress, cream turtleneck, dark coffee cable-knit tights, lace-up ankle boots","negative":"barefoot"},
+  {"name":"服装 · 法式黑裙","positive":"black boat-neck cocktail dress, fitted waist, full midi skirt, pearl choker, sheer seamed black stockings, pointed heels","negative":"barefoot"},
+  {"name":"服装 · 月光芭蕾","positive":"dusty rose ballet wrap top, layered translucent tulle skirt over an opaque lining, pale pink tights, satin ballet slippers","negative":"barefoot"},
+  {"name":"服装 · 蓝莓茶会","positive":"navy Victorian tea dress, ivory lace bib, layered ruffled skirt, small velvet bows, patterned white tights, strap shoes","negative":"barefoot"},
+  {"name":"服装 · 星夜礼服","positive":"midnight blue satin evening gown, asymmetric draped skirt, silver constellation beadwork, sheer navy stockings, silver heels","negative":"barefoot"},
+  {"name":"服装 · 万圣南瓜","positive":"burnt orange puff-sleeve dress, black scalloped overskirt, bat-shaped brooch, striped black and orange tights, buckle boots","negative":"barefoot"},
+  {"name":"服装 · 月白轻纱","positive":"moon-white flowing hanfu, pale lavender embroidered cross-collar top, long layered pleated skirt, trailing silk ribbons, bare legs, barefoot","negative":"shoes, socks, stockings, tights"},
+];
+
+export function withOutfits(rows) {
+  const names = new Set(rows.map(row => row.name.toLowerCase()));
+  return [...rows, ...outfits.filter(row => !names.has(row.name.toLowerCase()))];
+}
+
 export function mountPresetVariants({get, canEdit, save, reportError}) {
   const list = get("preset-variants"), add = get("preset-add-variant");
   const dialog = get("preset-variant-editor"), form = get("preset-variant-form"), status = get("preset-variant-status");
@@ -131,6 +159,17 @@ export function mountPresetVariants({get, canEdit, save, reportError}) {
     }));
   }
 
+  const importOutfits = get("preset-import-outfits");
+  importOutfits.onclick = async () => {
+    if (!canEdit() || saving) return;
+    const next = withOutfits(rows);
+    if (next.length === rows.length) return window.alert("当前账号已包含全部服装次预设。");
+    if (!window.confirm(`向当前账号添加 ${next.length - rows.length} 套服装？同名次预设将保留现有内容。`)) return;
+    saving = true;
+    try { await save(next); }
+    catch (error) { reportError(error.message); }
+    finally { saving = false; }
+  };
   add.onclick = () => open();
   get("preset-variant-close").onclick = () => dialog.close();
   dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
@@ -152,7 +191,7 @@ export function mountPresetVariants({get, canEdit, save, reportError}) {
       saving = form.inert = false;
     }
   };
-  return {setRows, setBusy(busy) { add.disabled = list.inert = busy; }};
+  return {setRows, setBusy(busy) { importOutfits.disabled = add.disabled = list.inert = busy; }};
 }
 
 export function mountTaskPresetVariants({container, select, modeControl, positive, negative, onChange, reportError}) {
@@ -229,7 +268,7 @@ export function mountTaskPresetVariants({container, select, modeControl, positiv
   return {clear, restore, show,
     get selection() { return {name: select.value, mode: mode(), application: [applied.positive ?? "", applied.negative ?? ""].join("|")}; },
     setRows(items, allowed, selection) {
-      rows = items;
+      rows = withOutfits(items);
       select.replaceChildren(new Option("不使用次预设", ""), ...rows.map(row => new Option(row.name, row.name)));
       restore(selection);
       show(allowed);
