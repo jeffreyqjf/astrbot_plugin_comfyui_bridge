@@ -924,6 +924,25 @@
           <p id="image-task-copy-status" role="status" aria-live="polite"></p>
           <form id="image-task-copy-form" hidden>
             <fieldset id="image-task-copy-editor">
+              <section id="copy-presets" hidden>
+                <div class="parameter-grid">
+                  <label class="field">预设所属用户<select id="copy-account"></select></label>
+                  <div class="field">提示词预设
+                    <select id="copy-preset" hidden></select>
+                    <button type="button" id="copy-picker" aria-haspopup="dialog" aria-expanded="false" disabled>选择预设</button>
+                  </div>
+                  <div class="field" id="copy-variant-field" hidden>
+                    <div class="preset-variant-heading">次预设
+                      <div class="preset-variant-mode" id="copy-mode" role="group" aria-label="次预设应用方式">
+                        <label><input type="radio" name="copy-mode" value="append" checked><span>追加</span></label>
+                        <label><input type="radio" name="copy-mode" value="replace"><span>替换</span></label>
+                      </div>
+                    </div>
+                    <select id="copy-variant" aria-label="次预设"></select>
+                  </div>
+                </div>
+                <small id="copy-note" role="status"></small>
+              </section>
               <div id="image-task-copy-fields"></div>
               <section aria-label="本次改动">
                 <h2 id="image-task-copy-changes-title"></h2>

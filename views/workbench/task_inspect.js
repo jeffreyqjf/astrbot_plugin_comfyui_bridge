@@ -237,12 +237,12 @@ export function mountTaskPresetVariants({container, select, modeControl, positiv
   };
 }
 
-export function mountTaskPresets({bridge, select, button, onSelect, readGroup, saveGroup}) {
+export function mountTaskPresets({bridge, select, button, onSelect, readGroup, saveGroup, prefix = "task-preset"}) {
   const dialog = document.createElement("dialog");
   dialog.className = "task-info-dialog preset-picker-dialog";
-  dialog.setAttribute("aria-labelledby", "task-preset-title");
-  dialog.innerHTML = `<div class="panel-heading"><h2 id="task-preset-title">选择提示词预设</h2><button type="button" data-close>关闭</button></div>
-    <small id="task-preset-hint">点按选择，长按预览效果图；键盘可按住空格预览。</small>
+  dialog.setAttribute("aria-labelledby", prefix + "-title");
+  dialog.innerHTML = `<div class="panel-heading"><h2 id="${prefix}-title">选择提示词预设</h2><button type="button" data-close>关闭</button></div>
+    <small id="${prefix}-hint">点按选择，长按预览效果图；键盘可按住空格预览。</small>
     <label class="field">按分组查看<select data-group></select></label>
     <div class="task-preset-options"></div><footer class="task-preset-pages"><button type="button" data-prev>上一页</button><span data-page></span><button type="button" data-next>下一页</button></footer>
     <div class="task-preset-preview" role="status" hidden><strong></strong><img alt="提示词预设效果图" hidden><small></small></div>`;
@@ -307,7 +307,7 @@ export function mountTaskPresets({bridge, select, button, onSelect, readGroup, s
       item.textContent = row.value ? `${row.index}. ${row.name}${!group.value && row.group ? ` · ${row.group}` : ""}` : row.name;
       item.dataset.preset = row.value;
       item.setAttribute("aria-pressed", String(row.value === select.value));
-      item.setAttribute("aria-describedby", "task-preset-hint");
+      item.setAttribute("aria-describedby", prefix + "-hint");
       let consumed = false, origin;
       const cancel = () => { if (origin) { origin = null; hidePreview(); } };
       function start(x, y) {

@@ -122,3 +122,32 @@ standalone.container.dispatch("dragover", {target: standalone.second.handle, cli
 standalone.container.dispatch("drop", {target: standalone.second.handle, clientX: 110});
 assert.deepEqual(standalone.moves[0], {id: "first", anchor: "second", placement: "before", page: undefined});
 console.log("PASS: embedded pointer reorder, click preservation, edge scrolling, cross-page drops, and standalone drag");
+
+{
+  const {runInNewContext} = await import("node:vm");
+  const review = await readFile(new URL("../views/workbench/image_review.js", import.meta.url), "utf8");
+  const start = review.indexOf("  function startViewer(");
+  const end = review.indexOf('  for (const [button, list] of [["observe-image-review"', start);
+  assert.ok(start >= 0 && end > start);
+  const shown = [], messages = [];
+  const context = {
+    document: {createElement: () => ({setAttribute() {}})},
+    viewer: {showModal() {}}, viewing: null, notify: message => messages.push(message),
+    showViewerImage() { shown.push(context.viewing.index); },
+  };
+  runInNewContext(review.slice(start, end), context);
+  const list = {items: [{id: "a"}, {id: "b"}]};
+  const button = context.viewerButton(list, list.items[1]);
+  const click = () => button.onclick({stopPropagation() {}});
+  click();
+  list.items.reverse();
+  click();
+  list.items.shift();
+  click();
+  context.startViewer(list);
+  list.loading = true;
+  context.startViewer(list);
+  assert.deepEqual(shown, [1, 0, 0]);
+  assert.equal(messages.length, 2);
+  console.log("PASS: viewer follows reordered image and rejects stale selections");
+}

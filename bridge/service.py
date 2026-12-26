@@ -826,6 +826,8 @@ class ComfyService:
         trace, output, rating, links, graph = await self.load_image_replay(image_id, state, stage=stage)
         workflow, kind = trace["workflow"], trace["kind"]
         self.check_queue_capacity(workflow, 1)
+        if edit:
+            trace = dict(trace)  # Keep copy-specific preset changes local to this job.
         input_images, changed_fields = await edit(trace, graph) if edit else ({}, set())
         seed_fields = self._replay_seed_fields(workflow, graph, trace.get("seed_fields"))
         old_seed = trace.get("seed")

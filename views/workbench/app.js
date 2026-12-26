@@ -1200,6 +1200,7 @@ const imageReviews = mountImageReviews({
 });
 const imageTaskCopy = mountImageTaskCopy({
   get, bridge, showPanel, openQueue, workflowTitle, renderField: fieldControl, encodeReference, notify,
+  loadPresetAccounts, readGallerySelection, saveGallerySelection,
   magnify: imageReviews.magnify,
   pickGallery: (select, options) => imageReviews.pickResource("gallery", select, options),
 });
@@ -3170,19 +3171,21 @@ function renderQueueLoraChoices() {
     : (count ? `叠加 · ${count} 项` : "");
 }
 
-function renderQueueStepSweep(enabled) {
+function renderQueueStepSweep(enabled, projectId = queueStepSelection.id) {
   get("queue-lora-step-sweep").hidden = !enabled;
   if (enabled) {
+    const available = version => !version.trashed && version.registered !== false;
     const projects = (queueLoraEntries ?? []).filter(row =>
-      queueLoras.has(row.id) && row.versions?.filter(version => version.registered !== false).length >= 2);
-    const project = projects.find(row => row.id === queueStepSelection.id) ?? projects[0];
+      queueLoras.has(row.id) && row.versions?.filter(available).length >= 2);
+    const project = projects.find(row => row.id === projectId) ?? projects[0];
     queueStepProject.replaceChildren(...(projects.length
       ? projects.map(row => new Option(row.title, row.id)) : [new Option("暂无可遍历的训练项目", "")]));
     queueStepProject.disabled = !projects.length;
     queueStepProject.value = project?.id ?? "";
-    const versions = project?.versions.filter(version => version.registered !== false) ?? [];
-    const saved = queueStepSelection.id === project?.id ? new Set(queueStepSelection.versions) : new Set();
-    queueStepVersions.replaceChildren(...versions.map(version => trainingCheckbox(version, saved.has(version.id))));
+    const versions = project?.versions.filter(available) ?? [];
+    const saved = queueStepSelection.id === project?.id ? new Set(queueStepSelection.versions) : null;
+    queueStepVersions.replaceChildren(...versions.map(version =>
+      trainingCheckbox(version, saved ? saved.has(version.id) : project.category === "C")));
     updateQueueStepSelection();
   }
   for (const [id, row] of queueLoras) {
@@ -3202,10 +3205,7 @@ function updateQueueStepSelection() {
   get("queue-lora-summary").textContent = `步数遍历 · 已选 ${count} 个`;
 }
 
-queueStepProject.onchange = () => {
-  queueStepSelection = {id: queueStepProject.value, versions: []};
-  renderQueueStepSweep(true);
-};
+queueStepProject.onchange = () => renderQueueStepSweep(true, queueStepProject.value);
 queueStepVersions.addEventListener("change", updateQueueStepSelection);
 get("queue-lora-step-all").onclick = () => {
   const inputs = [...queueStepVersions.querySelectorAll("input")];

@@ -316,14 +316,34 @@ export function mountImageReviews({
     showViewerImage();
   }
 
+  function startViewer(list, item) {
+    if (list.loading) { notify("图片正在加载，请稍后再试。"); return; }
+    const index = item ? list.items.findIndex(row => row.id === item.id) : 0;
+    if (!list.items[index]) {
+      notify(item ? "图片已不在当前列表中。" : "当前没有可观赏的图片。");
+      return;
+    }
+    viewing = {list, index, loading: false};
+    viewer.showModal();
+    showViewerImage();
+  }
+
+  function viewerButton(list, item) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "review-view-from";
+    button.title = "从此处开始观赏";
+    button.setAttribute("aria-label", button.title);
+    button.onclick = event => {
+      event.stopPropagation();
+      startViewer(list, item);
+    };
+    return button;
+  }
+
   for (const [button, list] of [["observe-image-review", pendingList], ["observe-image-gallery", galleryList],
                                 ["observe-control-gallery", controlList]]) {
-    get(button).onclick = () => {
-      if (!list.items.length || list.loading) { notify("当前没有可观赏的图片。"); return; }
-      viewing = {list, index: 0, loading: false};
-      viewer.showModal();
-      showViewerImage();
-    };
+    get(button).onclick = () => startViewer(list);
   }
   const rotateViewer = () => {
     const rotated = viewer.classList.toggle("rotate-image");
@@ -1605,7 +1625,7 @@ export function mountImageReviews({
       }
       footer.append(actions);
     }
-    frame.append(button, footer);
+    frame.append(button, footer, viewerButton(list, asset));
     if (list === controlList) addBatchCheckbox(frame, asset, image.alt);
     previews.observe(image);
     return frame;
@@ -2427,7 +2447,8 @@ export function mountImageReviews({
     const state = item.state || list.state;
     const key = `${state}:${item.id}`;
     const existing = cards.get(key);
-    if (existing && existing.dataset.rating === item.rating && existing.dataset.generation === JSON.stringify(item.generation ?? null)) {
+    if (existing && existing.dataset.list === list.state &&
+        existing.dataset.rating === item.rating && existing.dataset.generation === JSON.stringify(item.generation ?? null)) {
       const media = existing.firstElementChild;
       nsfwPreviews.get(media)?.();
       return existing;
@@ -2435,6 +2456,7 @@ export function mountImageReviews({
     if (existing) previews.unobserve(existing.querySelector("img"));
     const frame = document.createElement("article");
     frame.className = "review-card";
+    frame.dataset.list = list.state;
     frame.dataset.orderItem = item.id;
     frame.dataset.generation = JSON.stringify(item.generation ?? null);
     frame.dataset.rating = item.rating;
@@ -2528,7 +2550,7 @@ export function mountImageReviews({
     footer.append(actions);
     const media = protectThumbnail(preview, item);
     media.dataset.orderHandle = "";
-    frame.append(media, footer);
+    frame.append(media, footer, viewerButton(list, item));
     addBatchCheckbox(frame, item, item.name || imageLabel(item));
     cards.set(key, frame);
     image.dataset.virtual = "1";

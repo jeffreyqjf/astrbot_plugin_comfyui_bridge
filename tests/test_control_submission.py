@@ -66,7 +66,9 @@ class TestClient:
 
     async def download_outputs(self, record, outputs, directory, limit, **kwargs):
         assert outputs == ["501"]
-        path = directory / "ordinary.png"
+        # A replay must not overwrite the image referenced by subsequent copy tests.
+        self.output_index = getattr(self, "output_index", 0) + 1
+        path = directory / f"ordinary_{self.output_index}.png"
         path.write_bytes(png("green"))
         return [path], 1
 
@@ -341,6 +343,8 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
         fields = {field["id"]: field for field in form["fields"]}
         self.assertEqual(fields["44.seed"]["value"], str(trace["seed"]))
         self.assertEqual(fields["33.text"]["label"], "正向提示词")
+        self.assertEqual(fields["33.text"]["prompt_role"], "positive")
+        self.assertEqual(fields["51.lora_name"]["lora_slot"], fields["51.strength_model"]["lora_slot"])
         self.assertEqual(fields["44.steps"]["group"], "advanced")
         self.assertEqual(fields["165.strength"]["group"], "control")
         self.assertEqual(fields["51.lora_name"]["choice_labels"]["illustrious/new.safetensors"], "C2 · 新人物")
@@ -352,6 +356,10 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(json.loads(response.body)["src"].startswith("data:image/png;base64,"))
 
         payload = {**query, "revision": form["revision"]}
+        studio.get_preset = AsyncMock(return_value={"id": "chosen", "name": "新预设"})
+        studio.preset_use = StudioSettings.preset_use
+        invalid = {**payload, "preset": {"account": "demo:test", "id": "deleted"}}
+        self.assertEqual((await request_copy(StudioSettings.image_task_copy, invalid)).status_code, 400)
         self.assertEqual((await request_copy(StudioSettings.image_task_copy, {**payload, "revision": "stale"})).status_code, 400)
         for modifications in ({"44.api_key": "x"}, {"51.lora_name": "outside.safetensors"}, {"44.steps": "101"},
                               {"165.start_percent": 0.9, "165.end_percent": 0.2}):
@@ -361,7 +369,8 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
         output = io.BytesIO()
         Image.new("RGBA", (4, 4), (0, 0, 0, 255)).save(output, "PNG")
         response = await request_copy(StudioSettings.image_task_copy, {
-            **payload, "changes": {"33.text": "new character", "44.steps": "30",
+            **payload, "preset": {"account": "demo:test", "id": "chosen"},
+            "changes": {"33.text": "new character", "44.steps": "30",
                                   "51.lora_name": "illustrious/new.safetensors", "165.strength": 0.35},
             "images": {"0": {"image": base64.b64encode(png("orange")).decode(),
                              "mask": base64.b64encode(output.getvalue()).decode()}},
@@ -372,6 +381,7 @@ class ControlSubmissionTests(unittest.IsolatedAsyncioTestCase):
         await job.task
         self.assertEqual(job.state, "completed", job.error)
         self.assertEqual(queued["seed"], str(trace["seed"]))
+        self.assertEqual(job.preset["name"], "新预设")
         self.assertEqual(client.prompt["33"]["inputs"]["text"], "new character")
         self.assertEqual(client.prompt["44"]["inputs"]["steps"], 30)
         self.assertEqual(client.prompt["44"]["inputs"]["cfg"], 5.5)

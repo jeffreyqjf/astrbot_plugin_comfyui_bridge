@@ -148,6 +148,10 @@ class ImageTaskCopy:
             node, path = paths[identity]
             key = (node, field["name"])
             field["id"] = identity
+            if key in prompts:
+                field["prompt_role"] = {"正向提示词": "positive", "负向提示词": "negative"}.get(prompts[key], "unknown")
+            if field["name"] in {"lora_name", "strength_model", "strength_clip"}:
+                field["lora_slot"] = ".".join((node, *map(str, path[:-1])))
             field["group"] = (
                 "basic" if key in prompts or key in seeds or key in dimensions or field["name"] in BASIC_FIELDS else
                 "control" if node in controls or "ControlNet" in graph[node]["class_type"] else
@@ -226,7 +230,10 @@ class ImageTaskCopy:
 
     async def description(self, trace, graph):
         fields, _ = await self.form(trace, graph)
+        preset = trace.get("preset")
+        preset = preset if isinstance(preset, dict) else {}
         return {
+            "preset": {key: preset[key] for key in ("account", "id", "name") if isinstance(preset.get(key), str)},
             "workflow": trace["workflow"], "revision": self.revision(trace, graph),
             "fields": list(fields.values()), "images": list(self.images(trace["workflow"], graph).values()),
         }
@@ -313,6 +320,19 @@ class ImageTaskCopy:
                 limit = self.service.client.max_image_bytes
                 data = await asyncio.to_thread(apply_mask, data, self.decode_image(row["mask"]), limit)
             replacement[key] = data
+        if "preset" in payload:
+            selection = payload["preset"]
+            if selection is None:
+                trace["preset"] = None
+            else:
+                if (not isinstance(selection, dict) or selection.keys() != {"account", "id"}
+                        or not all(isinstance(value, str) and value for value in selection.values())):
+                    raise WorkflowError("请选择有效的提示词预设。")
+                account = selection["account"]
+                row = await self.studio.get_preset(account, selection["id"])
+                if row["id"] != selection["id"]:
+                    raise WorkflowError("预设已变化，请重新选择。")
+                trace["preset"] = self.studio.preset_use(account, row, selector=row["name"])
         return replacement, changed
 
     def decode_image(self, encoded):

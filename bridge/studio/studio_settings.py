@@ -3228,7 +3228,7 @@ class StudioSettings:
             if len(body) > reference_body_limit(self.service.client.max_image_bytes, controls=3):
                 raise WorkflowError("复制任务的参数或图片数据过大。")
             data = json.loads(body)
-            if not isinstance(data, dict) or data.keys() - {"id", "state", "revision", "changes", "images"}:
+            if not isinstance(data, dict) or data.keys() - {"id", "state", "revision", "changes", "images", "preset"}:
                 raise WorkflowError("复制任务格式无效。")
 
             async def edit(trace, graph):

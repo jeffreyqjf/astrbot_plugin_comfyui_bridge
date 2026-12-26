@@ -59,3 +59,63 @@ release();
 await first;
 assert.equal(get("queue-add").disabled, false);
 console.log("PASS: recent queue search, pagination, and duplicate submission guard");
+
+{
+  const versions = {
+    replaceChildren(...rows) { this.rows = rows; },
+    querySelectorAll() { return this.rows; },
+    addEventListener(name, handler) { this[name] = handler; },
+  };
+  const project = {replaceChildren() {}};
+  const entries = ["a", "b", "style"].map(id => ({
+    id, category: id === "style" ? "S" : "C",
+    versions: [{id: "100"}, {id: "200"}, {id: "300", registered: false}, {id: "400", trashed: true}],
+  }));
+  const context = {
+    get, Option: function () {}, queueStepProject: project, queueStepVersions: versions,
+    queueStepSelection: {id: "", versions: []}, queueLoraEntries: entries,
+    queueLoras: new Map(entries.map(row => [row.id, {}])),
+    trainingCheckbox: (v, checked) => ({value: v.id, checked}),
+  };
+  runInNewContext(section("function renderQueueStepSweep(", "let queueLoraReading;"), context);
+  const selected = () => Array.from(context.queueStepSelection.versions);
+  context.renderQueueStepSweep(true);
+  assert.deepEqual(selected(), ["100", "200"]);
+  versions.rows[0].checked = false;
+  versions.change();
+  context.renderQueueStepSweep(true);
+  assert.deepEqual(selected(), ["200"]);
+  get("queue-lora-step-all").onclick();
+  get("queue-lora-step-all").onclick();
+  context.renderQueueStepSweep(true);
+  assert.deepEqual(selected(), []);
+  project.value = "b";
+  project.onchange();
+  assert.deepEqual(selected(), ["100", "200"]);
+  project.value = "style";
+  project.onchange();
+  assert.deepEqual(selected(), []);
+  console.log("PASS: character step defaults, exclusions and manual changes");
+}
+
+{
+  const copy = await readFile(new URL("../views/workbench/image_task_copy.js", import.meta.url), "utf8");
+  const code = copy.slice(copy.indexOf("function fieldValue("), copy.indexOf("export function mountImageTaskCopy"))
+    + copy.slice(copy.indexOf("  function changeRows("), copy.indexOf("  function renderChanges("));
+  const {replacePresetText, changeRows} = runInNewContext(code + "\n({replacePresetText, changeRows})");
+  assert.equal(replacePresetText("prefix, old, sky", "old", "$&"), "prefix, $&, sky");
+  assert.equal(replacePresetText("old, old", "old", "new"), null);
+  assert.equal(replacePresetText("manual", "missing", "new"), null);
+  const fields = new Map();
+  for (const [key, kind, value] of [["seed", "INT", "9223372036854775807"], ["prompt", "STRING", "a\r\nb"],
+    ["strength", "FLOAT", 0.75], ["lora", "select", "first"]]) {
+    const original = kind === "select" ? "0" : String(value).replaceAll("\r", "");
+    fields.set(key, {field: {kind, value, choices: ["first", "second"]}, original, undo: {},
+      input: {value: original, valueAsNumber: Number(value)}});
+  }
+  assert.equal(changeRows({fields}).length, 0);
+  fields.get("lora").input.value = "1";
+  assert.deepEqual(Array.from(changeRows({fields}), row => [row.key, row.value]), [["lora", "second"]]);
+  assert.equal(fields.get("strength").undo.hidden, true);
+  console.log("PASS: preset replacement and single-field copy without seed or newline drift");
+}
