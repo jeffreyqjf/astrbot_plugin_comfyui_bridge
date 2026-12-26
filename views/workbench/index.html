@@ -10,9 +10,13 @@
 <body>
   <main>
     <header class="hero">
-      <p class="eyebrow">COMFYUI STUDIO <span>ASTRBOT</span></p>
-      <h1>创作工作台</h1>
-      <p>在这里设置生成参数、提示词预设、归档规则和绘图人格。</p>
+      <svg class="studio-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="13" fill="#0b57d0"/>
+        <path fill="#a8c7fa" d="M6 29l9-14 10 14z"/>
+        <path fill="white" d="M13 29l10-12 11 12zM28 5q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6"/>
+      </svg>
+      <h1>ComfyUI 创作工作台</h1>
+      <span class="studio-host">AstrBot</span>
     </header>
     <section id="remote-login" hidden>
       <h2>连接工作台</h2>
@@ -36,20 +40,20 @@
       <aside class="management-nav" aria-label="工作台管理">
         <p class="nav-label">管理</p>
         <nav id="management-list" aria-label="管理选项">
-          <button type="button" id="open-exports" class="workflow-tab" aria-controls="exports">导入导出</button>
-          <button type="button" id="open-archive" class="workflow-tab">图片归档</button>
-          <button type="button" id="open-persona" class="workflow-tab" aria-controls="persona">绘图人格</button>
-          <button type="button" id="open-lora-order" class="workflow-tab" aria-controls="lora-order">LoRA 配置</button>
-          <button type="button" id="open-presets" class="workflow-tab" aria-controls="presets">提示词预设</button>
-          <button type="button" id="open-reverse-history" class="workflow-tab" aria-controls="reverse-history">反推记录</button>
-          <button type="button" id="open-model-catalog" class="workflow-tab" aria-controls="model-catalog">模型配置指南</button>
-          <button type="button" id="open-galleries" class="workflow-tab" aria-controls="gallery-workspace">图集</button>
-          <button type="button" id="open-pending-reviews" class="workflow-tab" aria-controls="image-review">待评价图片</button>
-          <button type="button" id="open-collage" class="workflow-tab" aria-controls="collage">拼图</button>
-          <button type="button" id="open-controlnet-profiles" class="workflow-tab" aria-controls="controlnet-profiles">ControlNet 配置</button>
-          <button type="button" id="open-create-task" class="workflow-tab" aria-controls="create-task">新建任务</button>
-          <button type="button" id="open-queue" class="workflow-tab" aria-controls="queue">任务队列</button>
-          <button type="button" id="remote-logout" class="workflow-tab" hidden>退出远程工作台</button>
+          <button type="button" id="open-exports" class="workflow-tab" aria-controls="exports"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 16V3m-4 4 4-4 4 4m6 1v13m-4-4 4 4 4-4"/></svg>导入导出</button>
+          <button type="button" id="open-archive" class="workflow-tab"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v5H3zM5 9v11h14V9m-9 4h4"/></svg>图片归档</button>
+          <button type="button" id="open-persona" class="workflow-tab" aria-controls="persona"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0"/></svg>绘图人格</button>
+          <button type="button" id="open-lora-order" class="workflow-tab" aria-controls="lora-order"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 4h4v4H9zM15 10h4v4h-4zM6 16h4v4H6z"/></svg>LoRA 配置</button>
+          <button type="button" id="open-presets" class="workflow-tab" aria-controls="presets"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14v18l-7-5-7 5zM9 8h6m-6 4h4"/></svg>提示词预设</button>
+          <button type="button" id="open-reverse-history" class="workflow-tab" aria-controls="reverse-history"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l4 2"/></svg>反推记录</button>
+          <button type="button" id="open-model-catalog" class="workflow-tab" aria-controls="model-catalog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>模型配置指南</button>
+          <button type="button" id="open-galleries" class="workflow-tab" aria-controls="gallery-workspace"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 17l6-6 5 5 3-3 4 4M17 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"/></svg>图集</button>
+          <button type="button" id="open-pending-reviews" class="workflow-tab" aria-controls="image-review"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l3 6 6 1-4.5 4.5 1 6.5-5.5-3-5.5 3 1-6.5L3 10l6-1z"/></svg>待评价图片</button>
+          <button type="button" id="open-collage" class="workflow-tab" aria-controls="collage"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM11 3v18m0-11h10"/></svg>拼图</button>
+          <button type="button" id="open-controlnet-profiles" class="workflow-tab" aria-controls="controlnet-profiles"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6v6H9zM3 16h6v5H3zM15 16h6v5h-6zM12 9v3M6 16v-4h12v4"/></svg>ControlNet 配置</button>
+          <button type="button" id="open-create-task" class="workflow-tab" aria-controls="create-task"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>新建任务</button>
+          <button type="button" id="open-queue" class="workflow-tab" aria-controls="queue"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1"/></svg>任务队列</button>
+          <button type="button" id="remote-logout" class="workflow-tab" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg>退出远程工作台</button>
         </nav>
       </aside>
       <div class="workspace-main">
