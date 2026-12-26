@@ -77,6 +77,7 @@ export function mountImageReviews({
   const inheritStatus = get("image-inherit-status");
   const inherited = get("image-detail-inherited");
   const replayOriginal = get("image-original-replay");
+  const weakCopy = get("image-original-weak-copy");
   const copyOriginal = get("image-original-copy-task");
   const replayDialog = get("image-replay-dialog");
   const replayForm = get("image-replay-form");
@@ -1780,12 +1781,12 @@ export function mountImageReviews({
     moveOriginal.hidden = deleteOriginal.hidden = readOnly;
     favouriteOriginal.hidden = readOnly || state?.endsWith("favourite");
     passOriginal.hidden = readOnly || state?.endsWith("pass");
-    copyOriginal.hidden = replayOriginal.hidden = readOnly || item.id.startsWith("manual:");
+    weakCopy.hidden = copyOriginal.hidden = replayOriginal.hidden = readOnly || item.id.startsWith("manual:");
     const busy = reviewing || Boolean(list?.navigating);
     inheritOriginal.hidden = readOnly || !(openedImage.canInherit || openedImage.inheritance?.length);
     inheritOriginal.textContent = openedImage.inheritance?.length ? "已继承" : "继承";
     inheritOriginal.disabled = busy || loading || Boolean(openedImage.inheritance?.length);
-    copyOriginal.disabled = replayOriginal.disabled = moveOriginal.disabled = deleteOriginal.disabled =
+    weakCopy.disabled = copyOriginal.disabled = replayOriginal.disabled = moveOriginal.disabled = deleteOriginal.disabled =
       favouriteOriginal.disabled = passOriginal.disabled = busy || loading;
     originalNav.hidden = !list;
     if (!list) return;
@@ -1801,12 +1802,23 @@ export function mountImageReviews({
     originalPager(list.page, list.last, busy);
   }
 
-  copyOriginal.addEventListener("click", () => {
+  copyOriginal.onclick = () => copyFromImage("strong");
+  weakCopy.onclick = () => copyFromImage("weak");
+  function copyFromImage(mode) {
     if (!dialog.open || !openedImage || copyOriginal.hidden || copyOriginal.disabled) return;
-    const { item, state } = openedImage;
+    const { item, state, list } = openedImage;
+    const tab = list === pendingList ? get("open-pending-reviews")
+      : get("gallery-menu").querySelector("[aria-current]");
+    const top = window.scrollY;
     dialog.close();
-    copyTask({ id: item.id, state });
-  });
+    copyTask({ query: {id: item.id, state}, mode, back() {
+      if (tab && list) {
+        showPanel(list.panel.id, tab);
+        window.scrollTo(0, top);
+      }
+      openOriginal(item, state, {list});
+    }});
+  }
 
   inheritOriginal.addEventListener("click", async () => {
     const preview = openedImage;

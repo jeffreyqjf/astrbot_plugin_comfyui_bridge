@@ -853,7 +853,8 @@
               <button type="button" id="image-original-delete" class="image-delete-action" hidden>删除</button>
               <button type="button" id="image-original-inherit" hidden>继承</button>
               <button type="button" id="image-original-replay" hidden>复现</button>
-              <button type="button" id="image-original-copy-task" hidden>复制到新建任务</button>
+              <button type="button" id="image-original-copy-task" hidden>强复制 · 复现</button>
+              <button type="button" id="image-original-weak-copy" hidden>弱复制 · 微调</button>
             </div>
             <div id="image-original-navigation" hidden>
               <div class="image-detail-step">
@@ -919,11 +920,20 @@
         </dialog>
         <div id="image-task-copy" hidden>
           <div class="panel-heading">
-            <div><h2>从图集新建任务</h2><small id="image-task-copy-title"></small></div>
+            <div><h2 id="copy-heading">从图集新建任务</h2><small id="image-task-copy-title"></small></div>
+            <button type="button" id="copy-return">返回原图</button>
           </div>
           <p id="image-task-copy-status" role="status" aria-live="polite"></p>
           <form id="image-task-copy-form" hidden>
             <fieldset id="image-task-copy-editor">
+              <div id="copy-seeds" class="row-actions" hidden>
+                <label>种子方式
+                  <select id="copy-seed-policy">
+                    <option value="original">保留原种子，可手动调整</option>
+                    <option value="random">提交时随机换种</option>
+                  </select>
+                </label>
+              </div>
               <section id="copy-presets" hidden>
                 <div class="parameter-grid">
                   <label class="field">预设所属用户<select id="copy-account"></select></label>
@@ -942,12 +952,20 @@
                   </div>
                 </div>
                 <small id="copy-note" role="status"></small>
+                <details class="compact-disclosure" id="copy-preview">
+                  <summary>查看实际提交的提示词（第一组）</summary>
+                  <strong>正向</strong><div id="copy-final-positive"></div>
+                  <div id="copy-negative-preview"><strong>负向</strong><div id="copy-final-negative"></div></div>
+                </details>
               </section>
               <div id="image-task-copy-fields"></div>
               <section aria-label="本次改动">
                 <h2 id="image-task-copy-changes-title"></h2>
                 <ul id="image-task-copy-changes"></ul>
-                <footer><button type="submit" class="primary">加入队列</button></footer>
+                <footer>
+                  <button type="submit" class="primary">加入队列</button>
+                  <button type="submit" id="copy-submit-return">加入队列并返回原图</button>
+                </footer>
               </section>
             </fieldset>
           </form>

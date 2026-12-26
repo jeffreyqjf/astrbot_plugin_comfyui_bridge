@@ -810,8 +810,13 @@ class StudioSettings:
         return row["positive"], row["negative"] if row["negative"].strip() else None
 
     @staticmethod
+    def preset_digest(row):
+        text = json.dumps([row["positive"], row.get("negative", "")], ensure_ascii=False)
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    @staticmethod
     def preset_use(account, row, **selection):
-        return {**selection, "id": row["id"], "account": account, "name": row["name"]}
+        return {**selection, "digest": StudioSettings.preset_digest(row), "id": row["id"], "account": account, "name": row["name"]}
 
     async def _read_presets(self, account):
         async with self.service.state_lock:
@@ -872,7 +877,12 @@ class StudioSettings:
         if not request.username:
             return error_response("请登录 AstrBot 面板。", status_code=401)
         try:
-            return json_response(await self._read_presets(request.query.get("account")))
+            snapshot = await self._read_presets(request.query.get("account"))
+            if request.query.get("copy") == "1":
+                snapshot = {**snapshot, "presets": [
+                    {**row, "digest": self.preset_digest(row)} for row in snapshot["presets"]
+                ]}
+            return json_response(snapshot)
         except (OSError, ValueError) as exc:
             return error_response(str(exc), status_code=400)
 
@@ -3228,14 +3238,19 @@ class StudioSettings:
             if len(body) > reference_body_limit(self.service.client.max_image_bytes, controls=3):
                 raise WorkflowError("复制任务的参数或图片数据过大。")
             data = json.loads(body)
-            if not isinstance(data, dict) or data.keys() - {"id", "state", "revision", "changes", "images", "preset"}:
+            if not isinstance(data, dict) or data.keys() - {"id", "state", "revision", "changes", "images", "preset", "copy_mode"}:
                 raise WorkflowError("复制任务格式无效。")
+
+            mode = data.get("copy_mode", "strong")
+            if mode not in ("strong", "weak"):
+                raise WorkflowError("复制模式无效。")
 
             async def edit(trace, graph):
                 return await editor.apply(trace, graph, data)
 
             job = await self.service.start_image_replay(
-                f"studio:{request.username}", data.get("id"), data.get("state"), edit=edit,
+                f"studio:{request.username}", data.get("id"), data.get("state"),
+                seed_choice="random" if mode == "weak" else "original", edit=edit,
             )
             return json_response({"job": self._queue_row(job)})
         except (ComfyError, OSError, ValueError, TypeError, KeyError, RecursionError) as exc:

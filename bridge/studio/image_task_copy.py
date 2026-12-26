@@ -122,7 +122,7 @@ class ImageTaskCopy:
                     field = fields.setdefault(identity, {"node": key, "name": name, "kind": "INT", "active": True,
                                                          "title": node["class_type"]})
                     maximum = seed_field_max(node, name)
-                    field.update(kind="INT", label="种子", value=str(value), min=0,
+                    field.update(is_seed=True, kind="INT", label="种子", value=str(value), min=0,
                                  max=min(field["max"], maximum) if field.get("max") is not None else maximum)
                 if identity in fields:
                     if (key, name) in dimensions:
@@ -233,7 +233,8 @@ class ImageTaskCopy:
         preset = trace.get("preset")
         preset = preset if isinstance(preset, dict) else {}
         return {
-            "preset": {key: preset[key] for key in ("account", "id", "name") if isinstance(preset.get(key), str)},
+            "preset": {key: preset[key] for key in ("account", "id", "name", "digest") if isinstance(preset.get(key), str)},
+            "has_seed": bool(self.service._replay_seed_fields(trace["workflow"], graph, trace.get("seed_fields"))),
             "workflow": trace["workflow"], "revision": self.revision(trace, graph),
             "fields": list(fields.values()), "images": list(self.images(trace["workflow"], graph).values()),
         }
@@ -325,12 +326,14 @@ class ImageTaskCopy:
             if selection is None:
                 trace["preset"] = None
             else:
-                if (not isinstance(selection, dict) or selection.keys() != {"account", "id"}
+                if (not isinstance(selection, dict) or selection.keys() not in ({"account", "id"}, {"account", "id", "digest"})
                         or not all(isinstance(value, str) and value for value in selection.values())):
                     raise WorkflowError("请选择有效的提示词预设。")
                 account = selection["account"]
                 row = await self.studio.get_preset(account, selection["id"])
-                if row["id"] != selection["id"]:
+                if row["id"] != selection["id"] or (
+                    "digest" in selection and selection["digest"] != self.studio.preset_digest(row)
+                ):
                     raise WorkflowError("预设已变化，请重新选择。")
                 trace["preset"] = self.studio.preset_use(account, row, selector=row["name"])
         return replacement, changed

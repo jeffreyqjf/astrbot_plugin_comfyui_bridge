@@ -43,10 +43,15 @@ function valueLabel(value, field) {
   return text.length > 60 ? text.slice(0, 57) + "…" : text;
 }
 
-function replacePresetText(text, before, after) {
-  if (!text.trim()) return after;
-  if (!before || !text.includes(before) || text.indexOf(before) !== text.lastIndexOf(before)) return null;
-  return text.replace(before, () => after);
+// Only split the exact format produced by studio_settings. Legacy records
+// lack a digest, so even a shortened preset must not be mistaken for a prefix.
+function splitPreset(text, negative, original, row) {
+  if (!row || !row.positive || row.account !== original.account || row.id !== original.id) return null;
+  if (original.digest ? original.digest !== row.digest :
+      text !== row.positive || (negative !== undefined && negative !== row.negative)) return null;
+  if (text === row.positive) return "";
+  const prefix = row.positive + ", ";
+  return text.startsWith(prefix) ? text.slice(prefix.length) : null;
 }
 
 export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowTitle, renderField, pickGallery,
@@ -68,7 +73,8 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
 
   function changeRows(data) {
     return [...data.fields].flatMap(([key, row]) => {
-      const value = fieldValue(row);
+      if (row.field.is_seed && data.random) return [];
+      const value = row.compose ? row.compose() : fieldValue(row);
       row.undo.hidden = Object.is(value, row.field.value) ||
         (row.field.kind === "STRING" && value === row.original);
       if (row.undo.hidden) return [];
@@ -78,7 +84,10 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
   }
 
   function renderChanges(data) {
+    data.preview?.();
     const rows = changeRows(data);
+    if (data.random !== data.defaultRandom) rows.push({label: "种子方式",
+      detail: data.random ? "随机换种" : "使用表单种子"});
     if (data.preset !== undefined) rows.unshift({label: "提示词预设", detail: data.presetName || "解除关联"});
     const images = [...data.images.values()].filter(row => row.file || row.selection || row.mask);
     changes.replaceChildren(...[
@@ -94,7 +103,8 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
       changes.firstElementChild.append(reset);
     }
     const count = rows.length + images.length;
-    changesTitle.textContent = count ? `本次改动（${count}）` : "沿用原参数";
+    data.dirty = count > 0;
+    changesTitle.textContent = count ? `本次改动（${count}）` : data.random ? "沿用原参数，提交时随机换种" : "沿用原参数";
   }
 
   function renderImageInput(data, spec) {
@@ -218,7 +228,8 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
 
   async function initPresets(data, original) {
     const rows = [...data.fields.values()];
-    const positive = rows.find(row => row.field.prompt_role === "positive")?.input;
+    const first = rows.find(row => row.field.prompt_role === "positive");
+    const positive = first?.input;
     const negative = rows.find(row => row.field.prompt_role === "negative")?.input;
     get("copy-presets").hidden = !positive;
     if (!positive) return;
@@ -229,25 +240,63 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
     });
     const current = () => session === data;
     let version = 0, library = [], active;
+    const caption = positive.closest("label").firstChild;
+    const title = caption.textContent;
+    const source = original.name ? "原预设「" + original.name + "」" : "";
+    first.compose = () => active
+      ? active.positive + (positive.value ? ", " + positive.value : "")
+      : positive.value;
+
+    const preview = get("copy-preview");
+    preview.open = false;
+    get("copy-negative-preview").hidden = !negative;
+    data.preview = () => {
+      if (!preview.open) return;
+      get("copy-final-positive").textContent = first.compose() || "（空）";
+      get("copy-final-negative").textContent = negative?.value || "（空）";
+    };
+    preview.ontoggle = data.preview;
+
+    function display(row) {
+      active = row;
+      preset.value = row?.name ?? "";
+      picker.updateButton();
+      caption.textContent = row ? "附加正向词（可留空）" : title;
+      positive.placeholder = row ? "只填写预设以外的内容" : "";
+      note.textContent = row
+        ? "已选「" + row.name + "」，提交时自动合并附加词。负向词以输入框为准。"
+        : source + (source ? (data.mode === "weak" && data.preset === undefined ? "已变化或无法核对，" : "仅作来源记录，") : "")
+          + "使用输入框中的完整提示词，不叠加预设。";
+    }
+    function mark(row) {
+      data.preset = row ? {account: row.account, id: row.id, digest: row.digest} : null;
+      data.presetName = row?.name;
+    }
+    function restoreSelection() {
+      const match = library.find(row => row.id === original.id);
+      const extra = data.mode === "weak" ? splitPreset(positive.value, negative?.value, original, match) : null;
+      if (extra !== null) positive.value = extra;
+      display(extra === null ? undefined : match);
+      data.initialPreset = active ? {account: active.account, id: active.id, digest: active.digest} : null;
+    }
     data.restorePrompts = () => {
       for (const row of rows) {
-        if (row.field.prompt_role) row.input.value = row.original;
+        if (row === first || row.input === negative) row.input.value = row.original;
       }
-      data.preset = undefined;
-      data.presetName = undefined;
+      data.preset = data.presetName = undefined;
       variants.restore();
-      active = original.account === account.value ? library.find(row => row.id === original.id) : undefined;
-      preset.value = active?.name ?? "";
-      picker.updateButton();
-      hint();
+      restoreSelection();
       renderChanges(data);
     };
-    const hint = () => {
-      const name = data.preset === undefined ? original.name : active?.name;
-      note.textContent = (name ? "当前预设 · " + name + "。 " : "") +
-        "选用预设会更新首组提示词，保留可识别的附加词。选择「不使用预设」仅解除关联。";
+    first.reset = () => {
+      if (data.preset !== undefined) return data.restorePrompts();
+      positive.value = first.original;
+      restoreSelection();
+      variants.restore();
+      renderChanges(data);
     };
     function clearOptions() {
+      library = [];
       preset.disabled = true;
       preset.replaceChildren(new Option("不使用预设", ""));
       picker.setRows([]);
@@ -255,40 +304,46 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
     }
     preset.onchange = () => {
       const next = library.find(row => row.name === preset.value);
-      if (next) {
-        const replacement = replacePresetText(positive.value, active?.positive, next.positive);
-        if (replacement === null && !window.confirm("未能准确定位原预设。要用新预设替换第一栏正向提示词吗？")) {
-          preset.value = library.includes(active) ? active.name : "";
+      if (next && !active && positive.value.trim()) {
+        const extra = splitPreset(positive.value, negative?.value, original, library.find(row => row.id === original.id));
+        if (extra === null && positive.value !== next.positive &&
+            !window.confirm("无法可靠分离旧预设和附加词。用所选预设替换第一栏完整正向词？")) {
+          preset.value = "";
           picker.updateButton();
           return;
         }
-        positive.value = replacement ?? next.positive;
-        if (negative && next.negative && (!negative.value.trim() || negative.value === active?.negative)) {
-          negative.value = next.negative;
-        }
+        positive.value = extra ?? "";
       }
-      active = next;
-      data.preset = next ? {account: account.value, id: next.id} : null;
-      data.presetName = next?.name;
+      if (!next) positive.value = first.compose();
+      const previous = active ?? library.find(row => original.digest && row.digest === original.digest &&
+        row.id === original.id && row.account === original.account);
+      if (next && negative && (!negative.value.trim() || negative.value === previous?.negative)) {
+        negative.value = next.negative || "";
+      }
+      mark(next);
+      display(next);
       variants.restore();
-      hint();
       renderChanges(data);
     };
     async function load() {
       const request = ++version, owner = account.value;
+      if (active) {
+        positive.value = first.compose();
+        mark(null);
+      }
       clearOptions();
-      hint();
+      display(undefined);
+      renderChanges(data);
       if (!owner) return;
       try {
-        const result = await bridge.apiGet("studio/presets", {account: owner});
+        const result = await bridge.apiGet("studio/presets", {account: owner, copy: "1"});
         if (!current() || request !== version) return;
-        library = result.presets;
+        library = result.presets.map(row => ({...row, account: owner}));
         for (const [i, row] of library.entries()) preset.add(new Option((i + 1) + ". " + row.name, row.name));
-        const saved = data.preset === undefined ? original : data.preset;
-        const match = saved?.account === owner && library.find(row => row.id === saved.id);
-        if (match) { active = match; preset.value = match.name; }
         preset.disabled = false;
         picker.setRows(library, result.groups);
+        if (data.preset === undefined && positive.value === first.original) restoreSelection();
+        renderChanges(data);
         variants.setRows(result.variants ?? [], true, {mode: "append"});
       } catch (error) {
         if (current() && request === version) note.textContent = error.message;
@@ -354,12 +409,14 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
     undo.hidden = true;
     undo.setAttribute("aria-label", "还原" + row.name);
     undo.onclick = () => {
+      if (row.reset) return row.reset();
       if (field.kind === "BOOLEAN") input.checked = field.value;
       else input.value = row.original;
       if (slider) slider.value = input.value;
       if (filter) { filter.value = ""; filter.oninput(); }
       renderChanges(data);
     };
+    row.wrap = wrap;
     row.undo = undo;
     data.fields.set(field.id, row);
     if (filter) wrap.append(filter);
@@ -369,12 +426,25 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
     parent.append(wrap);
   }
 
-  async function open(query) {
+  async function open({query, mode, back}) {
     if (formFields.disabled && session?.posting) return;
-    const data = {query, fields: new Map(), images: new Map()};
+    const data = {query, mode, fields: new Map(), images: new Map()};
     if (session) for (const row of session.images.values()) row.dispose();
     session = data;
     showPanel("image-task-copy", get("open-create-task"));
+    get("copy-heading").textContent = mode === "weak" ? "弱复制 · 微调后新建" : "强复制 · 按原参数复现";
+    const goBack = get("copy-return");
+    goBack.disabled = false;
+    data.leave = () => {
+      session = null;
+      for (const row of data.images.values()) row.dispose();
+      back();
+    };
+    goBack.onclick = () => {
+      if (data.posting || data !== session) return;
+      if (data.dirty && !window.confirm("本次修改还未提交，放弃修改并返回原图？")) return;
+      data.leave();
+    };
     heading.textContent = "";
     panel.insertBefore(status, form);
     form.hidden = true;
@@ -385,7 +455,19 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
       const detail = await bridge.apiGet(route, query);
       if (session !== data || panel.hidden) return;
       data.revision = detail.revision;
-      heading.textContent = workflowTitle(detail.workflow);
+      const policy = get("copy-seed-policy");
+      get("copy-seeds").hidden = !detail.has_seed;
+      data.defaultRandom = mode === "weak" && Boolean(detail.has_seed);
+      policy.value = data.defaultRandom ? "random" : "original";
+      heading.textContent = workflowTitle(detail.workflow) + (detail.has_seed ? "" : " · 无可更改的种子");
+      policy.onchange = () => {
+        data.random = policy.value === "random";
+        for (const row of data.fields.values()) {
+          if (!row.field.is_seed) continue;
+          row.wrap.hidden = row.input.disabled = data.random;
+        }
+        renderChanges(data);
+      };
       for (const [key, label] of groups) {
         const fields = detail.fields.filter(field => (field.lora_slot ? "loras" : field.group) === key);
         const imageRows = key === "control" ? detail.images : [];
@@ -415,6 +497,7 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
         }
         container.append(block);
       }
+      policy.onchange();
       initPresets(data, detail.preset ?? {});
       form.querySelector("footer").before(status);
       form.hidden = false;
@@ -431,8 +514,10 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
     event.preventDefault();
     const data = session;
     if (!data?.revision || formFields.disabled || panel.hidden) return;
+    const returnAfter = event.submitter === get("copy-submit-return");
+    const selection = data.preset === undefined ? data.initialPreset ?? null : data.preset;
     const updates = Object.fromEntries(changeRows(data).map(row => [row.key, row.value]));
-    formFields.disabled = data.posting = true;
+    get("copy-return").disabled = formFields.disabled = data.posting = true;
     announce("正在检查参数并加入队列…");
     try {
       const images = {};
@@ -446,14 +531,18 @@ export function mountImageTaskCopy({get, bridge, showPanel, openQueue, workflowT
         images[key] = row;
       }
       const {job} = await bridge.apiPost(route, {...data.query, revision: data.revision, changes: updates, images,
-        ...(data.preset !== undefined ? {preset: data.preset} : {})});
-      if (session === data && !panel.hidden) openQueue();
+        copy_mode: data.random ? "weak" : "strong",
+        preset: selection});
+      if (session === data && !panel.hidden) {
+        if (returnAfter) data.leave();
+        else openQueue();
+      }
       notify(`复制任务已加入队列 · ${job.id.slice(0, 8)}`);
     } catch (error) {
       if (session === data) announce(error.message, true);
     } finally {
       data.posting = false;
-      if (session === data) formFields.disabled = false;
+      if (session === data) get("copy-return").disabled = formFields.disabled = false;
     }
   });
 

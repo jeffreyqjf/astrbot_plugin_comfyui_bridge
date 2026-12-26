@@ -1300,3 +1300,13 @@ button.image-download {
   .copy-undo { min-height: 36px; }
 }
 .copy-lora-slot input[type="range"] { padding: 0; accent-color: var(--accent); }
+
+#copy-preview { margin-top: 10px; padding: 8px 12px; }
+#copy-final-positive, #copy-final-negative {
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; margin: 4px 0 10px;
+}
+#copy-seeds { margin-bottom: 12px; }
+#copy-seeds select { max-width: 100%; }
+@media (max-width: 540px) {
+  #image-task-copy footer button { flex: 1 1 auto; min-height: 44px; }
+}

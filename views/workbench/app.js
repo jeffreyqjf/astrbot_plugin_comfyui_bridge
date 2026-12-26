@@ -1194,7 +1194,7 @@ const imageReviews = mountImageReviews({
   loadPresetAccounts, workflows: () => studio.workflows.map(({name}) => ({name, title:workflowTitle(name)})),
   compare: workbenchTools.compare,
   get, bridge, showPanel, message, notify, workflowTitle,
-  openPreset: openImagePreset, openQueue, copyTask: (query) => imageTaskCopy.open(query),
+  openPreset: openImagePreset, openQueue, copyTask: imageCopy => imageTaskCopy.open(imageCopy),
   onReferenceChange: () => { scheduleCommandControls(); queueDraftSave(); },
   canOpen: () => Boolean(studio && !loading && !get("save").disabled),
 });
